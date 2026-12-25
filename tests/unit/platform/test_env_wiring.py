@@ -143,3 +143,17 @@ def test_openmrs_starts_without_fictitious_patients():
     emr = yaml.safe_load((REPO_ROOT / "compose/profiles/emr.yml").read_text())
     mounts = emr["services"]["openmrs"]["volumes"]
     assert any(m.startswith(f"../{source}:/openmrs/distribution/openmrs_config/") for m in mounts)
+
+
+def test_third_party_images_cannot_change_by_themselves():
+    """A moving tag (nightly, latest) broke OpenMRS and OpenELIS without any commit here."""
+    moving = []
+    for path in sorted((REPO_ROOT / "compose").rglob("*.yml")):
+        for name, service in ((yaml.safe_load(path.read_text()) or {}).get("services") or {}).items():
+            image = (service or {}).get("image", "")
+            if not image or image.startswith("openhis/") or "@sha256:" in image:
+                continue
+            tag = image.rpartition("/")[2].partition(":")[2]
+            if not any(c.isdigit() for c in tag):
+                moving.append(f"{path.name}: {name} -> {image}")
+    assert moving == []

@@ -71,7 +71,7 @@ services:
     restart: "no"
 
   openmrs:
-    image: openmrs/openmrs-reference-application-3-backend:nightly
+    image: openmrs/openmrs-reference-application-3-backend:nightly@sha256:4979c6e69f0aca7387ef9838f2206f7ce4ed16c81e375f28ae4417147a73cb6b
     depends_on:
       openmrs-db:
         condition: service_healthy
@@ -107,7 +107,7 @@ services:
       start_period: 180s
 
   openmrs-frontend:
-    image: openmrs/openmrs-reference-application-3-frontend:nightly
+    image: openmrs/openmrs-reference-application-3-frontend:nightly@sha256:cf91bcb407bbeee5f29cc73dc11d1221e4813cfd1b370d429845b778233d555f
     volumes:
       - ../infra/openmrs/spa-config.json:/usr/share/nginx/html/config.json:ro
     depends_on:

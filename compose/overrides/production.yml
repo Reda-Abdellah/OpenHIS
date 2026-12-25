@@ -34,7 +34,7 @@ services:
   # The image is repeated so `base.yml + production.yml` alone stays a valid
   # compose project.
   orthanc:
-    image: orthancteam/orthanc
+    image: orthancteam/orthanc:26.12.0
     volumes:
       - ../infra/orthanc/orthanc.production.json:/etc/orthanc/orthanc.json:ro
 

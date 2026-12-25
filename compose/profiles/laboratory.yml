@@ -66,7 +66,7 @@ services:
     # No healthcheck: the image has no shell, wget or curl to run one with.
 
   openelis-db:
-    image: itechuw/openelis-global-2-database:latest
+    image: itechuw/openelis-global-2-database:latest@sha256:7258bc09709356e35c67308e65d9cb78a8983a19841565c958bea3e8b4a1bad6
     environment:
       # POSTGRES_USER must be a superuser — the image's init.sh creates the
       # clinlims and admin users internally from DB_PASSWORD /
@@ -90,7 +90,7 @@ services:
       start_period: 20s
 
   openelis:
-    image: itechuw/openelis-global-2:latest
+    image: itechuw/openelis-global-2:latest@sha256:a8618aa726f156351680800329cbdc1b9d21672bcb2c91b7cbce5846a0106124
     depends_on:
       openelis-db:
         condition: service_healthy

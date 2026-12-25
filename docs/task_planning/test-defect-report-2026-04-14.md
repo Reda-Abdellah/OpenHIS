@@ -450,7 +450,8 @@ every site the same, public `encryption.key`.
 **Also fixed:** the image created 50 fictitious patients on the first boot, which
 took it past the health limit (`make up` failed after 13 minutes). None are
 created now, and the limit is 30 minutes.
-**Remaining risk:** the image is still a moving tag.
+Third-party images are pinned to the versions tested here: `nightly` and
+`latest` changed under an unchanged repository, which is what broke the profile.
 **Tests:** `tests/unit/platform/test_env_wiring.py`
 
 ---
