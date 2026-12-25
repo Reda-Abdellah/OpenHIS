@@ -1,3 +1,27 @@
+import json
+
+import httpx
+import pytest
+import respx
+
+HUB = "http://hub-test"
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    """The integration-hub (and Keycloak's token endpoint) at the HTTP boundary."""
+    monkeypatch.setenv("FHIR_BRIDGE_URL", HUB)
+    with respx.mock(assert_all_called=False) as mock:
+        mock.post("http://localhost:19999/token").mock(
+            return_value=httpx.Response(200, json={"access_token": "ris-sa-token", "expires_in": 300}))
+        yield mock.post(f"{HUB}/api/events/report-final").mock(
+            return_value=httpx.Response(200, json={"status": "queued"}))
+
+
+def _sent(route) -> list[dict]:
+    return [json.loads(call.request.content) for call in route.calls]
+
+
 def test_create_report(client, order):
     r = client.post("/api/reports", json={
         "order_id": order["id"], "radiologist": "Dr. House",
@@ -34,3 +58,34 @@ def test_list_reports(client, order):
     r = client.get("/api/reports")
     assert r.status_code == 200
     assert len(r.json()) >= 1
+
+
+# ── DEF-026: a report becomes FINAL the same way whichever route is used ─────
+
+def _finalize_with_post(client, order_id):
+    return client.post("/api/reports", json={
+        "order_id": order_id, "status": "FINAL", "impression": "Normal."})
+
+
+def _finalize_with_put(client, order_id):
+    rep = client.post("/api/reports", json={"order_id": order_id}).json()
+    return client.put(f"/api/reports/{rep['id']}", json={"status": "FINAL", "impression": "Normal."})
+
+
+@pytest.mark.parametrize("finalize", [_finalize_with_post, _finalize_with_put])
+def test_finalisation_has_the_same_effects_on_every_route(client, order, hub, finalize):
+    r = finalize(client, order["id"])
+    assert r.status_code in (200, 201)
+    report = r.json()
+    assert report["status"] == "FINAL"
+    assert report["finalized_at"]
+    assert report["order_status"] == "COMPLETED"
+    assert client.get(f"/api/orders/{order['id']}").json()["status"] == "COMPLETED"
+    assert _sent(hub) == [{"report_id": report["id"], "order_id": order["id"]}]
+
+
+def test_draft_creation_does_not_finalise(client, order, hub):
+    report = client.post("/api/reports", json={"order_id": order["id"]}).json()
+    assert report["finalized_at"] is None
+    assert report["order_status"] == "PENDING"
+    assert not hub.called

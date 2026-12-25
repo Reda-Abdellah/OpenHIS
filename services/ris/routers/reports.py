@@ -47,6 +47,20 @@ class ReportUpdate(BaseModel):
     status         : Optional[str] = None
 
 
+def _finalize(db, report_id: int, order_id: int) -> None:
+    """The one place where a report becomes FINAL, whichever route asked for it."""
+    db.execute(
+        """UPDATE reports SET status='FINAL', finalized_at=datetime('now'),
+           updated_at=datetime('now') WHERE id=?""",
+        (report_id,),
+    )
+    db.execute(
+        """UPDATE orders SET status='COMPLETED',
+           updated_at=datetime('now') WHERE id=?""",
+        (order_id,),
+    )
+
+
 @router.get("", dependencies=[Depends(require_roles("radiologist", "clinician", "admin"))])
 def list_reports(status: str = ""):
     sql, params = _LIST_SQL, []
@@ -67,7 +81,7 @@ def get_by_order(order_id: int):
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_roles("radiologist"))])
-def create_report(body: ReportCreate):
+def create_report(body: ReportCreate, bg: BackgroundTasks):
     if body.status and body.status not in VALID_STATUSES:
         raise HTTPException(422, f"Invalid status. Use: {VALID_STATUSES}")
     with get_db() as db:
@@ -88,6 +102,9 @@ def create_report(body: ReportCreate):
              body.status or "DRAFT"),
         )
         rid = cur.lastrowid
+        if body.status == "FINAL":
+            _finalize(db, rid, body.order_id)
+            bg.add_task(_notify_fhir_report, rid, body.order_id)
         row = db.execute(_FULL_SQL + "WHERE r.id=?", (rid,)).fetchone()
     return row_to_dict(row)
 
@@ -102,12 +119,6 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
 
     set_parts = [f"{k}=?" for k in updates]
     set_parts.append("updated_at=datetime('now')")
-
-    # set finalized_at when transitioning to FINAL
-    finalizing = updates.get("status") == "FINAL"
-    if finalizing:
-        set_parts.append("finalized_at=datetime('now')")
-
     params = list(updates.values()) + [report_id]
 
     with get_db() as db:
@@ -121,15 +132,8 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
             f"UPDATE reports SET {', '.join(set_parts)} WHERE id=?", params
         )
 
-        # mark order COMPLETED when report is finalised
-        if finalizing:
-            db.execute(
-                """UPDATE orders SET status='COMPLETED',
-                   updated_at=datetime('now') WHERE id=?""",
-                (existing["order_id"],),
-            )
-        
-        if finalizing:
+        if updates.get("status") == "FINAL":
+            _finalize(db, report_id, existing["order_id"])
             bg.add_task(_notify_fhir_report, report_id, existing["order_id"])
 
         row = db.execute(_FULL_SQL + "WHERE r.id=?", (report_id,)).fetchone()
