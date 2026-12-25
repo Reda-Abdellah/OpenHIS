@@ -960,6 +960,33 @@ error naming the MRN, so the event is parked with a usable reason.
 
 ---
 
+### DEF-040 — An incomplete AI result is shown as normal  *(FIXED 2026-12-25 — unit tests)*
+
+**Affected:** `services/ai-controller/runner.py`
+**Symptom:** a pipeline whose `result.json` has no `normal` field gets a green
+"Normal" badge.
+**Root cause:** `result.get("normal", True)`.
+**Fix:** a missing or invalid flag is stored as `null` and shown as "Undetermined".
+**Tests:** `tests/unit/ai-controller/test_runner_clinical.py`
+
+---
+
+### DEF-041 — AI results never reach OpenMRS  *(OPEN)*
+
+**Affected:** `ai-controller` → `integration-hub` → OpenMRS
+**Symptom:** a completed job leaves no Observation in the patient's record.
+**Root cause:** four breaks in a row: `runner.py` calls the hub without a token
+and ignores the refusal; `ai-controller` has no service account; its
+`GET /api/jobs/{id}` refuses the hub's role; the stored summary has no `findings`,
+so the translator produces nothing. `ai-controller` has no `REDIS_URL` either, so
+its bus rules never run.
+**Why it is not fixed:** the shipped pipelines (`pipelines/poc-*`) draw their
+findings at random, for demonstration. Connecting them would write invented
+findings in patient records. Connect them once real pipelines are in place, or
+mark demonstration results so that the hub refuses them.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

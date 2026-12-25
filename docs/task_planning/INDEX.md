@@ -102,6 +102,8 @@
 | DEF-023 | MPI: case-sensitive search; exact lookup returns partial matches | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/mpi-merge-search` |
 | DEF-024 | MPI: names in Arabic script erased before comparison | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/mpi-merge-search` |
 | DEF-025 | MPI: events for the MRN of a merged record end in the dead-letter queue | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/mpi-merge-search` |
+| DEF-040 | An incomplete AI result is shown as normal | `FIXED 2026-12-25 — unit tests` | fix/ai-result-undetermined |
+| DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
