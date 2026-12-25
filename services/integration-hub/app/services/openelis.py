@@ -158,6 +158,23 @@ async def get_linked_patient_id(openmrs_id: str) -> str:
     return patient["id"]
 
 
+async def get_openmrs_id(report: dict) -> str:
+    """OpenMRS id of the patient that an OpenELIS report is about. Raises
+    LookupError when it is not certain who that is."""
+    patient_id = report["subject"]["reference"].split("/")[-1]
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Patient/{patient_id}", headers=_FRESH)
+        r.raise_for_status()
+    links = {i["value"] for i in r.json().get("identifier", []) if i.get("system") == _LINK}
+    if len(links) != 1:
+        raise LookupError("the OpenELIS patient of this report is linked to "
+                          f"{'several' if links else 'no'} OpenMRS patient(s)")
+    openmrs_id = links.pop()
+    if await get_linked_patient_id(openmrs_id) != patient_id:
+        raise LookupError("this OpenMRS patient is linked to another OpenELIS patient")
+    return openmrs_id
+
+
 async def put_service_request(sr: dict, patient_id: str) -> str:
     """Store an OpenMRS lab order for this OpenELIS patient. Returns its id, the
     one it has in OpenMRS: storing it again does not make a second one.
