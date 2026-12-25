@@ -27,6 +27,7 @@ Shared fixtures:
 - `simulator_api`   — httpx.Client rooted at /simulator/api.
 - `ai_api`          — httpx.Client rooted at /ai-controller/api.
 - `openmrs_patient` — a patient created in OpenMRS (uuid, mrn, API headers).
+- `place_openmrs_order` — function that places an order for this patient.
 - `docker_available`— True if `docker ps` succeeds without sudo (gates Scenario 6).
 - `openelis_store`  — base URL of the OpenELIS FHIR store (needs docker).
 
@@ -506,7 +507,7 @@ def openmrs_patient() -> dict:
         f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
         json={
             "resourceType": "Patient",
-            "name": [{"family": "E2EProbe", "given": ["E2E"]}],
+            "name": [{"family": "Probe", "given": ["Endtoend"]}],   # OpenELIS: no digit
             "gender": "female", "birthDate": "1985-05-05",
             "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
         },
@@ -516,6 +517,37 @@ def openmrs_patient() -> dict:
         f"OpenMRS patient seed failed: {p_r.status_code} {p_r.text[:200]}"
     )
     return {"uuid": p_r.json()["id"], "mrn": mrn, "headers": headers}
+
+
+@pytest.fixture
+def place_openmrs_order(openmrs_patient):
+    """Function that orders a concept (its uuid) for `openmrs_patient`, as a
+    clinician does, and returns the uuid of the order. The FHIR API of OpenMRS
+    cannot create orders, its REST API can.
+    """
+    provider = "f9badd80-ab76-11e2-9e96-0800200c9a66"       # "Unknown Provider"
+
+    def create(resource: str, body: dict) -> str:
+        r = httpx.post(f"{PORTAL}/openmrs/ws/rest/v1/{resource}", json=body, timeout=60,
+                       headers={"Authorization": openmrs_patient["headers"]["Authorization"]})
+        assert r.status_code == 201, f"OpenMRS {resource}: {r.status_code} {r.text[:300]}"
+        return r.json()["uuid"]
+
+    encounter = create("encounter", {
+        "patient": openmrs_patient["uuid"],
+        "encounterType": "39da3525-afe4-45ff-8977-c53b7b359158",        # Order
+        "encounterProviders": [{
+            "provider": provider,
+            "encounterRole": "240b26f9-dd88-4172-823d-4a8bfeb7841f"}],  # Clinician
+    })
+
+    def place(concept: str, **fields) -> str:
+        return create("order", {
+            "type": "testorder", "action": "NEW", "patient": openmrs_patient["uuid"],
+            "concept": concept, "encounter": encounter, "orderer": provider,
+            "careSetting": "6f0c9a92-6f24-11e3-af88-005056821db0",      # Outpatient
+            **fields})
+    return place
 
 
 @pytest.fixture(scope="session")

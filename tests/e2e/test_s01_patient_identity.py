@@ -10,6 +10,7 @@ Current coverage:
   ✅ S1.4 — fetch patient with `?include=xref,audit` and assert the cross-
             reference is visible from the patient detail view
   ✅ S1.5 — MPI-side audit_log records the "created" action
+  ✅ S1.8 — a patient registered in OpenMRS is in the MPI under its MRN
 
 Known gaps (intentional xfails, tied to open defects — will flip to PASSED
 when the defect is fixed):
@@ -21,6 +22,8 @@ when the defect is fixed):
   ❌ S1.7 — admin /api/audit records `patient.synced` (blocked by DEF-002:
             admin registry/identity mutations not audited)
 """
+import time
+
 import pytest
 
 
@@ -186,3 +189,16 @@ class TestS1_PatientIdentity:
             and mrn in (row.get("detail") or "")
             for row in rows
         )
+
+    def test_s1_8_openmrs_patient_is_in_the_mpi(self, http, hub_api, openmrs_patient):
+        """DEF-055: found as an HL7 A40 merge looks for it, by the bare MRN."""
+        found: list[dict] = []
+        deadline = time.monotonic() + 90
+        while not found and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            r = http.get("/mpi/fhir/Patient", params={"identifier": openmrs_patient["mrn"]})
+            assert r.status_code == 200, r.text[:200]
+            found = [e["resource"] for e in r.json().get("entry", [])]
+        assert len(found) == 1, f"MPI records with this MRN: {found}"
+        assert openmrs_patient["uuid"] in [i["value"] for i in found[0]["identifier"]]

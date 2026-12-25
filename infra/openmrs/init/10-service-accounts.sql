@@ -46,8 +46,8 @@ SELECT @uid, 'System Developer'
 WHERE NOT EXISTS (
   SELECT 1 FROM user_role WHERE user_id = @uid AND role = 'System Developer');
 
--- patient-portal-sa, hl7-sa and ris-sa — least privilege: only the FHIR calls
--- each service makes. Without these users OpenMRS refuses their tokens.
+-- patient-portal-sa and hl7-sa — least privilege: only the FHIR calls each
+-- service makes. Without these users OpenMRS refuses their tokens.
 INSERT INTO role (role, description, uuid)
 SELECT * FROM (
   SELECT 'OpenHIS: Patient Portal' AS role,
@@ -57,10 +57,6 @@ SELECT * FROM (
   SELECT 'OpenHIS: HL7 Gateway',
          'Registers patients and encounters received as HL7 ADT messages',
          'c3d4e5f6-0000-4000-8000-000000000202'
-  UNION ALL
-  SELECT 'OpenHIS: RIS',
-         'Reads imaging orders and the patients they are for',
-         'c3d4e5f6-0000-4000-8000-000000000203'
 ) AS wanted
 WHERE NOT EXISTS (SELECT 1 FROM role r WHERE r.role = wanted.role);
 
@@ -84,17 +80,10 @@ SELECT 'OpenHIS: HL7 Gateway', privilege FROM privilege WHERE privilege IN (
   'Get Visit Attribute Types', 'Get Beds', 'Get Admission Locations',
   'Get Queue Entries', 'Assign Beds', 'Edit Admission Locations');
 
-INSERT IGNORE INTO role_privilege (role, privilege)
-SELECT 'OpenHIS: RIS', privilege FROM privilege WHERE privilege IN (
-  'Get Patients', 'Get People', 'Get Patient Identifiers', 'Get Orders',
-  'Get Order Types', 'Get Care Settings', 'Get Encounters', 'Get Concepts',
-  'Get Providers');
-
 INSERT INTO person (gender, creator, date_created, uuid)
 SELECT '', 1, NOW(), wanted.uuid FROM (
   SELECT 'c3d4e5f6-0000-4000-8000-000000000211' AS uuid
   UNION ALL SELECT 'c3d4e5f6-0000-4000-8000-000000000221'
-  UNION ALL SELECT 'c3d4e5f6-0000-4000-8000-000000000231'
 ) AS wanted
 WHERE NOT EXISTS (SELECT 1 FROM person p WHERE p.uuid = wanted.uuid);
 
@@ -106,9 +95,6 @@ SELECT 1, p.person_id, wanted.given, wanted.family, 1, NOW(), wanted.uuid FROM (
   UNION ALL
   SELECT 'c3d4e5f6-0000-4000-8000-000000000221', 'HL7', 'Gateway',
          'c3d4e5f6-0000-4000-8000-000000000222'
-  UNION ALL
-  SELECT 'c3d4e5f6-0000-4000-8000-000000000231', 'Radiology', 'RIS',
-         'c3d4e5f6-0000-4000-8000-000000000232'
 ) AS wanted
 JOIN person p ON p.uuid = wanted.person
 WHERE NOT EXISTS (SELECT 1 FROM person_name n WHERE n.uuid = wanted.uuid);
@@ -122,9 +108,6 @@ SELECT wanted.client, CONCAT('service-account-', wanted.client),
   UNION ALL
   SELECT 'hl7-sa', 'c3d4e5f6-0000-4000-8000-000000000221',
          'c3d4e5f6-0000-4000-8000-000000000223'
-  UNION ALL
-  SELECT 'ris-sa', 'c3d4e5f6-0000-4000-8000-000000000231',
-         'c3d4e5f6-0000-4000-8000-000000000233'
 ) AS wanted
 JOIN person p ON p.uuid = wanted.person
 WHERE NOT EXISTS (
@@ -135,7 +118,4 @@ SELECT user_id, 'OpenHIS: Patient Portal' FROM users
 WHERE username = 'service-account-patient-portal-sa'
 UNION ALL
 SELECT user_id, 'OpenHIS: HL7 Gateway' FROM users
-WHERE username = 'service-account-hl7-sa'
-UNION ALL
-SELECT user_id, 'OpenHIS: RIS' FROM users
-WHERE username = 'service-account-ris-sa';
+WHERE username = 'service-account-hl7-sa';

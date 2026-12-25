@@ -8,6 +8,7 @@ Every function except health_check() raises when the call failed (adapter
 contract §6): an empty list or None means OpenMRS answered and had nothing.
 """
 import logging
+from datetime import datetime, timezone
 from typing import Optional
 import httpx
 from app.config import OPENMRS_URL
@@ -56,15 +57,50 @@ async def get_recent_patients(count: int = 100) -> list[dict]:
         return [e["resource"] for e in r.json().get("entry", [])]
 
 
-async def get_active_service_requests(count: int = 100) -> list[dict]:
-    """Return active lab/radiology orders from OpenMRS."""
+async def get_service_requests(since: float) -> list[dict]:
+    """Return the orders recorded since then (epoch), whatever their status.
+
+    OpenMRS refuses to search them by status or category, and ignores `_sort`:
+    the oldest come first, so every page must be read.
+    """
     hdrs = await _auth_headers()
+    start = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    url, params = f"{_FHIR}/ServiceRequest", {"_lastUpdated": f"ge{start}", "_count": 100}
+    orders: list[dict] = []
     async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.get(f"{_FHIR}/ServiceRequest",
-                        params={"status": "active", "_count": count},
+        while params:
+            r = await c.get(url, params=params, headers=hdrs)
+            r.raise_for_status()
+            bundle = r.json()
+            orders += [e["resource"] for e in bundle.get("entry", [])]
+            # The link starts with the public address of the site, which may not
+            # lead anywhere from here.
+            following = next((link["url"] for link in bundle.get("link", [])
+                              if link["relation"] == "next"), "")
+            url, params = _FHIR, dict(httpx.URL(following).params)
+    return orders
+
+
+async def get_resource(rtype: str, resource_id: str) -> dict:
+    """Read one FHIR resource. Raises when OpenMRS does not have it."""
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/{rtype}/{resource_id}", headers=hdrs)
+        r.raise_for_status()
+        return r.json()
+
+
+async def get_order(order_uuid: str) -> dict:
+    """What the FHIR API leaves out of an order: the class of its concept, which
+    tells the department it is for, how urgent it is, and what the clinician wrote."""
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/order/{order_uuid}",
+                        params={"v": "custom:(urgency,laterality,clinicalHistory,instructions,"
+                                     "commentToFulfiller,concept:(display,conceptClass:(name)))"},
                         headers=hdrs)
         r.raise_for_status()
-        return [e["resource"] for e in r.json().get("entry", [])]
+        return r.json()
 
 
 async def post_diagnostic_report(report: dict) -> bool:

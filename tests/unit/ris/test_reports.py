@@ -229,8 +229,8 @@ def test_undelivered_notification_survives_a_restart(client, order, hub, failure
 
 
 def test_background_loop_retries_until_the_hub_accepts(client, order, hub, monkeypatch):
-    import openmrs_sync
-    monkeypatch.setattr(openmrs_sync, "POLL_INTERVAL_S", 0.02)
+    from routers import reports
+    monkeypatch.setattr(reports, "POLL_INTERVAL_S", 0.02)
     hub.mock(side_effect=[httpx.ConnectError("down"), httpx.Response(500), httpx.Response(403), ACCEPTED])
     with client:
         client.post("/api/reports", json={"order_id": order["id"], "status": "FINAL"})

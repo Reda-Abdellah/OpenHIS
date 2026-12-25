@@ -116,6 +116,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.5 | `GET /mpi/api/audit` | Row `action="created"` for the master id | No row |
 | S1.6 | **OpenELIS FHIR** `GET /OpenELIS-Global/fhir/R4/Patient?identifier=…` | Bundle ≥ 1 entry | Empty bundle (DEF-006 resolved 2026-04-19 — redirect loop gone) |
 | S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
+| S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
 
 ---
 
@@ -124,7 +125,8 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 **Purpose:** Verify the integration hub ingests FINAL results and queues
 them for push to OpenMRS, and exposes an atomfeed sync trigger.
 
-**Covers:** Integration Hub (atomfeed, events/report-final, audit)
+**Covers:** Integration Hub (atomfeed, events/report-final, audit), OpenMRS
+orders → OpenELIS, OpenELIS results → OpenMRS
 
 **Automated by:** [`tests/e2e/test_s02_lab_flow.py`](../../tests/e2e/test_s02_lab_flow.py)
 
@@ -134,8 +136,8 @@ them for push to OpenMRS, and exposes an atomfeed sync trigger.
 | S2.2 | `POST /integration-hub/api/atomfeed/trigger` | `{"status":"triggered"}` | Non-200 |
 | S2.3 | `POST /integration-hub/api/events/report-final {report_id, order_id, impression, status}` | `{"status":"queued"}` | 4xx |
 | S2.4 | Hub audit row for the queued report | `DiagnosticReport` push row **or** `retry_queue_depth > 0` within 6 s | — (soft xfail) |
-| S2.5 | OpenMRS ServiceRequest picked up by the hub (`hub→openelis`) | `ServiceRequest` audit row with `status=ok` | No audit row (DEF-006 resolved 2026-04-19) |
-| S2.6 | OpenELIS DiagnosticReport polled by the hub (`openelis→hub`) | `DiagnosticReport` audit row with direction `openelis→hub` | No audit row (DEF-006 resolved 2026-04-19) |
+| S2.5 | Create a STAT haemoglobin order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS | The first is there: active, `stat`, with its LOINC code and for the right patient; the hub audit has `order_not_routed` for the ECG | No order in the store (DEF-052), or the ECG sent to the laboratory |
+| S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports of that patient in OpenMRS | One report, final, with its LOINC code; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054) |
 
 ---
 
@@ -147,7 +149,7 @@ OpenMRS, and an auto-triggered AI pipeline run whose Observation flows
 back into OpenMRS.
 
 **Covers:** Simulator → Orthanc → Integration Hub → OpenMRS FHIR → AI
-Controller → back to hub → OpenMRS Observation
+Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bus → RIS
 
 **Automated by:** [`tests/e2e/test_s03_dicom_imaging.py`](../../tests/e2e/test_s03_dicom_imaging.py)
 
@@ -160,6 +162,7 @@ Controller → back to hub → OpenMRS Observation
 | S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy` with status `ok`, or `not_supported` (the OpenMRS of the `emr` profile has no ImagingStudy resource; the study stays in Orthanc) | Both rows present | Webhook / FHIR push broken |
 | S3.6 | AI Controller `/api/jobs` gains a `poc-xray` CR job within 12 s | 1 job appears | Not auto-triggered |
 | S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
+| S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
 
 ---
 

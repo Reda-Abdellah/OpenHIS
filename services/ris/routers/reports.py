@@ -13,6 +13,8 @@ log = logging.getLogger("ris.reports")
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
+POLL_INTERVAL_S = int(os.environ.get("POLL_INTERVAL_S", "60"))
+
 # Statuses a client may set. ADDENDUM is only reached through add_addendum().
 VALID_STATUSES = {"DRAFT", "PRELIMINARY", "FINAL"}
 # Once in one of these, the report text never changes again.
@@ -26,7 +28,7 @@ JOIN orders   o ON o.id = r.order_id
 JOIN patients p ON p.id = o.patient_id
 """
 
-_FULL_SQL = """SELECT r.*, o.accession_number, o.modality, o.body_part, o.priority,
+_FULL_SQL = """SELECT r.*, o.accession_number, o.modality, o.exam, o.body_part, o.priority,
        o.status AS order_status, o.clinical_info, o.requesting_physician,
        o.scheduled_date, p.patient_name, p.mrn,
        p.birth_date, p.sex,
@@ -246,8 +248,8 @@ _delivery_lock = asyncio.Lock()
 async def deliver_pending() -> None:
     """Send the stored notifications the hub has not accepted yet.
 
-    Runs right after a finalisation or an addendum, and on every cycle of the
-    background loop (openmrs_sync.sync_loop) until the hub answers 2xx. The hub
+    Runs right after a finalisation or an addendum, and on every cycle of
+    delivery_loop() until the hub answers 2xx. The hub
     reads the current report when notified, so one call covers every
     notification stored for that report so far.
     """
@@ -281,6 +283,16 @@ async def deliver_pending() -> None:
                 )
             if isinstance(error, _httpx.TransportError):
                 break   # hub or Keycloak unreachable: the others would fail too
+
+
+async def delivery_loop() -> None:
+    """Background task: retry the notifications the hub has not accepted."""
+    while True:
+        try:
+            await deliver_pending()
+        except Exception as exc:
+            log.error("Report notification retry error: %s", exc)
+        await asyncio.sleep(POLL_INTERVAL_S)
 
 
 def pending_notifications() -> int:

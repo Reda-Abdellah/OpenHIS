@@ -3,27 +3,29 @@ Background polling worker.
 
 Runs a continuous loop every POLL_INTERVAL_S seconds:
   1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo
-  2. Lab order routing: OpenMRS ServiceRequest → OpenELIS ServiceRequest
+  2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS, or RIS
   3. Result routing:    OpenELIS DiagnosticReport → OpenMRS DiagnosticReport
   4. Retries:           items of any origin whose back-off has elapsed
 
-There is no cursor: each cycle reads the latest items and skips the ones
-already delivered (Redis sets) or already waiting in the retry queue. An item
-is marked as delivered only once its target accepted it. Audit rows and
-retries are handled by app.delivery.
+Each cycle reads the latest items and skips the ones already delivered (Redis
+sets) or already waiting in the retry queue. An item is marked as delivered only
+once its target accepted it. Audit rows and retries are handled by app.delivery.
+Orders cannot be read newest first: they are read from the last one seen.
 """
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
-from app.services import openmrs, openelis, odoo
+from app.services import odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
 from app import bus, delivery
 from app.delivery import Route
+from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
 
 log = logging.getLogger("hub.worker")
@@ -67,19 +69,6 @@ async def _mark_delivered(key: str, value: str) -> None:
                   key, value, exc)
 
 
-def _extract_mrn(fhir_patient: dict) -> str:
-    """Extract MRN from FHIR Patient identifier array."""
-    for ident in fhir_patient.get("identifier", []):
-        type_code = (
-            ident.get("type", {})
-            .get("coding", [{}])[0]
-            .get("code", "")
-        )
-        if type_code in ("MR", "MRN") or not type_code:
-            return ident.get("value", "")
-    return ""
-
-
 def _patient_demographics(fhir_patient: dict) -> dict:
     """Extract demographics from a FHIR Patient resource."""
     name = (fhir_patient.get("name") or [{}])[0]
@@ -101,7 +90,7 @@ async def _register_patient(p: dict, oe_id: str | None) -> None:
     published = await bus.publish("patient.registered", {
         "omrs_id":   p.get("id", ""),
         "oe_id":     oe_id,
-        "mrn":       _extract_mrn(p),
+        "mrn":       patient_mrn(p),
         "firstname": demo["firstname"],
         "lastname":  demo["lastname"],
         "birthdate": demo["birthdate"],
@@ -125,16 +114,91 @@ async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
     await bus.publish("odoo.patient.synced", {
         "omrs_id":  pid,
         "odoo_id":  odoo_id,
-        "mrn":      _extract_mrn(p),
+        "mrn":      patient_mrn(p),
     })
 
 
-async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:
+# Where an order goes, by the class OpenMRS gives to what is ordered:
+# (profile, delivery route).
+_DEPARTMENTS = {
+    "Test":   ("laboratory", "lab-orders"),
+    "LabSet": ("laboratory", "lab-orders"),
+    "Radiology/Imaging Procedure": ("imaging", "imaging-orders"),
+}
+
+
+async def _read_order(sr: dict) -> tuple[str, str]:
+    concept = (await openmrs.get_order(sr["id"]))["concept"]
+    return concept["display"], concept["conceptClass"]["name"]
+
+
+async def _route_order(oid: str, sr: dict, concept: tuple[str, str]) -> None:
+    name, concept_class = concept
+    profile, route = _DEPARTMENTS.get(concept_class, (None, None))
+    if profile and not is_deployed(profile):
+        return
+    refused = None
+    if not route:
+        refused = f"OpenMRS classes it as {concept_class}, which no department takes"
+    elif route == "lab-orders" and not any(
+            c.get("system") == "http://loinc.org" for c in sr["code"]["coding"]):
+        # This class also holds what no laboratory does, such as an ECG.
+        refused = "it has no LOINC code, by which OpenELIS knows its tests"
+    if refused:
+        await audit.log_event("order_not_routed", "ServiceRequest", oid, "omrs→hub",
+                              "not_supported", f"{name}: {refused}")
+    else:
+        await delivery.deliver(route, oid, sr)
     await _mark_delivered("orders", oid)
+
+
+async def _check_still_active(sr: dict) -> None:
+    """A retry can come days after the order."""
+    if (await openmrs.get_resource("ServiceRequest", sr["id"]))["status"] != "active":
+        raise delivery.NotSupported("this order is no longer active in OpenMRS")
+
+
+async def _send_lab_order(sr: dict) -> str:
+    await _check_still_active(sr)
+    if (await openmrs.get_order(sr["id"]))["urgency"] == "STAT":
+        sr = {**sr, "priority": "stat"}
+    openmrs_id = sr["subject"]["reference"].split("/")[-1]
+    try:
+        patient_id = await openelis.get_linked_patient_id(openmrs_id)
+    except LookupError:
+        # Not among the patients polled lately, maybe: the retry will find it.
+        await _deliver_new("patients", await openmrs.get_resource("Patient", openmrs_id))
+        raise
+    return await openelis.put_service_request(sr, patient_id)
+
+
+async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:
+    state.orders_synced += 1
     await bus.publish("lab_order.routed", {
         "omrs_id": oid,
         "oe_id": oe_id,
     })
+
+
+async def _send_imaging_order(sr: dict) -> str | None:
+    """The RIS takes its orders from the bus: the event is the delivery."""
+    await _check_still_active(sr)
+    order   = await openmrs.get_order(sr["id"])
+    patient = await openmrs.get_resource("Patient", sr["subject"]["reference"].split("/")[-1])
+    return await bus.publish("imaging_order.routed", to_imaging_order_event(sr, order, patient))
+
+
+async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
+    state.orders_synced += 1
+
+
+async def _send_result(dr: dict) -> bool:
+    openmrs_id = await openelis.get_openmrs_id(dr)
+    # OpenMRS accepts a report about a patient it does not have, and files it
+    # under nobody.
+    await openmrs.get_resource("Patient", openmrs_id)
+    return await openmrs.post_diagnostic_report(
+        {**dr, "subject": {"reference": f"Patient/{openmrs_id}"}})
 
 
 async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
@@ -154,11 +218,16 @@ delivery.ROUTES.update({
         "Patient", "omrs→odoo", "patient_synced", "patient_sync_failed",
         lambda p: odoo.upsert_patient(p), _patient_in_odoo),
     "orders": Route(
+        "ServiceRequest", "omrs→hub", None, "order_not_routed", _read_order, _route_order),
+    "lab-orders": Route(
         "ServiceRequest", "omrs→oe", "order_routed", "order_route_failed",
-        lambda sr: openelis.create_service_request(sr), _order_in_openelis),
+        _send_lab_order, _order_in_openelis),
+    "imaging-orders": Route(
+        "ServiceRequest", "omrs→ris", "order_routed", "order_route_failed",
+        _send_imaging_order, _order_in_ris),
     "reports": Route(
         "DiagnosticReport", "oe→omrs", "result_routed", "result_route_failed",
-        lambda dr: openmrs.post_diagnostic_report(dr), _result_in_openmrs),
+        _send_result, _result_in_openmrs),
 })
 
 
@@ -186,12 +255,27 @@ async def _sync_patients() -> int:
     return count
 
 
+# Time of the latest order seen. The next cycle starts a little before it, for an
+# order whose transaction ended after those of later ones.
+_ORDERS_CURSOR   = "hub:cursor:orders"
+_ORDERS_OVERLAP  = 600
+_ORDERS_LOOKBACK = _DEDUP_TTL   # the first time
+
+
 async def _sync_orders() -> int:
-    """Pick lab ServiceRequests from OpenMRS and route them to OpenELIS."""
-    count = 0
-    for sr in await openmrs.get_active_service_requests():
-        count += await _deliver_new("orders", sr)
-    return count
+    """Read the new orders of OpenMRS and send each to its department."""
+    r = _get_redis()
+    seen = await r.get(_ORDERS_CURSOR) if r else None
+    now = time.time()
+    latest = min(float(seen), now) if seen else now - _ORDERS_LOOKBACK
+    before = state.orders_synced
+    for sr in await openmrs.get_service_requests(latest - _ORDERS_OVERLAP):
+        if sr["status"] == "active":
+            await _deliver_new("orders", sr)
+        latest = max(latest, datetime.fromisoformat(sr["meta"]["lastUpdated"]).timestamp())
+    if r:
+        await r.set(_ORDERS_CURSOR, latest)
+    return state.orders_synced - before
 
 
 async def _sync_results() -> int:
@@ -248,8 +332,9 @@ async def poll_once(requeue_failed: bool = False) -> dict:
             await retry_queue.requeue_exhausted()
         if is_deployed("emr"):
             summary["patients"] = await _stage("Patient", _sync_patients)
-            if is_deployed("laboratory"):
+            if is_deployed("laboratory") or is_deployed("imaging"):
                 summary["orders"]  = await _stage("ServiceRequest", _sync_orders)
+            if is_deployed("laboratory"):
                 summary["results"] = await _stage("DiagnosticReport", _sync_results)
         summary["retried"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
@@ -263,7 +348,6 @@ async def poll_loop() -> None:
         try:
             summary = await poll_once()
             state.patients_synced += summary["patients"]
-            state.orders_synced   += summary["orders"]
             state.reports_synced  += summary["results"]
             state.last_poll_at     = datetime.now(timezone.utc).isoformat()
         except Exception as e:
