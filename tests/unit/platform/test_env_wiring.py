@@ -170,6 +170,17 @@ def test_openelis_admin_gets_the_password_the_hub_uses():
     assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
 
 
+def test_openelis_results_survive_a_restart():
+    """DEF-053: in memory, a restart left patients with no result, and no warning."""
+    store = _profile_service("laboratory", "oe-fhir-store")
+    db = _base_service("postgres")["environment"]
+    assert store["environment"]["spring.datasource.url"] == "jdbc:postgresql://postgres:5432/hapi_fhir"
+    assert store["environment"]["spring.datasource.username"] == db["POSTGRES_USER"]
+    assert store["environment"]["spring.datasource.password"] == db["POSTGRES_PASSWORD"]
+    assert store["depends_on"]["postgres"]["condition"] == "service_healthy"
+    assert "hapi_fhir" in (REPO_ROOT / "infra/postgres/init-databases.sh").read_text()
+
+
 def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():
     """DEF-043: it has no address, and no right, to reach them directly."""
     env = _profile_service("analytics", "patient-portal")["environment"]
