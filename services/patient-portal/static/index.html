@@ -226,8 +226,12 @@ async function api(path, opts){
   const headers={'Content-Type':'application/json',...((opts||{}).headers||{})};
   if(_token) headers['Authorization']=`Bearer ${_token}`;
   const r=await fetch(BASE+path,{...opts,headers});
-  if(r.status===401){handleSessionExpiry();throw new Error('Session expired');}
-  if(!r.ok){const t=await r.text();throw new Error(r.status+': '+t);}
+  if(r.status===401&&_token){handleSessionExpiry();throw new Error('Session expired');}
+  if(!r.ok){
+    const detail=await r.json().then(b=>b.detail,()=>null);
+    const e=new Error(typeof detail==='string'?detail:'Something went wrong. Please try again.');
+    e.status=r.status;throw e;
+  }
   if(r.status===204)return null;
   return r.json();
 }
@@ -249,7 +253,7 @@ async function login(){
     try{localStorage.setItem('pp_token',_token);}catch(_){}
     showPortal(r.patient_name);
   }catch(e){
-    err.textContent=e.message.includes('401')?'Invalid MRN or date of birth.':'Login failed. Please try again.';
+    err.textContent=e.status===401?'Invalid MRN or date of birth.':e.status?e.message:'Login failed. Please try again.';
   }finally{btn.disabled=false;btn.textContent='Sign In';}
 }
 

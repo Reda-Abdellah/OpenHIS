@@ -14,6 +14,7 @@ Walks every layer the operator and the patient touch when they click the
   ✅ S9.6 — /api/me with no Bearer token → 401 (fail-closed)
   ✅ S9.7 — /api/auth/validate with no Bearer token → 401
   ✅ S9.8 — /api/auth/logout is idempotent (200 with empty / unknown token)
+  ✅ S9.10 — repeated wrong birth dates on one MRN → 429 + Retry-After
   ❌ S9.9 — Full session flow (login → /me → logout) — needs an OpenMRS-
             resident patient; currently the OpenMRS demo dataset isn't
             seeded by the integration-hub, so no MRN/DOB pair authenticates.
@@ -25,6 +26,8 @@ HTML, the SPA shell, the health probe, or any of the auth surfaces
 silently regress, every patient session breaks at once. This scenario is
 the regression net for that path.
 """
+import uuid
+
 import pytest
 
 
@@ -90,7 +93,8 @@ class TestS9_PatientPortalAuthSurface:
 
     def test_s9_5_login_rejects_unknown_credentials(self, portal_api):
         r = portal_api.post("/auth/login", json={
-            "mrn":       "DOES-NOT-EXIST-E2E",
+            # Unique per run: failures are counted per MRN (S9.10).
+            "mrn":       f"DOES-NOT-EXIST-E2E-{uuid.uuid4().hex[:8]}",
             "birthdate": "1900-01-01",
         })
         # 401 = looked up cleanly and rejected.
@@ -115,6 +119,14 @@ class TestS9_PatientPortalAuthSurface:
         # Unknown token — must not 500 either.
         r = portal_api.post("/auth/logout", json={"token": "not-a-real-session"})
         assert r.status_code == 200
+
+    def test_s9_10_repeated_failures_are_limited(self, portal_api):
+        creds = {"mrn": f"E2E-LIMIT-{uuid.uuid4().hex[:8]}", "birthdate": "1900-01-01"}
+        answers = [portal_api.post("/auth/login", json=creds) for _ in range(6)]
+        if any(r.status_code == 503 for r in answers):
+            pytest.skip("OpenMRS unreachable from the portal: sign-ins are not counted")
+        assert [r.status_code for r in answers] == [401] * 5 + [429]
+        assert int(answers[-1].headers["retry-after"]) > 0
 
 
 class TestS9_PatientPortalKnownGaps:
