@@ -114,8 +114,7 @@ class TestS2_KnownDefects:
             for e in events
         )
 
-    def test_s2_6_openelis_to_openmrs_diagnostic_report(
-            self, hub_api, auth_hdrs, stack_secret):
+    def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, openmrs_patient):
         """
         The hub polls OpenELIS's FHIR store for final reports and pushes
         them to OpenMRS (bearer machine token — DEF-011 fixed).
@@ -131,53 +130,8 @@ class TestS2_KnownDefects:
         import httpx, time
 
         # The push target validates both the code (must map to a dictionary
-        # concept) and the subject (must be a real OpenMRS patient), so the
-        # seed needs an OpenMRS-resident patient. Create one with the hub's
-        # own machine identity (bearer path provisioned by openmrs-init);
-        # skip when its secret is neither in .env nor the dev default.
-        tok_r = httpx.post(
-            "http://localhost/keycloak/realms/openhis/protocol/openid-connect/token",
-            data={"grant_type": "client_credentials",
-                  "client_id": "integration-hub-sa",
-                  "client_secret": stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET",
-                                                "integration-hub-sa-secret")},
-            timeout=10,
-        )
-        if tok_r.status_code != 200:
-            pytest.skip("cannot mint integration-hub-sa token (non-dev secret?)")
-        machine_hdrs = {
-            "Authorization": f"Bearer {tok_r.json()['access_token']}",
-            "Content-Type": "application/fhir+json",
-        }
-
-        # OpenMRS's required identifier type uses a LuhnMod30 check digit.
-        alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"
-
-        def _mod30(s: str) -> str:
-            total = 0
-            for i, ch in enumerate(reversed(s.upper())):
-                v = alpha.index(ch)
-                v = v * 2 if i % 2 == 0 else v
-                total += v // 30 + v % 30
-            return alpha[(30 - total % 30) % 30]
-
-        base = f"E2E{int(time.time()) % 10_000_000}"
-        patient = {
-            "resourceType": "Patient",
-            "name": [{"family": "S26Probe", "given": ["E2E"]}],
-            "gender": "female", "birthDate": "1985-05-05",
-            "identifier": [{"use": "official",
-                            "type": {"text": "OpenMRS ID"},
-                            "value": base + _mod30(base)}],
-        }
-        p_r = httpx.post(
-            "http://localhost/openmrs/ws/fhir2/R4/Patient",
-            json=patient, headers=machine_hdrs, timeout=60,
-        )
-        assert p_r.status_code == 201, (
-            f"OpenMRS patient seed failed: {p_r.status_code} {p_r.text[:200]}"
-        )
-        subject_uuid = p_r.json()["id"]
+        # concept) and the subject (must be a real OpenMRS patient).
+        subject_uuid = openmrs_patient["uuid"]
 
         cbc_uuid = "1019AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"  # CIEL: Complete blood count
         marker = f"e2e-s26-{int(time.time())}"

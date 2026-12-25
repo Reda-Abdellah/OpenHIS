@@ -10,10 +10,12 @@
       "patient.registered",
       "lab_order.routed",
       "lab_result.ready",
-      "odoo.patient.synced"
+      "odoo.patient.synced",
+      "observation.synced"
     ],
     "subscribes": [
-      "patient.synced"
+      "patient.synced",
+      "observation.received"
     ]
   },
   "depends_on": [

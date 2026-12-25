@@ -17,6 +17,7 @@ from app.token import get_service_token
 log = logging.getLogger("hub.openmrs")
 
 _FHIR = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
+_REST = f"{OPENMRS_URL}/openmrs/ws/rest/v1"
 _HDR  = {"Accept": "application/fhir+json", "Content-Type": "application/fhir+json"}
 
 
@@ -133,3 +134,17 @@ async def find_patient_uuid(identifier_value: str) -> Optional[str]:
     if len(uuids) > 1:
         raise LookupError(f"{len(uuids)} OpenMRS patients share this identifier")
     return uuids.pop() if uuids else None
+
+
+async def find_concepts(source: str, code: str) -> list[dict]:
+    """Return the concepts mapped to a code of an OpenMRS concept source:
+    [{"uuid", "units", "datatype": {"name"}}]. The FHIR API does not give them.
+    """
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/concept",
+                        params={"source": source, "code": code,
+                                "v": "custom:(uuid,units,datatype:(name))"},
+                        headers=hdrs)
+        r.raise_for_status()
+        return r.json()["results"]
