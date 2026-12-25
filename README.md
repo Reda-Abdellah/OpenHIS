@@ -390,7 +390,8 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 | `patient.synced` | integration-hub | mpi, analytics | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed` | integration-hub | analytics | `omrs_id`, `oe_id` |
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
-| `observation.received` | hl7 | analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
+| `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
+| `observation.synced` | integration-hub | analytics | `message_id`, `omrs_id` |
 | `patient.merged` | hl7 | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |
 
 ### Delivery semantics & dead-letter queue
