@@ -92,6 +92,30 @@ def test_reload_nginx_targets_the_compose_service(monkeypatch):
     assert kwargs["cwd"] == str(REPO_ROOT)
 
 
+def _profile_service(profile: str, name: str) -> dict:
+    path = REPO_ROOT / "compose" / "profiles" / f"{profile}.yml"
+    return yaml.safe_load(path.read_text())["services"][name]
+
+
+def test_openmrs_mounts_nothing_its_startup_rewrites():
+    """The image rebuilds data/{modules,owa,configuration,frontend} and
+    rewrites openmrs-runtime.properties on every start; a mount there stops it."""
+    targets = [v.split(":")[1] for v in _profile_service("emr", "openmrs")["volumes"]]
+    assert "/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod" in targets
+    for target in targets:
+        assert not target.startswith((
+            "/openmrs/data/modules", "/openmrs/data/owa", "/openmrs/data/configuration",
+            "/openmrs/data/frontend", "/openmrs/data/openmrs-runtime.properties",
+        )), target
+
+
+def test_openelis_does_not_wait_for_a_probe_that_cannot_run():
+    """The HAPI image has no shell or HTTP client: a healthcheck always fails."""
+    assert "healthcheck" not in _profile_service("laboratory", "oe-fhir-store")
+    waits = _profile_service("laboratory", "openelis")["depends_on"]
+    assert waits["oe-fhir-store"]["condition"] == "service_started"
+
+
 def test_nginx_starts_without_its_upstreams(tmp_path):
     """A plain `server host:port;` makes nginx exit when the host is unknown."""
     import nginx_gen
@@ -104,3 +128,9 @@ def test_nginx_starts_without_its_upstreams(tmp_path):
     # `resolve` in open-source nginx needs 1.27.3 or later.
     image = (REPO_ROOT / "infra" / "nginx" / "Dockerfile").read_text().split("FROM nginx:")[1]
     assert tuple(int(n) for n in image.split("-")[0].split(".")) >= (1, 28)
+
+
+def test_openelis_reaches_nginx_without_leaving_the_docker_network():
+    """Through the host gateway, a host firewall (ufw) blocks OIDC discovery."""
+    nginx_ip = _base_service("nginx")["networks"]["openhis-net"]["ipv4_address"]
+    assert _profile_service("laboratory", "openelis")["extra_hosts"] == [f"localhost:{nginx_ip}"]

@@ -6,7 +6,7 @@
 # (DEF-012): every /fhir search and write is forwarded here
 # (FhirUtil.forwardSearchToFhirStore). Backed by the oe-fhir-store HAPI
 # container (compose/profiles/laboratory.yml), addressed via nginx because
-# OE's JVM resolves only `localhost` (jdk.net.hosts.file → host-gateway).
+# OE's JVM resolves only `localhost` (jdk.net.hosts.file → nginx).
 # Emptying this makes every FHIR search/write 500.
 org.openelisglobal.fhirstore.uri=http://localhost/oe-fhir-store/fhir/
 

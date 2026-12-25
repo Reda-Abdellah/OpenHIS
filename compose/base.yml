@@ -261,5 +261,9 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
-    networks: [openhis-net]
+    networks:
+      openhis-net:
+        # Fixed, outside the range Docker hands out first: OpenELIS reaches
+        # http://localhost/keycloak here (compose/profiles/laboratory.yml).
+        ipv4_address: 172.28.255.80
     restart: unless-stopped
