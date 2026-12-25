@@ -24,6 +24,10 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
 - RIS: `PUT /api/reports/{id}` answers 409 once the report is FINAL or ADDENDUM, and the `ADDENDUM` status can no longer be set through `POST` or `PUT`
 - RIS: `radiologist` in a request body is ignored; the author comes from the token
+- integration-hub: the retry queue is kept in the hub's SQLite database and survives a restart; that file now holds FHIR payloads (PHI)
+- integration-hub: webhook events are stored before they are acknowledged; `POST /api/atomfeed/trigger` also retries the items that had exhausted their retries
+- integration-hub: `POST /api/events/report-final` accepts the `internal-sync` machine role and always reads the report from the RIS, ignoring any text in the event
+- integration-hub: new audit event `poll_error` when a source system cannot be read, once per outage; the poll skips modules absent from `OPENHIS_PROFILES`
 
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
@@ -45,6 +49,9 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-027: a final radiology report can no longer be silently rewritten or sent back to DRAFT
 - DEF-028: a radiology report can no longer be signed with somebody else's name
 - DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (existing sites must give `service-account-ris-sa` the `internal-sync` realm role)
+- DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (delivery also needs a role for `ris-sa` that the hub accepts)
+- DEF-016: patients, lab orders, results, imaging studies and AI results that could not be delivered are retried, then recorded as failed, instead of being lost or audited "ok"
+- DEF-017: radiology reports reach OpenMRS with their text and under the right patient, once per report, addenda included; an unknown patient is a failure to retry
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
