@@ -15,6 +15,10 @@ Name handling (T-16):
   - Phonetic secondary signal: when two names sound identical (Metaphone)
     but are spelled differently (Catherine/Katherine), the similarity is
     floored at PHONETIC_FLOOR instead of relying on edit distance alone.
+    Latin script only.
+  - Names in other scripts are compared in their own script (DEF-024), with
+    the spelling variants of Arabic folded. There is no transliteration:
+    "محمد" and "Mohamed" are not recognised as the same name.
 
 Threshold for duplicate flag: 0.75 (override via MPI_MATCH_THRESHOLD).
 """
@@ -39,6 +43,9 @@ PHONETIC_FLOOR = 0.85
 _LETTER_VARIANTS = str.maketrans({
     "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d",
     "ð": "d", "þ": "th", "ħ": "h", "ı": "i",
+    # Arabic: one name, several accepted spellings. NFKD already splits the
+    # hamza from its carrier (أ إ آ ؤ ئ), and vowel marks go with the accents.
+    "ٱ": "ا", "ى": "ي", "ی": "ي", "ة": "ه", "ک": "ك", "ـ": "",
 })
 
 # What people add, drop or swap inside a name: spaces, hyphens, apostrophes,
@@ -65,7 +72,12 @@ def search_key(s) -> str:
 
 
 def _norm(s) -> str:
-    return re.sub(r"[^a-z0-9]", "", _fold(s))
+    """Comparison key: the letters and digits of `s`, in any script.
+
+    Marks that _fold leaves in place (Indic or Thai vowel signs) are part of
+    the name: without them, different names become equal.
+    """
+    return "".join(c for c in search_key(s) if unicodedata.category(c)[0] in "LMN")
 
 
 def _name_similarity(a: str, b: str) -> float:
@@ -74,7 +86,9 @@ def _name_similarity(a: str, b: str) -> float:
     if not a or not b:
         return 0.0
     score = jellyfish.jaro_winkler_similarity(a, b)
-    if score < PHONETIC_FLOOR:
+    # Metaphone ignores non-Latin letters: any two Arabic names share its
+    # empty code.
+    if score < PHONETIC_FLOOR and a.isascii() and b.isascii():
         try:
             if jellyfish.metaphone(a) == jellyfish.metaphone(b):
                 score = PHONETIC_FLOOR

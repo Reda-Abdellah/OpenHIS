@@ -12,7 +12,7 @@ sync when either changes.
 pytest tests/benchmarks -q -s
 ```
 
-The suite needs no database, no Docker and no network; it scores 200 pairs in
+The suite needs no database, no Docker and no network; it scores 260 pairs in
 well under a second.
 
 ## Why this exists
@@ -30,28 +30,32 @@ through `matcher.compute_match_score` — never through `jellyfish` directly.
 
 ## Corpus methodology
 
-200 hand-labelled pairs, 100 positives (`same_person=True`) and 100 negatives.
+260 hand-labelled pairs, 130 positives (`same_person=True`) and 130 negatives.
 Every record carries exactly the fields `compute_match_score` consumes —
 `firstname`, `lastname`, `birthdate`, `sex` — with `id=None` and `mrn=None` on
 all records, because any shared id/MRN short-circuits the score to 1.0 and
 would bypass the fuzzy logic under test.
 
-### Positives (100)
+### Positives (130)
 
 | Category | n | Design | Measured score range |
 |---|---|---|---|
-| `diacritics` | 30 | French/accented spelling variants — René/Rene, Hélène/Helene, François/Francois, Aïcha/Aicha, Béchir/Bechir, Müller/Muller, Nguyễn/Nguyen — with all other fields identical. `_norm` transliterates diacritics, so these are exact after normalisation. | 0.99 (all) |
+| `diacritics` | 34 | French/accented spelling variants — René/Rene, Hélène/Helene, François/Francois, Aïcha/Aicha, Béchir/Bechir, Müller/Muller, Nguyễn/Nguyen, and letters without NFKD decomposition Lebœuf/Leboeuf, Sørensen/Sorensen, Strauß/Strauss, Łukasz/Lukasz — with all other fields identical. `_norm` transliterates diacritics, so these are exact after normalisation. | 0.99 (all) |
 | `translit` | 35 | Arabic-name transliteration variants: Mohamed/Mohammed/Muhammad/Mohammad, Fatima/Fatma, Hocine/Houcine, Mustapha/Mostafa, Youssef/Yusuf, Meriem/Maryam; particle spacing/hyphenation Benali/Ben Ali/Ben-Ali, El Amrani/Elamrani, Al Idrissi/El Idrissi, Bou Azizi/Bouazizi, Abd El Kader/Abdelkader. Space/hyphen variants normalise to identical strings; spelling variants ride Jaro-Winkler or the Metaphone floor (0.85). One name field varies per pair. | 0.9167 – 0.99 |
 | `typo` | 25 | Single-character edits and transpositions: Laurent/Laurnet, Dupont/Dupond, Catherine/Katherine, Antoine/Antione, Élise/Elsie, Leclerc/Leclercq. | 0.975 – 0.99 |
 | `partial` | 10 | Same person with one weak field. 4 pairs missing `sex` (score 0.90); 3 pairs missing `birthdate` (score exactly 0.70 → false negatives at 0.75/0.80 — the recall ceiling); 3 nickname-grade firstnames with missing sex (Madeleine/Léna 0.7518, Joséphine/Fifine 0.7750, Élisabeth/Babette 0.8058 — the first two are FN at 0.80). | 0.70 – 0.90 |
+| `arabic` | 26 | Names in Arabic script (DEF-024). 18 pairs are two accepted spellings of one name — hamza أحمد/احمد, alef maksura هدى/هدي, ta marbuta فاطمة/فاطمه, vowel marks, tatweel, Persian letters, spacing بن علي/بنعلي — or a mix of them, and are exact after normalisation; 6 are edits (ياسين/يسين, لحلو/الحلو); one misses `sex`, one misses `birthdate` (score exactly 0.70, FN at 0.75). | 0.70 – 0.99 |
 
-### Negatives (100)
+### Negatives (130)
 
 | Category | n | Design | Measured score range |
 |---|---|---|---|
 | `easy` | 60 | Different firstname, lastname, birthdate and sex. | 0.00 – 0.39 |
 | `shared-dob` | 25 | Different people who share **birthdate and sex** (worth 0.40 on their own) but have dissimilar names — the false-positive trap that motivated raising the threshold from 0.70 (T-16). Eleven pairs are calibrated into [0.70, 0.75): FPs at the old threshold, clean at 0.75. None reaches 0.75. | 0.40 – 0.7474 |
 | `twins` | 15 | **Known-FP probes**: same lastname + birthdate + sex, different firstname (e.g. Yacine/Karim Benali) — the twin-siblings case. Lastname+dob+sex alone score 0.75, so any firstname similarity pushes these past 0.80. All 15 are false positives at every threshold, including 0.80. This is a documented matcher weakness, not a corpus bug; the precision floors budget for all 15. | 0.868 – 0.9625 |
+| `ar-easy` | 10 | `easy`, in Arabic script. | 0.00 – 0.3745 |
+| `ar-shared-dob` | 14 | `shared-dob`, in Arabic script. Not adjusted after scoring: 2 of the 14 are flagged at 0.75, one being a deliberate probe of the article "ال" (see Limitations). | 0.40 – 0.8461 |
+| `ar-twins` | 6 | `twins`, in Arabic script: known false positives at every threshold, for the same reason. | 0.8708 – 0.9833 |
 
 ### Labelling judgement calls
 
@@ -71,41 +75,50 @@ would bypass the fuzzy logic under test.
   category's "clean at 0.75" invariant); the twin category covers that
   failure mode explicitly.
 
-## Measured baseline — 2026-06-12
+## Measured baseline — 2026-12-25
 
 `jellyfish` 1.x, `MPI_MATCH_THRESHOLD` unset (default 0.75).
 
 | Threshold | TP | FP | FN | TN | Precision | Recall | F1 |
 |---|---|---|---|---|---|---|---|
-| 0.70 | 100 | 26 | 0 | 74 | 0.7937 | 1.0000 | 0.8850 |
-| **0.75** | **97** | **15** | **3** | **85** | **0.8661** | **0.9700** | **0.9151** |
-| 0.80 | 95 | 15 | 5 | 85 | 0.8636 | 0.9500 | 0.9048 |
+| 0.70 | 130 | 37 | 0 | 93 | 0.7784 | 1.0000 | 0.8754 |
+| **0.75** | **126** | **23** | **4** | **107** | **0.8456** | **0.9692** | **0.9032** |
+| 0.80 | 124 | 22 | 6 | 108 | 0.8493 | 0.9538 | 0.8986 |
+
+The previous baseline (2026-06-12: precision 0.8661, recall 0.9700 at 0.75) was
+measured on 200 pairs without Arabic script. On those same categories the
+matcher has not lost anything; the new pairs account for the difference. Before
+DEF-024 the `arabic` category had a recall of 0.
 
 Per-category recall (positives) / FP-rate (negatives):
 
 | Category | n | @0.70 | @0.75 | @0.80 |
 |---|---|---|---|---|
-| diacritics | 30 | 1.00 | 1.00 | 1.00 |
+| diacritics | 34 | 1.00 | 1.00 | 1.00 |
 | translit | 35 | 1.00 | 1.00 | 1.00 |
 | typo | 25 | 1.00 | 1.00 | 1.00 |
 | partial | 10 | 1.00 | 0.70 | 0.50 |
+| arabic | 26 | 1.00 | 0.96 | 0.96 |
 | easy | 60 | 0.00 | 0.00 | 0.00 |
 | shared-dob | 25 | 0.44 | 0.00 | 0.00 |
 | twins | 15 | 1.00 | 1.00 | 1.00 |
+| ar-easy | 10 | 0.00 | 0.00 | 0.00 |
+| ar-shared-dob | 14 | 0.36 | 0.14 | 0.07 |
+| ar-twins | 6 | 1.00 | 1.00 | 1.00 |
 
 Reading the table:
 
 - **0.75 dominates 0.70 on this corpus**: moving 0.70 → 0.75 trades 3 recall
-  points (the missing-birthdate pairs) for 11 fewer shared-dob false
+  points (the missing-birthdate pairs) for 14 fewer shared-dob false
   positives — exactly the T-16 rationale, now measured.
-- **0.80 buys nothing**: the only FPs left at 0.75 are the twin probes, which
-  survive 0.80 anyway, while recall drops another 2 points. There is no reason
+- **0.80 buys nothing**: it removes a single FP out of 23 — the twin probes
+  survive it — while recall drops another 1.5 points. There is no reason
   to raise the threshold further with the current weights.
-- **All 15 false positives at the operating threshold are twins** (same
-  lastname + dob + sex). Improving on this requires a matcher change (e.g.
-  penalising firstname *dissimilarity* instead of only rewarding similarity),
-  not a threshold change.
-- **All 3 false negatives at 0.75 are records missing a birthdate** — exact
+- **21 of the 23 false positives at the operating threshold are twins** (same
+  lastname + dob + sex); the other 2 are `ar-shared-dob` pairs. Improving on
+  the twins requires a matcher change (e.g. penalising firstname
+  *dissimilarity* instead of only rewarding similarity), not a threshold change.
+- **All 4 false negatives at 0.75 are records missing a birthdate** — exact
   names + sex alone top out at 0.70. Data completeness upstream matters more
   than fuzzy-matching cleverness here.
 
@@ -117,8 +130,8 @@ drift also fails):
 
 | Metric @0.75 | Measured | Floor |
 |---|---|---|
-| Precision | 0.8661 | **>= 0.84** |
-| Recall | 0.9700 | **>= 0.95** |
+| Precision | 0.8456 | **>= 0.84** |
+| Recall | 0.9692 | **>= 0.95** |
 
 plus monotonicity sanity (`precision@0.80 >= precision@0.70` and
 `recall@0.70 >= recall@0.80`), and `test_threshold_ordering_documented`
@@ -135,39 +148,23 @@ re-calibrate the floors upward and update the baseline table here.
 
 ## Limitations
 
-### Non-NFKD-decomposable letters (ø, æ, ß, Ł) — corpus blind spot
+### Arabic script
 
-`_norm` (`services/mpi/matcher.py:37-44`) transliterates diacritics by
-NFKD-decomposing and stripping *combining marks* — which only works for
-letters that decompose into base-letter + mark (é, ü, ç, ñ, ễ, …). Letters
-that are **atomic code points with no NFKD decomposition** are not
-transliterated; they fall through to the `[^a-z0-9]` strip and are simply
-**deleted** from the comparison key (the original F#50 failure mode, for
-this letter class). Measured as of 2026-06-12:
+- **No transliteration.** "محمد" and "Mohamed" score 0 on the name: a patient
+  registered once in each script is not proposed as a duplicate.
+- **Short names share letters.** Without written vowels names are shorter, so
+  unrelated ones look closer: خديجة زروالي / سمية بنعلي with the same birthdate
+  and sex scores 0.7606.
+- **The article "ال" is a shared prefix**, which Jaro-Winkler rewards: التازي
+  and الفاسي are 0.80 similar. عائشة التازي / رقية الفاسي scores 0.8461.
+  Dropping the article would be a deliberate matcher change, to be measured
+  here: it also begins names it is not an article of (إلياس, إلهام).
 
-| Input | `_norm` output | Letter lost |
-|---|---|---|
-| `Sørensen` | `srensen` | ø (→ should be `o`) |
-| `Strauß` | `strau` | ß (→ should be `ss`) |
-| `Sæther` | `sther` | æ (→ should be `ae`) |
-| `Łukasz` | `ukasz` | Ł (→ should be `l`) |
-
-These pairs still match *today* — Jaro-Winkler absorbs a single dropped
-letter (Sørensen/Sorensen name-similarity 0.9625; Strauß/Strauss 0.9429;
-Łukasz/Lukasz 0.9444; full-record scores comfortably above 0.75) — but:
-
-- All 30 `diacritics` corpus pairs use NFKD-decomposable letters, so **the
-  benchmark cannot detect a regression in the ø/æ/ß/Ł class**. A future
-  `_norm` change that mishandles atomic letters would sail through the CI
-  floors.
-- The fix (explicit replacements `ø→o`, `æ→ae`, `ß→ss`, `ł→l` *before* the
-  combining-mark strip, plus corpus positives in this letter class) is a
-  deliberate matcher change: per the rules above, land it together with
-  re-measured floors and an updated baseline table — not as a drive-by.
+These pairs reach the review queue; nothing is merged without a decision.
 
 ### Twin siblings
 
 Same lastname + birthdate + sex scores 0.75 before any firstname signal —
-the 15 `twins` probes are false positives at every threshold (see the
+the 21 `twins` and `ar-twins` probes are false positives at every threshold (see the
 baseline table). This is a weights problem, not a threshold problem; it is
 budgeted into the precision floors and documented in ADR-0006.

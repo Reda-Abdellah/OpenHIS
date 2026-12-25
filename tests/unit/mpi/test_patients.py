@@ -142,6 +142,7 @@ def people(client, db):
             ("P-3", "Anna", "Martin"),
             ("P-4", "Jean", "Lebœuf"),
             ("P_5", "Søren", "O'Brien"),
+            ("P-6", "أحمد", "بن عيسى"),
         ):
             conn.execute(
                 "INSERT INTO master_patients(id,mrn,firstname,lastname,birthdate)"
@@ -159,7 +160,8 @@ def people(client, db):
     ("p-3", {"P-3"}),
     ("%", set()), ("_", {"P_5"}), ("D_pont", set()), ("Dup%", set()), ("p_5", {"P_5"}),
     ("\\", set()), ("-", set()),
-    (" ", {"P-1", "P-2", "P-3", "P-4", "P_5"}),                    # nothing typed
+    (" ", {"P-1", "P-2", "P-3", "P-4", "P_5", "P-6"}),             # nothing typed
+    ("احمد", {"P-6"}), ("بنعيسي", {"P-6"}), ("أَحْمَد بن عيسى", {"P-6"}), ("حمدان", set()),
 ])
 def test_search_finds_the_name_however_it_is_typed(people, typed, found):
     rows = people.get("/api/patients", params={"q": typed}).json()
@@ -191,6 +193,7 @@ def _lookup(client, firstname, lastname, birthdate="1990-05-05"):
 @pytest.mark.parametrize("first,last,expected", [
     ("Anna", "Martin", "P-3"), ("ANNA", "martin", "P-3"),
     ("Zoe", "dupont", "P-1"), ("marie claire", "BenAli", "P-2"),
+    ("احمد", "بن عيسي", "P-6"), ("احمد", "عيسى", 404),
     # A part of a name is not the name: these returned another patient.
     ("An", "Mar", 404), ("Anna", "Mart", 404), ("nna", "Martin", 404),
     ("%", "%", 404), ("Ann_", "Martin", 404),
