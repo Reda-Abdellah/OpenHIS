@@ -1299,6 +1299,29 @@ Admission Locations` are wider than the need: closing a visit frees the bed.
 
 ---
 
+### DEF-057 — Anyone on the network can read and change laboratory data over IPv6  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/nginx/nginx.conf.j2`, profile `laboratory`
+**Symptom:** `/oe-fhir-store/` answers without a token to any device that reaches the
+server over IPv6, a link-local address included, and to any program on the server
+itself. The store holds the patients and results of OpenELIS, and accepts writes.
+`/openelis-fhir/` lets the same clients through, but OpenELIS then asks for a login.
+**Root cause:** both routes are open to the container subnet, `172.28.0.0/16`. The
+network has no IPv6, so Docker relays the IPv6 clients of the host itself, and they
+arrive with the address of its gateway, `172.28.0.1`. IPv4 clients of other machines
+keep their own address and were refused.
+**Fix:** the gateway is refused before the subnet is allowed. No container uses it.
+The e2e tests that relied on the opening now use the address of the container
+(`openelis_store` fixture).
+**Existing sites:** run `opm nginx`, then `make restart SVC=nginx`. A reload is not
+enough after a `git pull`: the container keeps the file it started with. Check that
+`curl -i http://localhost/oe-fhir-store/fhir/metadata` answers 403. If the server
+could be reached over IPv6, treat the laboratory data as exposed.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_machine_only_fhir_routes_refuse_the_docker_gateway`;
+e2e S4.10.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

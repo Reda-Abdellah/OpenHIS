@@ -295,7 +295,7 @@ All services are accessed through nginx on **port 80**.
 | Service | URL | Default credentials |
 |---|---|---|
 | **OpenELIS** | `http://localhost/OpenELIS-Global/` | admin / adminADMIN! |
-| **OpenELIS FHIR** | `http://localhost/openelis-fhir/` | — |
+| **OpenELIS FHIR** | `/openelis-fhir/`, from the containers only | — |
 
 ### ERP profile
 
