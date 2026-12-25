@@ -421,7 +421,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
     ServiceSpec(
         name="patient-portal",
         service_dir="patient-portal",
-        protected_path="/api/me",                # JWTMiddleware; session auth beneath
+        protected_path="/api/me",                # portal session (test_patient_portal_session.py)
         env=lambda tmp: {"DB_PATH": f"{tmp}/portal.db", "ROOT_PATH": ""},
         granted_roles=("clinician",),
         authorized_statuses=(),                  # session layer 401s even with a valid JWT

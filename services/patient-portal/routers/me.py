@@ -6,7 +6,10 @@ import proxy
 from database import get_db, rows_to_list
 from svc_token import get_service_token
 
-router = APIRouter(prefix="/api/me", tags=["me"])
+# Router-level, because main.py exempts this prefix from the JWT middleware:
+# a route added here is session-protected even if its handler forgets to ask.
+router = APIRouter(prefix="/api/me", tags=["me"],
+                   dependencies=[Depends(require_auth)])
 
 OPENMRS_URL  = os.environ.get("OPENMRS_URL",  "http://openmrs:8080")
 OPENELIS_URL = os.environ.get("OPENELIS_URL", "http://openelis:8080")
