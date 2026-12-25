@@ -1012,6 +1012,46 @@ back together, both as "Test Order", so another way to tell them apart is needed
 class of the ordered concept, for example). The read should also move to the hub,
 which today sends every one of these orders to OpenELIS.
 **Workaround:** create the order in the RIS.
+### DEF-045 — Keycloak loses its users when its container is recreated  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `compose/base.yml`
+**Symptom:** users created on site, changed passwords and realm settings
+disappear after an image update or a configuration change.
+**Root cause:** no volume: the database was inside the container.
+**Fix:** `keycloak-data` volume, included in `make backup`.
+**Upgrade:** the first start creates an empty volume and imports the realm again.
+To keep existing users, first run `make backup ARGS="--keycloak-export"`, then
+import that export.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`, `test_backup_scripts.py`
+
+---
+
+### DEF-046 — Keycloak does not start with the production override  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `compose/overrides/production.yml`
+**Symptom:** the container exits: `You can not set both 'hostname' and 'hostname-url' options`.
+**Root cause:** `KC_HOSTNAME` conflicts with the base file. `--optimized` also
+needs an image built beforehand, the realm was not imported, and with http
+disabled no service could have reached Keycloak.
+**Fix:** `KC_HOSTNAME_URL=https://$KEYCLOAK_HOSTNAME/keycloak`, `start
+--import-realm`, http kept inside the Docker network.
+**Remaining:** DEF-047.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`
+
+---
+
+### DEF-047 — Sign-in only works from a browser on the server itself  *(OPEN)*
+
+**Affected:** every deployment used from another computer, or under a host name
+**Symptom:** the login page redirects to `http://localhost/…`, which is the user's
+own computer.
+**Root cause:** `http://localhost` is hardcoded as the public address:
+`KC_HOSTNAME_URL` (`compose/base.yml`), the redirect URIs of the realm,
+`infra/openmrs/oauth2.properties.j2`, `infra/openelis/extra.properties.j2` and
+`KEYCLOAK_PUBLIC_URL` (`compose/profiles/erp.yml`).
+**Fix direction:** one public address in `.env`, asked by `opm init` and used by
+every template.
+**Workaround:** an SSH tunnel to port 80 of the server.
 
 ---
 
