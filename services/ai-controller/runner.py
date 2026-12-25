@@ -127,14 +127,14 @@ async def run_job(job_id: str):
         if exit_code != 0:
             raise RuntimeError(f"Container exited {exit_code}. Logs:\n{logs[-2000:]}")
         await _process_output(job_id)
-        duration = _compute_duration(job_id)
         _set_job_status(
             job_id, "COMPLETED",
             finished_at=_now_iso(),
-            duration_ms=duration,
             container_id=container_id,
             container_logs=logs[-4000:],
         )
+        duration = _compute_duration(job_id)   # reads the finished_at just stored
+        _set_job_status(job_id, "COMPLETED", duration_ms=duration)
         log.info("Job %s completed in %s ms", job_id, duration)
 
         if source_type == "imaging":
@@ -339,8 +339,9 @@ async def _process_output(job_id: str):
         )
 
     summary = {
-        "normal":          result.get("normal", True),
-        "critical":        result.get("critical", False),
+        # None = the pipeline did not say: shown as undetermined, never as normal.
+        "normal":          _flag(result, "normal"),
+        "critical":        _flag(result, "critical"),
         "risk_score":      result.get("risk_score"),
         "findings_count":  len(result.get("findings", [])),
         "impression":      result.get("impression", ""),
@@ -350,6 +351,11 @@ async def _process_output(job_id: str):
     with get_db() as db:
         db.execute("UPDATE jobs SET result_summary=? WHERE id=?",
                    (json.dumps(summary), job_id))
+
+
+def _flag(result: dict, key: str) -> bool | None:
+    value = result.get(key)
+    return value if isinstance(value, bool) else None
 
 
 def _dicom_artifact_type(sop_class: str) -> str:
@@ -398,6 +404,9 @@ async def _maybe_auto_saveback(job_id: str):
 async def saveback_artifact(job_id: str, artifact_id: int, trigger_type: str = "MANUAL"):
     """Upload one output artifact to Orthanc and record the event."""
     with get_db() as db:
+        job = db.execute("SELECT pipeline_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if job["pipeline_id"].startswith("poc-"):
+            raise ValueError("The findings of a demonstration pipeline are random: not saved to the PACS")
         art = dict(db.execute(
             "SELECT * FROM artifacts WHERE id=? AND job_id=?", (artifact_id, job_id)
         ).fetchone())

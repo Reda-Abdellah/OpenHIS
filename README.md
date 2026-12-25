@@ -294,8 +294,8 @@ All services are accessed through nginx on **port 80**.
 
 | Service | URL | Default credentials |
 |---|---|---|
-| **OpenELIS** | `http://localhost/OpenELIS-Global/` | admin / adminADMIN! |
-| **OpenELIS FHIR** | `http://localhost/openelis-fhir/` | — |
+| **OpenELIS** | `http://localhost/OpenELIS-Global/` | admin / `OPENELIS_PASSWORD` of `.env` |
+| **OpenELIS FHIR** | `/openelis-fhir/`, from the containers only | — |
 
 ### ERP profile
 
@@ -373,9 +373,22 @@ All services are accessed through nginx on **port 80**.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/messages` | Message log |
-| POST | `/messages/inbound` | Submit HL7 v2 without MLLP |
+| POST | `/messages/inbound` | Submit HL7 v2 without MLLP — 202 means stored, read `status` and `ack` for the outcome |
 | POST | `/messages/outbound/adt` | Build + send outbound ADT |
 | POST | `/messages/outbound/oru` | Build + send outbound ORU |
+
+What an inbound message does (`AA` applied, `AE` failed, `AR` refused; when only a
+part was applied, the text of the `AA` says which):
+
+| Message | Effect |
+|---|---|
+| ADT^A01 | Registers an unknown patient in OpenMRS and opens a visit, unless one is open |
+| ADT^A04 | Registers an unknown patient in OpenMRS |
+| ADT^A08 | Updates name, birth date and sex in OpenMRS, or registers an unknown patient. An empty field changes nothing; `""` (delete) is not applied |
+| ADT^A03 | Closes the open visit in OpenMRS. `AR` when none is open |
+| ADT^A02 | Registers an unknown patient. The transfer is stored with the message only: OpenHIS keeps no ward, so OpenMRS does not show it |
+| ADT^A40 | Merges two patients in the MPI, then in OpenMRS. Refused by the MPI today (DEF-021) |
+| ORU^R01 | Publishes the results as `observation.received` |
 
 ---
 
@@ -389,7 +402,11 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 |---|---|---|---|
 | `patient.synced` | integration-hub | mpi, analytics | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed` | integration-hub | analytics | `omrs_id`, `oe_id` |
+| `imaging_order.routed` | integration-hub | ris, analytics | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
+| `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
+| `observation.synced` | integration-hub | analytics | `message_id`, `omrs_id` |
+| `patient.merged` | hl7 | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |
 
 ### Delivery semantics & dead-letter queue
 

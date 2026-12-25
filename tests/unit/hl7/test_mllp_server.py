@@ -184,40 +184,25 @@ class TestMLLPFraming:
 class TestMLLPServerRespondsToADT:
     """Test that the live MLLP server accepts HL7 messages and returns ACK."""
 
-    def test_adt_a01_returns_aa_ack(self, mllp_server):
+    def test_adt_a01_returns_aa_ack(self, mllp_server, openmrs):
         port, loop = mllp_server
-        # Dispatch calls EHR/MPI URLs — they're unreachable but errors are swallowed
-        import respx, httpx
-        with respx.mock:
-            respx.route(method="POST", url__regex=r"http://localhost:19999/.*").mock(
-                return_value=httpx.Response(200, json={})
-            )
-            ack = _run(_send_and_receive("127.0.0.1", port, ADT_A01), loop)
+        ack = _run(_send_and_receive("127.0.0.1", port, ADT_A01), loop)
 
         assert "MSA" in ack, f"Expected MSA segment in ACK, got: {ack!r}"
         # AA = Application Acknowledged
         assert "|AA|" in ack, f"Expected AA ack code, got: {ack!r}"
 
-    def test_adt_a03_returns_aa_ack(self, mllp_server):
+    def test_adt_a03_returns_aa_ack(self, mllp_server, omrs):
         port, loop = mllp_server
-        import respx, httpx
-        with respx.mock:
-            respx.route(method="PATCH", url__regex=r"http://localhost:19999/.*").mock(
-                return_value=httpx.Response(200, json={})
-            )
-            ack = _run(_send_and_receive("127.0.0.1", port, ADT_A03), loop)
+        _run(_send_and_receive("127.0.0.1", port, ADT_A01), loop)   # opens the visit
+        ack = _run(_send_and_receive("127.0.0.1", port, ADT_A03), loop)
 
         assert "MSA" in ack
         assert "|AA|" in ack
 
-    def test_oru_r01_returns_aa_ack(self, mllp_server):
+    def test_oru_r01_returns_aa_ack(self, mllp_server, bus):
         port, loop = mllp_server
-        import respx, httpx
-        with respx.mock:
-            respx.route(method="POST", url__regex=r"http://localhost:19999/.*").mock(
-                return_value=httpx.Response(200, json={})
-            )
-            ack = _run(_send_and_receive("127.0.0.1", port, ORU_R01), loop)
+        ack = _run(_send_and_receive("127.0.0.1", port, ORU_R01), loop)
 
         assert "MSA" in ack
         assert "|AA|" in ack
@@ -241,7 +226,7 @@ class TestMLLPServerRespondsToADT:
         # Control ID from ADT_A01 is 12345
         assert "12345" in ack, f"ACK must echo control ID 12345, got: {ack!r}"
 
-    def test_multiple_messages_on_same_connection(self, mllp_server):
+    def test_multiple_messages_on_same_connection(self, mllp_server, omrs):
         """Server must handle multiple sequential messages on one TCP connection."""
         port, loop = mllp_server
 
@@ -260,10 +245,7 @@ class TestMLLPServerRespondsToADT:
                 writer.close()
             return acks
 
-        import respx, httpx
-        with respx.mock:
-            respx.route().mock(return_value=httpx.Response(200, json={}))
-            acks = _run(_multi(), loop)
+        acks = _run(_multi(), loop)
 
         assert len(acks) == 2
         for ack in acks:

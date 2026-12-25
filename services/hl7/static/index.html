@@ -106,7 +106,14 @@ let _view='dashboard';
 function esc(s){const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;}
 function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
 function toast(msg,type='ok'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
-async function api(path,opts){const r=await fetch(BASE+path,opts);if(!r.ok)throw new Error(r.status+' '+r.statusText);return r.json();}
+// The portal stores the Keycloak token in this cookie at sign-in.
+function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
+async function api(path,opts){
+  const r=await fetch(BASE+path,{...opts,headers:{...(opts||{}).headers,...authHeader()}});
+  if(r.status===401)throw new Error('Not signed in: sign in on the portal home page, then reload.');
+  if(!r.ok)throw new Error(r.status+' '+r.statusText);
+  return r.json();
+}
 
 function dirBadge(d){return d==='inbound'?'<span class="badge b-in">⬇ inbound</span>':'<span class="badge b-out">⬆ outbound</span>';}
 function statusBadge(s){return s==='error'?'<span class="badge b-err">error</span>':s==='processed'?'<span class="badge b-ok">processed</span>':'<span class="badge b-info">'+esc(s)+'</span>';}

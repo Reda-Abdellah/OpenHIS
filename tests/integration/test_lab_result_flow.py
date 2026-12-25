@@ -3,7 +3,7 @@ Integration: lab order + result cross-service flow (new architecture).
 
 Flow:
   1. OpenMRS has a ServiceRequest (lab order)
-     → Hub polls OpenMRS → creates it in OpenELIS
+     → Hub polls OpenMRS → stores it in the FHIR store of OpenELIS
   2. OpenELIS finalises a DiagnosticReport
      → Hub polls OpenELIS → posts it back to OpenMRS
 """
@@ -12,9 +12,7 @@ import respx
 import httpx
 
 OMRS = "http://openmrs-int-test:9997"
-OE   = "http://openelis-int-test:9997"
 OMRS_FHIR = f"{OMRS}/openmrs/ws/fhir2/R4"
-OE_FHIR   = f"{OE}/OpenELIS-Global/fhir"
 
 
 def _mock_keycloak_token(mock):
@@ -80,20 +78,17 @@ class TestHubLabOrderRouting:
         import asyncio, sys
         existing_patient = {
             "resourceType": "Patient", "id": "oe-existing",
-            "identifier": [{"value": "INT001"}],
+            "identifier": [{"system": "http://openelis-global.org/pat_stNumber",
+                            "value": "omrs-uuid-001"}],
         }
 
         with respx.mock:
-            _mock_keycloak_token(respx)
-            respx.get(f"{OE_FHIR}/Patient").mock(
+            from app.services import openelis
+            respx.get(f"{openelis._STORE}/Patient").mock(
                 return_value=httpx.Response(200, json={
                     "entry": [{"resource": existing_patient}]
                 })
             )
-            respx.put(f"{OE_FHIR}/Patient/oe-existing").mock(
-                return_value=httpx.Response(200, json=existing_patient)
-            )
-            from app.services import openelis
             result = asyncio.get_event_loop().run_until_complete(
                 openelis.upsert_patient({
                     "id": "omrs-uuid-001",
@@ -149,18 +144,19 @@ class TestHubLabResultRouting:
         assert reports[0]["id"] == "dr-001"
         assert reports[0]["status"] == "final"
 
-    def test_hub_omrs_get_active_service_requests(self, hub_client):
-        """OpenMRS service layer fetches active ServiceRequests."""
+    def test_hub_omrs_get_service_requests(self, hub_client):
+        """OpenMRS service layer fetches the orders recorded since a date."""
         import asyncio
 
         with respx.mock:
             _mock_keycloak_token(respx)
-            respx.get(f"{OMRS_FHIR}/ServiceRequest").mock(
+            respx.get(f"{OMRS_FHIR}/ServiceRequest", params={
+                "_lastUpdated": "ge2026-03-25T10:00:00Z", "_count": "100"}).mock(
                 return_value=httpx.Response(200, json=FHIR_SR_BUNDLE)
             )
             from app.services import openmrs
             orders = asyncio.get_event_loop().run_until_complete(
-                openmrs.get_active_service_requests()
+                openmrs.get_service_requests(1774432800)
             )
 
         assert len(orders) == 1

@@ -14,7 +14,10 @@ Covers:
   ❌ S8.4 — /api/metrics/trends returns time series (DEF-007)
   ❌ S8.5 — /api/metrics/refresh accepts a snapshot request (DEF-007)
   ❌ S8.6 — /api/export/{domain} returns CSV (DEF-007)
+  ✅ S8.7 — every source of a deployed module can be read (DEF-049)
 """
+import time
+
 import pytest
 
 
@@ -61,3 +64,21 @@ class TestS8_AnalyticsFeatures:
         r = analytics_api.get("/export/patients")
         assert r.status_code == 200
         assert r.headers.get("content-type", "").startswith(("text/csv", "application/csv"))
+
+    def test_s8_7_every_source_is_read(self, analytics_api):
+        """null means that the collector could not read the source of a metric."""
+        def ehr():
+            return analytics_api.get("/metrics/summary").json()["ehr"]
+
+        before = ehr()["captured_at"]
+        time.sleep(1.1)   # captured_at has a resolution of one second
+        assert analytics_api.post("/metrics/refresh").status_code == 202
+        deadline = time.monotonic() + 60
+        while ehr()["captured_at"] == before and time.monotonic() < deadline:
+            time.sleep(1)
+        assert ehr()["captured_at"] != before, "no new snapshot within 60 s"
+
+        summary = analytics_api.get("/metrics/summary").json()
+        unread = [f"{domain}.{metric}" for domain in ("ehr", "orders", "lis", "ai")
+                  for metric, value in summary[domain]["data"].items() if value is None]
+        assert unread == []

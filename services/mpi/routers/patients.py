@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db, rows_to_list, row_to_dict, new_id
+from matcher import search_key
 from jwt_auth import JWTMiddleware  # noqa: F401 — imported for side-effect
 from openhis_sdk.auth import require_roles
 import bus
@@ -13,7 +14,7 @@ log = logging.getLogger("mpi.patients")
 router = APIRouter(prefix="/api/patients", tags=["patients"])
 
 
-def _publish_patient_synced(master_id: str, mrn: str) -> None:
+def publish_patient_synced(master_id: str, mrn: str) -> None:
     """Best-effort patient.synced emit after a committed REST mutation (DEF-010).
 
     Called AFTER the `with get_db()` block exits, so consumers can never
@@ -66,19 +67,41 @@ class PatientUpdate(BaseModel):
     insurance_id: Optional[str] = None
 
 
+def _same_name(a: str, b: str) -> bool:
+    return search_key(a) != "" and search_key(a) == search_key(b)
+
+
+def _search_ids(db, q: str, status: Optional[str]) -> list[str]:
+    """Ids of the records whose names or MRN contain every word of `q`.
+
+    Compared here rather than in SQL so that search and matching share one
+    normalisation: PostgreSQL needs an extension to ignore accents, and none
+    covers the Arabic variants.
+    """
+    words = [k for k in map(search_key, q.split()) if k]
+    if not words:
+        return []
+    rows = db.execute(
+        "SELECT id, firstname, lastname, mrn FROM master_patients"
+        + (" WHERE status=?" if status else ""),
+        (status,) if status else ()
+    ).fetchall()
+    return [
+        r["id"] for r in rows
+        if all(any(w in search_key(r[c]) for c in ("firstname", "lastname", "mrn"))
+               for w in words)
+    ]
+
+
 @router.get("", dependencies=[Depends(require_roles("clinician", "radiologist", "lab-tech", "admin"))])
 def list_patients(q: Optional[str] = None, status: Optional[str] = "active"):
     clauses, params = [], []
     if status:
         clauses.append("m.status=?"); params.append(status)
-    if q:
-        like = f"%{q}%"
-        clauses.append(
-            "(m.firstname LIKE ? OR m.lastname LIKE ? OR m.mrn LIKE ?)"
-        )
-        params += [like, like, like]
-    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with get_db() as db:
+        if q and q.strip():
+            clauses.append("m.id = ANY(?)"); params.append(_search_ids(db, q, status))
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         return rows_to_list(db.execute(
             f"{_MP_SQL} {where} ORDER BY m.lastname, m.firstname", params
         ).fetchall())
@@ -116,15 +139,14 @@ def lookup(
                 if row:
                     return row_to_dict(row)
 
-        # 3. Name + birthdate lookup
+        # 3. Name + birthdate lookup — whole names, whatever their case or accents
         if firstname and lastname and birthdate:
-            rows = rows_to_list(db.execute(
-                f"{_MP_SQL} WHERE m.firstname LIKE ? AND m.lastname LIKE ? "
-                "AND m.birthdate=? AND m.status='active'",
-                (f"%{firstname}%", f"%{lastname}%", birthdate)
-            ).fetchall())
-            if rows:
-                return rows[0]
+            for row in db.execute(
+                f"{_MP_SQL} WHERE m.birthdate=? AND m.status='active' "
+                "ORDER BY m.createdat, m.id", (birthdate,)
+            ).fetchall():
+                if _same_name(row["firstname"], firstname) and _same_name(row["lastname"], lastname):
+                    return row_to_dict(row)
 
     raise HTTPException(404, "No matching patient found")
 
@@ -173,7 +195,7 @@ def create_patient(body: PatientCreate):
         )
         created = row_to_dict(db.execute("SELECT * FROM master_patients WHERE id=?", (pid,)).fetchone())
     # Transaction committed on `with` exit — publish only for persisted rows.
-    _publish_patient_synced(pid, body.mrn)
+    publish_patient_synced(pid, body.mrn)
     return created
 
 
@@ -203,67 +225,92 @@ def update_patient(pid: str, body: PatientUpdate):
         )
         updated = row_to_dict(db.execute("SELECT * FROM master_patients WHERE id=?", (pid,)).fetchone())
     # Transaction committed on `with` exit — publish only for persisted rows.
-    _publish_patient_synced(pid, updated["mrn"])
+    publish_patient_synced(pid, updated["mrn"])
     return updated
 
 
-@router.post("/{pid}/merge", dependencies=[Depends(require_roles("admin"))])
-def merge_patients(pid: str, body: dict):
+def merge_records(db, survivor_id: str, merge_id: str, performed_by: str) -> dict:
+    """Retire `merge_id` into `survivor_id` and return the surviving record.
+
+    The only implementation of a merge: the merge route and the review queue
+    both call it, inside the caller's transaction.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    # Lock both rows, in a fixed order, so that concurrent merges cannot retire
+    # two records into each other.
+    active = {r["id"]: dict(r) for r in db.execute(
+        "SELECT * FROM master_patients WHERE id IN (?,?) AND status='active' "
+        "ORDER BY id FOR UPDATE",
+        (survivor_id, merge_id)
+    ).fetchall()}
+    if survivor_id not in active:
+        raise HTTPException(404, f"Surviving patient {survivor_id!r} not found or not active")
+    if merge_id not in active:
+        raise HTTPException(404, f"Patient to merge {merge_id!r} not found or not active")
+
+    # Transfer cross-refs to surviving patient
+    xrefs = rows_to_list(db.execute(
+        "SELECT * FROM cross_references WHERE master_id=?", (merge_id,)
+    ).fetchall())
+    for xr in xrefs:
+        conflict = db.execute(
+            "SELECT 1 FROM cross_references WHERE master_id=? AND system=? AND system_id=?",
+            (survivor_id, xr["system"], xr["system_id"])
+        ).fetchone()
+        if conflict:
+            db.execute("DELETE FROM cross_references WHERE id=?", (xr["id"],))
+        else:
+            db.execute(
+                "UPDATE cross_references SET master_id=? WHERE id=?",
+                (survivor_id, xr["id"])
+            )
+
+    # Mark merged record
+    db.execute(
+        "UPDATE master_patients SET status='merged', merged_into=?, updatedat=? WHERE id=?",
+        (survivor_id, now, merge_id)
+    )
+    # Resolve any pending match between these two
+    db.execute(
+        "UPDATE match_candidates SET status='confirmed_match', reviewed_by=?, reviewedat=? "
+        "WHERE (master_id_a=? AND master_id_b=?) OR (master_id_a=? AND master_id_b=?)",
+        (performed_by, now, survivor_id, merge_id, merge_id, survivor_id)
+    )
+    # The retired record's other open pairs now concern the survivor. A pair the
+    # survivor already has keeps its own row, and any decision made on it.
+    for c in rows_to_list(db.execute(
+        "SELECT * FROM match_candidates WHERE status='pending' "
+        "AND (master_id_a=? OR master_id_b=?)", (merge_id, merge_id)
+    ).fetchall()):
+        other = c["master_id_b"] if c["master_id_a"] == merge_id else c["master_id_a"]
+        db.execute(
+            "INSERT INTO match_candidates(master_id_a,master_id_b,score) VALUES(?,?,?)"
+            " ON CONFLICT DO NOTHING",
+            (min(survivor_id, other), max(survivor_id, other), c["score"])
+        )
+        db.execute("DELETE FROM match_candidates WHERE id=?", (c["id"],))
+    db.execute(
+        "INSERT INTO audit_log(master_id,action,performed_by,details) VALUES(?,?,?,?)",
+        (survivor_id, "merged", performed_by,
+         f"merged {merge_id} into {survivor_id}; transferred {len(xrefs)} xrefs")
+    )
+    return active[survivor_id]
+
+
+@router.post("/{pid}/merge")
+def merge_patients(pid: str, body: dict, claims: dict = Depends(require_roles("admin"))):
     """Merge `body.merge_id` into `pid` (pid is the surviving record)."""
     merge_id = body.get("merge_id")
     if not merge_id:
         raise HTTPException(400, "merge_id required")
     if merge_id == pid:
         raise HTTPException(400, "Cannot merge a patient with itself")
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with get_db() as db:
-        surviving = db.execute(
-            "SELECT * FROM master_patients WHERE id=? AND status='active'", (pid,)
-        ).fetchone()
-        to_merge  = db.execute(
-            "SELECT * FROM master_patients WHERE id=? AND status='active'", (merge_id,)
-        ).fetchone()
-        if not surviving:
-            raise HTTPException(404, f"Surviving patient {pid!r} not found or not active")
-        if not to_merge:
-            raise HTTPException(404, f"Patient to merge {merge_id!r} not found or not active")
-
-        # Transfer cross-refs to surviving patient
-        xrefs = rows_to_list(db.execute(
-            "SELECT * FROM cross_references WHERE master_id=?", (merge_id,)
-        ).fetchall())
-        for xr in xrefs:
-            conflict = db.execute(
-                "SELECT 1 FROM cross_references WHERE master_id=? AND system=? AND system_id=?",
-                (pid, xr["system"], xr["system_id"])
-            ).fetchone()
-            if conflict:
-                db.execute("DELETE FROM cross_references WHERE id=?", (xr["id"],))
-            else:
-                db.execute(
-                    "UPDATE cross_references SET master_id=? WHERE id=?",
-                    (pid, xr["id"])
-                )
-
-        # Mark merged record
-        db.execute(
-            "UPDATE master_patients SET status='merged', merged_into=?, updatedat=? WHERE id=?",
-            (pid, now, merge_id)
-        )
-        # Resolve any pending match between these two
-        db.execute(
-            "UPDATE match_candidates SET status='confirmed_match', reviewedat=? "
-            "WHERE (master_id_a=? AND master_id_b=?) OR (master_id_a=? AND master_id_b=?)",
-            (now, pid, merge_id, merge_id, pid)
-        )
-        db.execute(
-            "INSERT INTO audit_log(master_id,action,performed_by,details) VALUES(?,?,?,?)",
-            (pid, "merged", body.get("performed_by", "system"),
-             f"merged {merge_id} into {pid}; transferred {len(xrefs)} xrefs")
-        )
+        surviving = merge_records(
+            db, pid, merge_id, claims.get("preferred_username", "unknown"))
         merged = row_to_dict(db.execute(
             f"{_MP_SQL} WHERE m.id=?", (pid,)
         ).fetchone())
     # Transaction committed on `with` exit — surviving record is the master.
-    _publish_patient_synced(pid, dict(surviving)["mrn"])
+    publish_patient_synced(pid, surviving["mrn"])
     return merged

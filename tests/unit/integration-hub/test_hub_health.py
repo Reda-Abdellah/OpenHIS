@@ -25,8 +25,8 @@ class TestHealth:
             respx.get(f"{omrs}/openmrs/health/started").mock(
                 return_value=httpx.Response(200, text="started")
             )
-            respx.get(f"{oe}/OpenELIS-Global/fhir/metadata").mock(
-                return_value=httpx.Response(200, json={"resourceType": "CapabilityStatement"})
+            respx.get(f"{oe}/OpenELIS-Global/health").mock(
+                return_value=httpx.Response(200, json={"status": "UP"})
             )
             respx.get(f"{odoo}/web/health").mock(
                 return_value=httpx.Response(200, json={"status": "pass"})
@@ -49,8 +49,8 @@ class TestHealth:
             respx.get(f"{omrs}/openmrs/health/started").mock(
                 return_value=httpx.Response(200, text="started")
             )
-            respx.get(f"{oe}/OpenELIS-Global/fhir/metadata").mock(
-                return_value=httpx.Response(200, json={"resourceType": "CapabilityStatement"})
+            respx.get(f"{oe}/OpenELIS-Global/health").mock(
+                return_value=httpx.Response(200, json={"status": "UP"})
             )
             respx.get(f"{odoo}/web/health").mock(
                 return_value=httpx.Response(200, json={"status": "pass"})
@@ -67,14 +67,25 @@ class TestHealth:
             omrs_route = respx.get(f"{omrs}/openmrs/health/started").mock(
                 return_value=httpx.Response(200, text="started")
             )
-            oe_route = respx.get(f"{oe}/OpenELIS-Global/fhir/metadata").mock(
-                return_value=httpx.Response(200, json={"resourceType": "CapabilityStatement"})
+            oe_route = respx.get(f"{oe}/OpenELIS-Global/health").mock(
+                return_value=httpx.Response(200, json={"status": "UP"})
             )
             client.get("/api/health")
         assert omrs_route.called and oe_route.called
         for route in (omrs_route, oe_route):
             for call in route.calls:
                 assert "authorization" not in call.request.headers
+
+    def test_health_ignores_modules_that_are_not_installed(self, client, monkeypatch):
+        """DEF-058: a site without OpenELIS nor Odoo was always "degraded"."""
+        import app.config
+        monkeypatch.setattr(app.config, "_PROFILES", {"emr", "imaging"})
+        with respx.mock:
+            respx.get("http://openmrs-hub-test:9998/openmrs/health/started").mock(
+                return_value=httpx.Response(200, text="started")
+            )
+            r = client.get("/api/health")
+        assert (r.json()["status"], r.json()["upstreams"]) == ("ok", {"openmrs": "up"})
 
     def test_health_degraded_when_upstream_down(self, client):
         with respx.mock:

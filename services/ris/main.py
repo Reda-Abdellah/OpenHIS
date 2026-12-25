@@ -5,7 +5,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from database import init_db
 from routers import patients, orders, reports
-from openmrs_sync import sync_loop
+import bus_consumer
 import log_config
 
 log_config.configure("ris")
@@ -13,7 +13,8 @@ log = logging.getLogger("ris")
 
 ROOT_PATH = os.environ.get("ROOT_PATH", "")
 
-_REQUIRED_ENV = ["KEYCLOAK_URL", "KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET"]
+_REQUIRED_ENV = ["KEYCLOAK_URL", "KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET",
+                 "REDIS_URL"]
 
 
 def _check_env() -> None:
@@ -27,13 +28,12 @@ async def lifespan(app: FastAPI):
     _check_env()
     init_db()
     log.info("RIS v3.3 ready — db=%s", os.environ.get("DB_PATH", "/data/ris.db"))
-    task = asyncio.create_task(sync_loop())
+    tasks = [asyncio.create_task(bus_consumer.consume_loop()),
+             asyncio.create_task(reports.delivery_loop())]
     yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 from jwt_auth import JWTMiddleware
@@ -72,4 +72,5 @@ async def index():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "ris", "version": "3.3.0",
-            "db": os.environ.get("DB_PATH", "/data/ris.db")}
+            "db": os.environ.get("DB_PATH", "/data/ris.db"),
+            "hub_notifications_pending": reports.pending_notifications()}

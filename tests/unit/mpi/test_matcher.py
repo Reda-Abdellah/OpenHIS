@@ -123,6 +123,61 @@ def test_name_similarity_phonetic_floor_pins_low_jw_pairs():
     assert _name_similarity("Mostafa", "Mustapha") == PHONETIC_FLOOR
 
 
+# ── DEF-024: names in non-Latin scripts ───────────────────────────────────────
+
+
+@pytest.mark.parametrize("a,b", [
+    ("أحمد", "احمد"), ("إبراهيم", "ابراهيم"), ("آمنة", "امنة"), ("ٱلحسن", "الحسن"),  # alef
+    ("هدى", "هدي"), ("علی", "علي"),                     # alef maksura, Farsi yeh
+    ("فاطمة", "فاطمه"),                                 # ta marbuta
+    ("عائشة", "عايشة"), ("لؤي", "لوي"),                 # hamza carriers
+    ("مُحَمَّد", "محمد"), ("عبد الرحمٰن", "عبدالرحمن"),       # diacritics, space
+    ("محمـــد", "محمد"), ("محمد\u200f", "محمد"),         # tatweel, invisible mark
+    ("کریم", "كريم"),                                   # Persian keyboard
+    ("ﻣﺤﻤﺪ", "محمد"),                                   # presentation forms
+    ("Владимир", "ВЛАДИМИР"), ("Γιώργος", "Γιωργος"),
+    ("Lebœuf", "Leboeuf"), ("Sørensen", "Sorensen"), ("Strauß", "Strauss"),
+])
+def test_spelling_variants_of_one_name_are_identical(a, b):
+    from matcher import _name_similarity, _norm
+    assert _norm(a) == _norm(b) != ""
+    assert _name_similarity(a, b) == 1.0
+
+
+@pytest.mark.parametrize("a,b", [
+    ("محمد", "فاطمة"), ("خالد", "يوسف"), ("王", "李"), ("राम", "रीमा"), ("สมชาย", "สมหญิง"),
+])
+def test_different_non_latin_names_are_not_pinned_at_the_phonetic_floor(a, b):
+    """Metaphone returns '' for these scripts: '' == '' says nothing."""
+    from matcher import _name_similarity, PHONETIC_FLOOR
+    assert _name_similarity(a, b) < PHONETIC_FLOOR
+
+
+def test_same_arabic_patient_scores_like_a_latin_one():
+    from matcher import compute_match_score
+    a = _patient(firstname="محمد", lastname="بن عيسى")
+    b = _patient(firstname="مُحَمَّد", lastname="بنعيسي")
+    assert compute_match_score(a, b) == 0.99
+    assert compute_match_score({**a, "birthdate": None}, {**b, "birthdate": None}) == 0.70
+
+
+@pytest.mark.parametrize("a,b", [
+    ("", ""), (None, None), ("-", "."), ("؟", "؟"), ("ـ", "ـ"), ("\u200f", " "), ("", "محمد"),
+])
+def test_empty_names_never_count_as_a_match(a, b):
+    from matcher import _name_similarity, compute_match_score
+    assert _name_similarity(a, b) == 0.0
+    blank = dict(birthdate="1980-01-01", sex="M")
+    assert compute_match_score(_patient(firstname=a, lastname=a, **blank),
+                               _patient(firstname=b, lastname=b, **blank)) == 0.40
+
+
+def test_name_in_arabic_does_not_match_its_transliteration():
+    """Transliteration is out of scope: no score rather than a wrong one."""
+    from matcher import _name_similarity
+    assert _name_similarity("محمد", "Mohamed") == 0.0
+
+
 def test_match_threshold_default_is_075():
     """T-16 raised the default duplicate-flag threshold from 0.70 to 0.75
     (ADR-0006); the benchmark CI gate also asserts this."""

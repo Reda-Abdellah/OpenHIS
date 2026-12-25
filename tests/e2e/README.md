@@ -15,7 +15,7 @@ They are the regression net for "I fixed service X and broke service Y."
 | S6 | [`test_s06_resilience.py`](test_s06_resilience.py) | Redis AOF + service restart persistence (requires docker) |
 | S7 | [`test_s07_hl7.py`](test_s07_hl7.py) | HL7 v2: HTTP send, history, stats, MLLP socket |
 | S8 | [`test_s08_analytics.py`](test_s08_analytics.py) | Analytics KPIs, trends, export |
-| S9 | [`test_s09_patient_portal.py`](test_s09_patient_portal.py) | Patient Portal card → SPA → public auth surface |
+| S9 | [`test_s09_patient_portal.py`](test_s09_patient_portal.py) | Patient Portal card → SPA → public auth surface → own lab results and imaging |
 
 ## Running
 
@@ -31,9 +31,9 @@ make e2e                              # Makefile target (see root Makefile)
 Pre-requisites:
 
 1. The stack must be up and healthy: `make up && make health`.
-2. Keycloak master admin credentials default to `admin/admin`. Override via
-   `KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS` if your stack was
-   initialised differently.
+2. The Keycloak master admin password is read from `.env`
+   (`KEYCLOAK_ADMIN_PASSWORD`), else `admin`. Override it with
+   `KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS`.
 3. Scenario 6 (resilience) requires `docker ps` without sudo — add your
    user to the `docker` group or run the suite as root. When docker is
    not reachable, the affected steps cleanly skip with a clear message.
@@ -93,4 +93,5 @@ Total runtime: ~13 seconds against a running stack.
 | `orthanc` | function | `httpx.Client` against `/orthanc` (sends the admin bearer token — the nginx njs guard gates `/orthanc/` behind `auth_request /_auth/radiologist`) |
 | `fresh_mrn` | function | New `E2E-XXXXXXXXXX` MRN |
 | `docker_available` | session | `bool` — True iff `docker ps` works without sudo |
+| `openelis_store` | session | Base URL of the OpenELIS FHIR store; skips without docker |
 | `wait_for_event(admin_client, type, *, timeout, since_id)` | helper | Poll `/admin/api/events/recent` |

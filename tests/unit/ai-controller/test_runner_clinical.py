@@ -178,6 +178,38 @@ async def test_process_output_risk_score_none_when_absent(fresh_db, tmp_path):
     assert summary["risk_score"] is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result, expected", [
+    ({"critical": True, "normal": False}, (False, True)),
+    ({"impression": "Model crashed halfway"}, (None, None)),
+    ({"normal": "false"}, (None, None)),
+])
+async def test_process_output_never_assumes_a_normal_result(fresh_db, tmp_path, result, expected):
+    """A pipeline that does not say "normal" used to be shown as Normal, in green."""
+    import runner
+    from database import get_db
+    import uuid
+
+    runner.JOBS_DATA_DIR = str(tmp_path)
+    job_id = str(uuid.uuid4())
+    with get_db() as db:
+        db.execute(
+            "INSERT INTO jobs (id,pipeline_id,series_uid,study_uid,status,trigger_type,created_at)"
+            " VALUES (?,'poc-xray','','','RUNNING','AUTO','2026-01-01T00:00:00+00:00')",
+            (job_id,),
+        )
+    output_dir = tmp_path / job_id / "output"
+    output_dir.mkdir(parents=True)
+    (output_dir / "result.json").write_text(json.dumps(result))
+
+    await runner._process_output(job_id)
+
+    with get_db() as db:
+        row = db.execute("SELECT result_summary FROM jobs WHERE id=?", (job_id,)).fetchone()
+    summary = json.loads(row["result_summary"])
+    assert (summary["normal"], summary["critical"]) == expected
+
+
 # ── run_job dispatch ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -266,3 +298,52 @@ async def test_run_job_clinical_skips_saveback(fresh_db, tmp_path):
         await runner.run_job(job_id)
 
     mock_sb.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_run_job_stores_its_duration(fresh_db):
+    """It was computed before the end time was stored: always empty (DEF-049)."""
+    import runner
+    from database import get_db
+
+    with get_db() as db:
+        db.execute("INSERT INTO jobs (id, pipeline_id, source_type) VALUES (?,?,?)",
+                   ("job-1", "poc-lab-risk", "lab_result"))
+    times = ["2026-01-01T10:00:00+00:00", "2026-01-01T10:00:02+00:00"]
+    with patch.object(runner, "_prepare_clinical_input", new_callable=AsyncMock), \
+         patch.object(runner, "_run_container_sync", return_value=("cid", "ok", 0)), \
+         patch.object(runner, "_process_output", new_callable=AsyncMock), \
+         patch.object(runner, "_now_iso", side_effect=times):
+        await runner.run_job("job-1")
+
+    with get_db() as db:
+        job = dict(db.execute("SELECT * FROM jobs WHERE id='job-1'").fetchone())
+    assert (job["status"], job["started_at"], job["finished_at"]) == ("COMPLETED", *times)
+    assert job["duration_ms"] == 2000
+
+
+@pytest.mark.asyncio
+async def test_random_findings_of_a_demo_pipeline_are_not_saved_to_the_pacs(fresh_db, tmp_path, monkeypatch):
+    """DEF-056: in the PACS, nothing would tell them from a real result."""
+    import runner
+    from database import get_db
+    monkeypatch.setattr(runner, "JOBS_DATA_DIR", str(tmp_path))
+    upload = AsyncMock(return_value={"ID": "orthanc-1"})
+    monkeypatch.setattr(runner.oc, "upload_dicom", upload)
+    (tmp_path / "sc.dcm").write_bytes(b"DICM")
+
+    async def save(pipeline_id: str) -> str:
+        with get_db() as db:
+            db.execute("INSERT OR IGNORE INTO pipelines (id,name,docker_image) VALUES (?,?,?)",
+                       (pipeline_id, pipeline_id, "image"))
+            db.execute("INSERT INTO jobs (id,pipeline_id,series_uid,study_uid,status,trigger_type,created_at)"
+                       " VALUES (?,?,'','','COMPLETED','MANUAL','2026-01-01')", (f"job-{pipeline_id}", pipeline_id))
+            artifact = db.execute(
+                "INSERT INTO artifacts (job_id,direction,artifact_type,filename,rel_path)"
+                " VALUES (?,'output','secondary_capture','sc.dcm','sc.dcm')", (f"job-{pipeline_id}",)).lastrowid
+        return await runner.saveback_artifact(f"job-{pipeline_id}", artifact)
+
+    with pytest.raises(ValueError, match="demonstration"):
+        await save("poc-xray")
+    upload.assert_not_awaited()
+    assert await save("site-xray") == "orthanc-1"

@@ -9,6 +9,7 @@ import aiosqlite
 from datetime import datetime, timezone
 
 from app.config import AUDIT_DB_PATH
+from app.db import write_lock
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -46,7 +47,7 @@ async def log_event(
 ) -> None:
     ts = datetime.now(timezone.utc).isoformat()
     try:
-        async with aiosqlite.connect(AUDIT_DB_PATH) as db:
+        async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
             await db.execute(
                 "INSERT INTO audit_events"
                 " (ts, event_type, resource_type, resource_id,"

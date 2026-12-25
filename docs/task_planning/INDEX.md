@@ -74,6 +74,54 @@
 | DEF-010 | Hub has no `patient.synced` consumer → MPI patients not pushed to OpenELIS | `CLOSED 2026-07-10` — validated live, e2e S1.6 asserts the full chain | D-02 |
 | DEF-011 | hub↔OpenMRS FHIR sync rejected under oauth2login SSO (302 → login for bearer AND Basic) | `CLOSED 2026-07-10` — SA user provisioned by `openmrs-init`; bearer path validated live | D-01 |
 | DEF-012 | OpenELIS FHIR façade 500s on every search/write without a backing FHIR store | `CLOSED 2026-07-10` — `oe-fhir-store` HAPI shipped in the laboratory profile | D-02 |
+| DEF-030 | Root `.env` ignored by Compose: stacks run on public default secrets | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-031 | Shared Postgres cannot initialise with the generated `.env` | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-032 | nginx exits when an upstream is absent; `opm enable` never reloads it | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-037 | OpenMRS exits at startup with the current image | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-038 | OpenELIS never starts on a fresh install | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-039 | Services started before Redis never receive events | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-048 | OpenELIS keeps the public admin password, and refuses the hub | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-033 | Same realm administrator password (`admin`) on every site | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-034 | `openhis-admin-spa` accepts any redirect address | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-035 | User management always refused by Keycloak | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-036 | Deactivating one user archives every Odoo user | `FIXED 2026-12-25 — unit tests` | fix/keycloak-realm-hardening |
+| DEF-013 | Patient portal: every `/api/me` call is 401 right after a successful login | `FIXED 2026-12-25 — validated on a local full stack` | `fix/portal-session-auth` |
+| DEF-014 | Patient portal: unlimited sign-in attempts on MRN + birth date | `FIXED 2026-12-25 — validated on a local full stack` | `fix/portal-session-auth` |
+| DEF-015 | Patient portal: an upstream failure is shown as an empty record | `FIXED 2026-12-25 — validated on a local full stack` | `fix/portal-session-auth` |
+| DEF-026 | RIS: a report created as FINAL skips `finalized_at`, order completion and hub notification | `FIXED 2026-12-25 — validated on a local full stack` | `fix/ris-report-lifecycle` |
+| DEF-027 | RIS: a FINAL report can be silently rewritten | `FIXED 2026-12-25 — validated on a local full stack` | `fix/ris-report-lifecycle` |
+| DEF-028 | RIS: report author taken from the request body | `FIXED 2026-12-25 — validated on a local full stack` | `fix/ris-report-lifecycle` |
+| DEF-029 | RIS: report notifications to the hub are unauthenticated and lost on error | `FIXED 2026-12-25 — validated on a local full stack` | `fix/ris-report-lifecycle` |
+| DEF-016 | Hub: items that could not be delivered are lost, some audited "ok" | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-delivery` |
+| DEF-017 | Hub: radiology reports are filed empty, under an unknown patient | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-delivery` |
+| DEF-018 | HL7 inbound: `AA` without storing or handling, ORU values lost | `FIXED 2026-12-25 — validated on a local full stack`. Results are published as `observation.received`, consumed since DEF-044 | `fix/hl7-inbound` |
+| DEF-019 | HL7 inbound: Latin-1 names corrupted, messages lost by the MLLP framing | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hl7-inbound` |
+| DEF-020 | HL7 HTTP API open without a token (`KEYCLOAK_URL` missing) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hl7-inbound` |
+| DEF-021 | ADT^A40 merges sent to an MPI route that does not exist | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. Failures are visible; merges stay refused (403) pending the owner's decision on the role | `fix/hl7-inbound` |
+| DEF-022 | MPI: confirming a duplicate does not merge it; reviewer name taken from the request body | `FIXED 2026-12-25 — validated on a local full stack` — HL7 A40 merges stay refused (403) pending an owner decision on the merge role | `fix/mpi-merge-search` |
+| DEF-023 | MPI: case-sensitive search; exact lookup returns partial matches | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
+| DEF-024 | MPI: names in Arabic script erased before comparison | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
+| DEF-025 | MPI: events for the MRN of a merged record end in the dead-letter queue | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
+| DEF-040 | An incomplete AI result is shown as normal | `FIXED 2026-12-25 — unit tests` | fix/ai-result-undetermined |
+| DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
+| DEF-042 | OpenMRS refuses the tokens of the patient portal, the HL7 gateway and the RIS | `FIXED 2026-12-25 — validated on a local full stack` | fix/openmrs-machine-accounts |
+| DEF-051 | Imaging orders placed in OpenMRS never reach the RIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/openmrs-orders` |
+| DEF-052 | No laboratory order of OpenMRS reaches OpenELIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` — the order is stored for OpenELIS, which still makes no order of its own from it: the laboratory enters it by hand | `fix/openmrs-orders` |
+| DEF-054 | A laboratory result is filed under nobody in OpenMRS, and audited "ok" | `FIXED 2026-12-25 — validated on a local full stack` | `fix/openmrs-orders` |
+| DEF-055 | Patients registered in OpenMRS never reach the MPI (empty MRN) | `FIXED 2026-12-25 — validated on a local full stack` — existing sites must delete two Redis keys | `fix/openmrs-orders` |
+| DEF-045 | Keycloak loses its users when its container is recreated | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
+| DEF-046 | Keycloak does not start with the production override | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
+| DEF-047 | Sign-in only works from a browser on the server itself (`http://localhost` hardcoded) | `OPEN` | — |
+| DEF-044 | HL7 results never reach OpenMRS; radiology reports carry no concept | `FIXED 2026-12-25 — validated on a local full stack`. OpenMRS replaces the laboratory's flag and reference range of numeric results by its own | `fix/hl7-results-to-openmrs` |
+| DEF-043 | Patient portal: lab results and imaging can never be shown; OpenMRS patients never reach OpenELIS | `FIXED 2026-12-25 — validated on a local full stack` — existing sites must add the `patient-context` role | `fix/portal-results-imaging` |
+| DEF-049 | Analytics shows 0 for every number it cannot read | `FIXED 2026-12-25 — validated on a local full stack` | `fix/analytics-sources` |
+| DEF-053 | A restart erases the laboratory results the platform reads (FHIR store in memory) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/oe-fhir-store-persistence` |
+| DEF-056 | The AI and simulator pages answer 401 to everybody | `FIXED 2026-12-25 — validated on a local full stack` | `fix/pages-send-token` |
+| DEF-050 | HL7 admissions, updates and discharges (ADT) do nothing in OpenMRS | `FIXED 2026-12-25 — validated on a local full stack`. Existing sites: restart OpenMRS once after `openmrs-init` | `fix/hl7-adt-openmrs` |
+| DEF-057 | Anyone on the network can read and change laboratory data over IPv6 | `FIXED 2026-12-25 — validated on a local full stack` | `security/internal-fhir-routes` |
+| DEF-058 | The hub always reports itself as degraded | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-health` |
+| DEF-059 | No laboratory result leaves by HL7 | `OPEN` | — |
+| DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

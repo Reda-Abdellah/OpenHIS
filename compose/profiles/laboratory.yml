@@ -39,22 +39,28 @@ services:
   #
   # OE addresses it through nginx (http://localhost/oe-fhir-store/fhir)
   # because its JVM resolves only `localhost` (jdk.net.hosts.file →
-  # host-gateway); the nginx route is subnet-restricted.
+  # nginx); the nginx route is subnet-restricted.
   #
-  # In-memory H2: the store holds FHIR *projections* of clinlims data —
-  # the OpenELIS Postgres remains the system of record. For deployments
-  # that must survive restarts, switch to a Postgres-backed HAPI.
+  # The store holds FHIR *projections* of clinlims data, and OpenELIS does
+  # not write them again: they are kept in the shared Postgres, in the
+  # `hapi_fhir` database, which `make backup` covers.
   # ─────────────────────────────────────────────────────────────────────────
   oe-fhir-store:
     image: hapiproject/hapi:v8.6.5-1
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       hapi.fhir.fhir_version: R4
       # Publish the public URL (via nginx) so OE can follow
       # CapabilityStatement/Bundle "link" hrefs it cannot resolve by
       # container hostname.
       hapi.fhir.server_address: http://localhost/oe-fhir-store/fhir
-      spring.datasource.url: "jdbc:h2:mem:hapi-oe;DB_CLOSE_DELAY=-1"
-      spring.datasource.driver-class-name: org.h2.Driver
+      spring.datasource.url: jdbc:postgresql://postgres:5432/hapi_fhir
+      spring.datasource.username: ${POSTGRES_USER:-orthanc}
+      spring.datasource.password: ${POSTGRES_PASSWORD:-orthanc}
+      spring.datasource.driver-class-name: org.postgresql.Driver
+      spring.jpa.properties.hibernate.dialect: ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect
       # OE writes resources that reference entities living only in
       # clinlims — don't reject them.
       hapi.fhir.allow_external_references: "true"
@@ -63,15 +69,10 @@ services:
       hapi.fhir.allow_multiple_delete: "true"
     networks: [openhis-net]
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/fhir/metadata >/dev/null || exit 1"]
-      interval: 20s
-      timeout: 5s
-      retries: 10
-      start_period: 60s
+    # No healthcheck: the image has no shell, wget or curl to run one with.
 
   openelis-db:
-    image: itechuw/openelis-global-2-database:latest
+    image: itechuw/openelis-global-2-database:latest@sha256:7258bc09709356e35c67308e65d9cb78a8983a19841565c958bea3e8b4a1bad6
     environment:
       # POSTGRES_USER must be a superuser — the image's init.sh creates the
       # clinlims and admin users internally from DB_PASSWORD /
@@ -95,7 +96,7 @@ services:
       start_period: 20s
 
   openelis:
-    image: itechuw/openelis-global-2:latest
+    image: itechuw/openelis-global-2:latest@sha256:a8618aa726f156351680800329cbdc1b9d21672bcb2c91b7cbce5846a0106124
     depends_on:
       openelis-db:
         condition: service_healthy
@@ -103,15 +104,13 @@ services:
         condition: service_healthy
       # FHIR hooks register against the backing store at context init.
       oe-fhir-store:
-        condition: service_healthy
+        condition: service_started   # ready in ~25 s, OpenELIS boots in minutes
     extra_hosts:
-      - "localhost:host-gateway"
+      # nginx itself, not the host: a host firewall drops container-to-host traffic.
+      - "localhost:172.28.255.80"
     entrypoint: ["/entrypoint-wrapper.sh"]
     environment:
-      # OPENELIS_PASSWORD is the same var the integration-hub uses in
-      # base.yml — one var drives every consumer of the OE admin account.
       # OPENELIS_DB_PASSWORD must match openelis-db's DB_PASSWORD above.
-      DEFAULT_PW: "${OPENELIS_PASSWORD:-adminADMIN!}"
       OE_DB_PASSWORD: "${OPENELIS_DB_PASSWORD:-clinlims}"
       CATALINA_OPTS: >-
         -Ddatasource.url=jdbc:postgresql://openelis-db:5432/clinlims
@@ -141,3 +140,20 @@ services:
       timeout: 10s
       retries: 20
       start_period: 180s
+
+  # One-shot: the image always creates admin/adminADMIN!. Gives that account
+  # OPENELIS_PASSWORD, the one the integration-hub signs in with (base.yml).
+  # Does nothing once the password is no longer the image's.
+  openelis-init:
+    image: itechuw/openelis-global-2-database:latest@sha256:7258bc09709356e35c67308e65d9cb78a8983a19841565c958bea3e8b4a1bad6
+    depends_on:
+      openelis:
+        condition: service_healthy
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "openelis-db", "-U", "postgres", "-d", "clinlims", "-f", "/init/10-admin-password.sql"]
+    environment:
+      PGPASSWORD: ${OPENELIS_PG_PASSWORD:-postgres}
+      OPENELIS_PASSWORD: ${OPENELIS_PASSWORD:-adminADMIN!}
+    volumes:
+      - ../infra/openelis/init:/init:ro
+    networks: [openhis-net]
+    restart: "no"

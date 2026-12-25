@@ -18,6 +18,7 @@ Covers:
   ✅ S4.7 — /orthanc/ njs gate: no token → 401 (fail closed)
   ✅ S4.8 — /orthanc/ njs gate: admin token → 200 (admin passes every guard)
   ✅ S4.9 — /orthanc/ njs gate: patient-role token → 403 (wrong role)
+  ✅ S4.10 — machine-only laboratory FHIR routes: 403 from outside the containers
 """
 import pytest
 import httpx
@@ -127,6 +128,12 @@ class TestS4_OrthancGate:
             f"patient-role token got {r.status_code} on /orthanc/system; "
             "expected 403 from the radiologist gate"
         )
+
+    @pytest.mark.parametrize("route", ["oe-fhir-store/fhir", "openelis-fhir"])
+    def test_s4_10_machine_only_fhir_routes_are_403(self, route):
+        # The host reaches nginx from the address Docker also gives to IPv6 clients.
+        r = httpx.get(f"{PORTAL}/{route}/metadata", timeout=10)
+        assert r.status_code == 403, f"/{route}/ answered {r.status_code} without a token"
 
 
 class TestS4_KeycloakDiscovery:

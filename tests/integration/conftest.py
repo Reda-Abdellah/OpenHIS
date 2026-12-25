@@ -32,7 +32,7 @@ AI_PATH  = str(ROOT / "services" / "ai-controller")
 
 def _clear_service_modules():
     to_remove = [k for k in sys.modules
-                 if k in ('main', 'database',
+                 if k in ('main', 'database', 'bus_consumer',
                           'handlers', 'mllp', 'parser', 'builder',
                           'dicom_factory', 'routers', 'translators')
                  or k.startswith('routers.')
@@ -81,17 +81,9 @@ def ris_client(tmp_path, monkeypatch):
     db = str(tmp_path / "ris.db")
     monkeypatch.setenv("DB_PATH", db)
     monkeypatch.setenv("ROOT_PATH", "")
-    monkeypatch.setenv("OPENMRS_URL",     "http://localhost:19999")
-    monkeypatch.setenv("OPENMRS_USER",    "admin")
-    monkeypatch.setenv("OPENMRS_PASS",    "admin")
     monkeypatch.setenv("POLL_INTERVAL_S", "99999")
     _clear_service_modules()
-    # clear openmrs_sync so it re-reads DB_PATH from env
-    for mod in list(sys.modules.keys()):
-        if mod == "openmrs_sync":
-            del sys.modules[mod]
     app = _load("ris", {"DB_PATH": db, "ROOT_PATH": "",
-                        "OPENMRS_URL": "http://localhost:19999",
                         "POLL_INTERVAL_S": "99999"})
     from fastapi.testclient import TestClient
     return TestClient(app)
@@ -108,6 +100,8 @@ def hub_client(tmp_path, monkeypatch):
     monkeypatch.setenv("ODOO_URL",        "http://odoo-int-test:9997")
     monkeypatch.setenv("ODOO_DB",         "odoo")
     monkeypatch.setenv("POLL_INTERVAL_S", "99999")
+    # CI exports a real Redis: the delivered sets would outlive the test.
+    monkeypatch.setenv("REDIS_URL",       "")
 
     # Scrub other service paths: several services ship an `app/` package,
     # and a leftover unit-suite path would shadow the hub's `app.main`

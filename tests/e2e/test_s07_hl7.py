@@ -12,16 +12,22 @@ Covers:
   ✅ S7.6 — MLLP socket accepts a connection on port 2575 (if reachable)
   ✅ S7.7 — outbound message history captures patient_id / patient_name
             (DEF-008 fixed — outbound store path now uses the shared PID parser)
+  ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
+  ✅ S7.9 — results of an inbound ORU^R01 reach OpenMRS through the hub (DEF-044)
+  ✅ S7.10 — inbound ADT registers, admits, updates and discharges in OpenMRS (DEF-050)
 """
 import socket
+import time
 from contextlib import closing
 
+import httpx
 import pytest
 
 
 pytestmark = pytest.mark.e2e
 
 
+PORTAL       = "http://localhost"
 MLLP_HOST    = "localhost"
 MLLP_PORT    = 2575
 MLLP_START   = b"\x0b"
@@ -91,6 +97,10 @@ class TestS7_HL7_HTTP:
         types = {row["msg_type"] for row in body["by_type"]}
         assert {"ADT^A04", "ORU^R01"}.issubset(types)
 
+    def test_s7_8_api_requires_a_token(self):
+        r = httpx.get(f"{PORTAL}/hl7/api/messages", timeout=5)
+        assert r.status_code == 401
+
 
 class TestS7_HL7_UI:
 
@@ -122,6 +132,51 @@ class TestS7_HL7_MLLP:
             pytest.skip(f"MLLP listener on {MLLP_HOST}:{MLLP_PORT} not reachable: {e}")
 
 
+class TestS7_HL7_Results:
+
+    def test_s7_9_inbound_oru_reaches_openmrs(self, hl7_api, hub_api, openmrs_patient):
+        """The codes are LOINC codes of the CIEL dictionary shipped with
+        OpenMRS, with its units; GLU^L is a local code it does not know."""
+        stamp = time.strftime("%Y%m%d%H%M%S+0000", time.gmtime())
+        r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
+            rf"MSH|^~\&|E2ELAB|LAB|OPENHIS|HOSP|{stamp}||ORU^R01|E2E-{time.time_ns()}|P|2.5",
+            f"PID|1||{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850505|F",
+            f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
+            f"OBX|1|NM|718-7^Haemoglobin^LN||7.9|g/dL|12.0-16.0|LL|||F|||{stamp}",
+            f"OBX|2|NM|GLU^Glucose^L||92|mg/dL|70-110|N|||F|||{stamp}",
+            f"OBX|3|NM|14682-9^Creatinine^LN||71|umol/L|45-84|N|||P|||{stamp}",
+        ])})
+        assert r.status_code == 202, r.text
+        assert r.json()["status"] == "accepted", r.json()["ack"]
+        message = f"{r.json()['msg_id']}-"
+
+        # The hub sends the results at its next poll cycle: ask for one now.
+        deadline = time.monotonic() + 90
+        results = {}
+        while time.monotonic() < deadline and len(results) < 2:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            found = httpx.get(
+                f"{PORTAL}/openmrs/ws/fhir2/R4/Observation",
+                params={"patient": openmrs_patient["uuid"]},
+                headers=openmrs_patient["headers"], timeout=30,
+            )
+            assert found.status_code == 200, found.text[:200]
+            results = {
+                (o["valueQuantity"]["value"], o["valueQuantity"]["unit"], o["status"])
+                for o in (e["resource"] for e in found.json().get("entry", []))
+            }
+        assert results == {(7.9, "g/dL", "final"), (71, "umol/L", "preliminary")}
+
+        # The unknown code is a visible failure, and only that one.
+        events = hub_api.get("/audit", params={
+            "limit": 200, "resource_type": "Observation"}).json()["events"]
+        failed = {e["resource_id"]: e["detail"] for e in events
+                  if e["resource_id"].startswith(message) and e["status"] == "failed"}
+        assert [rid.rpartition("/")[2] for rid in failed] == ["2"]
+        assert "no concept for code GLU (L)" in next(iter(failed.values()))
+
+
 class TestS7_HL7_KnownDefects:
 
     def test_s7_7_outbound_captures_patient_identifier(self, hl7_api, request):
@@ -132,3 +187,55 @@ class TestS7_HL7_KnownDefects:
         body = r.json()
         assert body.get("patient_id") == "E2E-HL7-A04"
         assert body.get("patient_name")  # non-empty
+
+
+class TestS7_HL7_Admissions:
+
+    def test_s7_10_inbound_adt_is_applied_in_openmrs(self, hl7_api, openmrs_patient, fresh_mrn):
+        """One stay, read back from OpenMRS after each message."""
+        def send(event, name, birth, sex=""):
+            r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
+                rf"MSH|^~\&|E2EADT|HOSP|OPENHIS|HOSP|20260101080000||ADT^{event}|E2E-{time.time_ns()}|P|2.5",
+                f"EVN|{event}|20260101080000",
+                f"PID|1||{fresh_mrn}^^^HOSP^MR||{name}||{birth}|{sex}",
+                "PV1|1|I",
+            ])}, timeout=40)
+            assert r.status_code == 202, r.text
+            return r.json()["ack"]
+
+        def openmrs(path, **params):
+            r = httpx.get(f"{PORTAL}/openmrs/ws/{path}", params=params,
+                          headers=openmrs_patient["headers"], timeout=30)
+            assert r.status_code == 200, r.text[:200]
+            return r.json()
+
+        def patient():
+            (entry,) = openmrs("fhir2/R4/Patient", identifier=fresh_mrn)["entry"]
+            p = entry["resource"]
+            return p["id"], p["name"][0]["family"], p["birthDate"], p["gender"]
+
+        def visits():
+            return openmrs("rest/v1/visit", patient=patient()[0],
+                           includeInactive="true", v="default")["results"]
+
+        ack = send("A04", "E2EBEFORE^Adele", "19800517", "F")
+        assert "MSA|AA|" in ack, ack
+        assert patient()[1:] == ("E2EBEFORE", "1980-05-17", "female")
+        assert visits() == []
+
+        for _ in range(2):      # the second one must not open another visit
+            ack = send("A01", "E2EBEFORE^Adele", "19800517", "F")
+            assert "MSA|AA|" in ack, ack
+        assert [v["stopDatetime"] for v in visits()] == [None]
+
+        ack = send("A08", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AA|" in ack, ack
+        assert patient()[1:] == ("E2EAFTER", "1981-06-18", "female")
+
+        ack = send("A03", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AA|" in ack, ack
+        (visit,) = visits()
+        assert visit["stopDatetime"]
+
+        ack = send("A03", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AR|" in ack, ack

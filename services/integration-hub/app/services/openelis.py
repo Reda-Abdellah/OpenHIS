@@ -7,11 +7,15 @@ JWTs — the FHIR resource chain accepts HTTP Basic auth with an OpenELIS
 local admin user. We use that directly; JWT introspection at the OE layer
 is an upstream roadmap item and would belong in a realm-aware resource
 server, not here.
+
+Every function except health_check() raises when the call failed (adapter
+contract §6): an empty list or None means OpenELIS answered and had nothing.
 """
 import logging
 import os
 from typing import Optional
 import httpx
+from app.services import created_id, mrn_identifier
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
 
 log = logging.getLogger("hub.openelis")
@@ -26,110 +30,78 @@ async def _auth_headers() -> dict:
 
 
 async def health_check() -> bool:
-    """Probe the public FHIR /metadata endpoint with no credentials (DEF-001).
+    """Probe the health endpoint of OpenELIS with no credentials (DEF-001).
 
-    The FHIR capability statement is public; sending Basic auth here would
-    let a bad OPENELIS_PASSWORD masquerade as an upstream outage.
+    FHIR /metadata asks for a login, and sending Basic auth here would let a bad
+    OPENELIS_PASSWORD masquerade as an upstream outage.
     """
     try:
         async with httpx.AsyncClient(timeout=8) as c:
-            r = await c.get(f"{_FHIR}/metadata", headers=_HDR)
+            r = await c.get(f"{OPENELIS_URL}/OpenELIS-Global/health")
             return r.status_code == 200
     except Exception:
         return False
 
 
-async def upsert_patient(patient: dict) -> Optional[str]:
+async def upsert_patient(patient: dict) -> str:
     """
-    Create or update a FHIR Patient in OpenELIS.
-    Uses the first identifier value to search for an existing record.
-    Returns the OpenELIS patient id, or None on failure.
+    Create a FHIR Patient in OpenELIS, linked to its OpenMRS id. One that is
+    already linked is left as it is: an update erases what only the laboratory
+    knows. A patient unknown to OpenMRS is searched by its MRN, and created or
+    updated.
+    Returns the OpenELIS patient id; raises on failure.
     """
     identifiers = patient.get("identifier", [])
     if not identifiers:
-        log.warning(f"Patient {patient.get('id')} has no identifiers — skipping")
-        return None
+        raise ValueError("Patient has no identifier — OpenELIS cannot match it")
 
-    system = identifiers[0].get("system", "")
-    value  = identifiers[0].get("value", "")
+    openmrs_id = _openmrs_id(patient)
+    if openmrs_id:
+        linked = await _find_linked_patient(openmrs_id)
+        if linked:
+            return linked["id"]
+        # OpenELIS answers 201 but creates nothing when an identifier has no
+        # system, as is the case of those of OpenMRS.
+        return await _create_patient({**patient, "identifier": [
+            *(i for i in identifiers if i.get("system")),
+            {"system": _LINK, "value": openmrs_id}]})
+
+    mrn    = mrn_identifier(patient)
+    system = mrn.get("system", "")
+    value  = mrn.get("value", "")
     search_param = f"{system}|{value}" if system else value
 
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
-            r = await c.get(f"{_FHIR}/Patient",
-                            params={"identifier": search_param},
-                            headers=hdrs)
-            r.raise_for_status()
-            entries = r.json().get("entry", [])
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
+        r = await c.get(f"{_FHIR}/Patient",
+                        params={"identifier": search_param},
+                        headers=hdrs)
+        r.raise_for_status()
+        entries = r.json().get("entry", [])
 
-            if entries:
-                oe_id = entries[0]["resource"]["id"]
-                patched = dict(patient)
-                patched["id"] = oe_id
-                r2 = await c.put(f"{_FHIR}/Patient/{oe_id}", json=patched, headers=hdrs)
-                r2.raise_for_status()
-                log.debug(f"OpenELIS Patient/{oe_id} updated")
-                return oe_id
-            else:
-                r2 = await c.post(f"{_FHIR}/Patient", json=patient, headers=hdrs)
-                r2.raise_for_status()
-                # OE's façade returns 201 with an EMPTY body — the created
-                # resource id only rides in the Location header (when at
-                # all). Treating that as a failure made the bus consumer
-                # retry and create duplicates.
-                oe_id = None
-                if r2.content:
-                    try:
-                        oe_id = r2.json().get("id")
-                    except ValueError:
-                        pass
-                if not oe_id:
-                    loc = r2.headers.get("Location") or r2.headers.get("Content-Location") or ""
-                    parts = [p for p in loc.split("/") if p]
-                    if "Patient" in parts and len(parts) > parts.index("Patient") + 1:
-                        oe_id = parts[parts.index("Patient") + 1]
-                oe_id = oe_id or "created"
-                log.info(f"OpenELIS Patient/{oe_id} created (identifier={value})")
-                return oe_id
-    except Exception as e:
-        log.warning(f"upsert_patient({value}): {e}")
-        return None
-
-
-async def create_service_request(sr: dict) -> Optional[str]:
-    """
-    Submit a lab order (ServiceRequest) to OpenELIS.
-    Returns the OpenELIS resource id, or None on failure.
-    """
-    identifiers = sr.get("identifier", [])
-    if identifiers:
-        value = identifiers[0].get("value", "")
-        try:
-            hdrs = await _auth_headers()
-            async with httpx.AsyncClient(timeout=10, auth=_AUTH) as c:
-                r = await c.get(f"{_FHIR}/ServiceRequest",
-                                params={"identifier": value},
-                                headers=hdrs)
-                entries = r.json().get("entry", []) if r.status_code == 200 else []
-                if entries:
-                    oe_id = entries[0]["resource"]["id"]
-                    log.debug(f"ServiceRequest/{oe_id} already in OpenELIS — skipping")
-                    return oe_id
-        except Exception:
-            pass
-
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
-            r = await c.post(f"{_FHIR}/ServiceRequest", json=sr, headers=hdrs)
-            r.raise_for_status()
-            oe_id = r.json().get("id")
-            log.info(f"OpenELIS ServiceRequest/{oe_id} created")
+        if entries:
+            oe_id = entries[0]["resource"]["id"]
+            patched = dict(patient)
+            patched["id"] = oe_id
+            r2 = await c.put(f"{_FHIR}/Patient/{oe_id}", json=patched, headers=hdrs)
+            r2.raise_for_status()
+            log.debug(f"OpenELIS Patient/{oe_id} updated")
             return oe_id
-    except Exception as e:
-        log.warning(f"create_service_request: {e}")
-        return None
+    return await _create_patient(patient)
+
+
+async def _create_patient(patient: dict) -> str:
+    async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
+        r = await c.post(f"{_FHIR}/Patient", json=patient, headers=await _auth_headers())
+        r.raise_for_status()
+        oe_id = created_id(r, "Patient")
+        if oe_id == "created":
+            # OpenELIS answers 201 even when it refuses the patient; the reason
+            # is in its own log only.
+            raise RuntimeError("OpenELIS refused the patient, maybe for a name "
+                               "with characters it is not set up to accept")
+        log.info(f"OpenELIS Patient/{oe_id} created")
+        return oe_id
 
 
 # OpenELIS's own FHIR servlet handles only [Observation, Organization,
@@ -140,34 +112,151 @@ async def create_service_request(sr: dict) -> Optional[str]:
 # reachable only inside the compose network (nginx route is
 # subnet-restricted).
 _STORE = os.environ.get("OPENELIS_FHIR_STORE_URL", "http://oe-fhir-store:8080/fhir")
+# Otherwise the store answers a repeated search from a cache for one minute.
+_FRESH = {"Cache-Control": "no-cache"}
+
+# OpenELIS gives each patient an id of its own and keeps few identifiers. The
+# OpenMRS id goes in one of these, the "ST Number": it is the only link between
+# the two records. (The "Subject Number" is another field, that laboratories use.)
+_LINK = "http://openelis-global.org/pat_stNumber"
+
+
+def _openmrs_id(patient: dict) -> Optional[str]:
+    """OpenMRS id of a patient read from OpenMRS, or from the MPI (where it is
+    a cross-reference). None when OpenMRS does not know the patient."""
+    for i in patient.get("identifier", []):
+        if i.get("system") == "urn:openhis:openmrs":
+            return i.get("value")
+    return patient.get("id")
+
+
+async def _find_linked_patient(openmrs_id: str) -> Optional[dict]:
+    """The OpenELIS patient linked to this OpenMRS id. None if there is none.
+
+    Raises when there are several: picking one could show a patient the results
+    of another.
+    """
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Patient",
+                        params={"identifier": f"{_LINK}|{openmrs_id}"}, headers=_FRESH)
+        r.raise_for_status()
+    found = [p for p in (e["resource"] for e in r.json().get("entry", []))
+             if any(i.get("system") == _LINK and i.get("value") == openmrs_id
+                    for i in p.get("identifier", []))]
+    if len(found) > 1:
+        raise LookupError(f"{len(found)} OpenELIS patients are linked to this OpenMRS patient")
+    return found[0] if found else None
+
+
+async def get_linked_patient_id(openmrs_id: str) -> str:
+    """OpenELIS id of an OpenMRS patient. Raises LookupError when it is not
+    certain who that is."""
+    patient = await _find_linked_patient(openmrs_id)
+    # OpenELIS deactivates a record that it merged into another one, or deleted.
+    if patient is None or patient.get("active") is False:
+        raise LookupError("no active OpenELIS patient is linked to this OpenMRS patient")
+    return patient["id"]
+
+
+async def get_openmrs_id(report: dict) -> str:
+    """OpenMRS id of the patient that an OpenELIS report is about. Raises
+    LookupError when it is not certain who that is."""
+    patient_id = report["subject"]["reference"].split("/")[-1]
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Patient/{patient_id}", headers=_FRESH)
+        r.raise_for_status()
+    links = {i["value"] for i in r.json().get("identifier", []) if i.get("system") == _LINK}
+    if len(links) != 1:
+        raise LookupError("the OpenELIS patient of this report is linked to "
+                          f"{'several' if links else 'no'} OpenMRS patient(s)")
+    openmrs_id = links.pop()
+    if await get_linked_patient_id(openmrs_id) != patient_id:
+        raise LookupError("this OpenMRS patient is linked to another OpenELIS patient")
+    return openmrs_id
+
+
+async def put_service_request(sr: dict, patient_id: str) -> str:
+    """Store an OpenMRS lab order for this OpenELIS patient. Returns its id, the
+    one it has in OpenMRS: storing it again does not make a second one.
+
+    It goes to the FHIR store, the FHIR servlet of OpenELIS does not take orders.
+    OpenELIS makes no order of its own from it: see DEF-052 in the defect report.
+    """
+    # What only makes sense inside OpenMRS is left out.
+    order = {k: v for k, v in sr.items() if k not in ("meta", "text", "encounter", "requester")}
+    order["subject"] = {"reference": f"Patient/{patient_id}"}
+    if requester := sr.get("requester", {}).get("display"):
+        order["requester"] = {"display": requester}
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.put(f"{_STORE}/ServiceRequest/{sr['id']}", json=order, headers=_HDR)
+        r.raise_for_status()
+        return sr["id"]
 
 
 async def get_diagnostic_report(oe_id: str) -> Optional[dict]:
-    """Fetch a DiagnosticReport by id from OpenELIS's FHIR store, or None.
+    """Fetch a DiagnosticReport by id from OpenELIS's FHIR store.
 
-    Fail-soft read used by the hub's /api/context surface (audited,
-    hub-mediated reads for native services — no direct OpenELIS access).
+    None when it does not exist. Used by the hub's /api/context surface
+    (audited, hub-mediated reads for native services — no direct OpenELIS
+    access).
     """
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.get(f"{_STORE}/DiagnosticReport/{oe_id}")
-            if r.status_code == 404:
-                return None
-            r.raise_for_status()
-            return r.json()
-    except Exception as e:
-        log.warning(f"get DiagnosticReport/{oe_id}: {e}")
-        return None
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/DiagnosticReport/{oe_id}")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()
+
+
+async def get_patient_reports(openmrs_id: str) -> list[dict]:
+    """Final and preliminary lab reports of an OpenMRS patient, the 200 newest.
+
+    OpenELIS dates the results and not the report: `issued` is then the date of
+    the latest result.
+    Raises LookupError when it is not certain who the patient is in OpenELIS.
+    """
+    patient_id = await get_linked_patient_id(openmrs_id)
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/DiagnosticReport",
+                        params={"patient": patient_id, "status": "final,preliminary",
+                                "_include": "DiagnosticReport:result",
+                                "_count": 200, "_sort": "-_lastUpdated"},
+                        headers=_FRESH)
+        r.raise_for_status()
+    found   = [e["resource"] for e in r.json().get("entry", [])]
+    reports = [f for f in found if f["resourceType"] == "DiagnosticReport"]
+    issued  = {f["id"]: f.get("issued") for f in found if f["resourceType"] == "Observation"}
+    for dr in reports:
+        if not dr["subject"]["reference"].endswith(f"Patient/{patient_id}"):
+            raise LookupError("the FHIR store answered with the report of another patient")
+        dates = (issued.get(ref["reference"].split("/")[-1]) for ref in dr.get("result", []))
+        dr.setdefault("issued", max(filter(None, dates), default=None))
+    return reports
 
 
 async def get_completed_reports(count: int = 50) -> list[dict]:
-    """Fetch final DiagnosticReports from OpenELIS's FHIR store."""
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.get(f"{_STORE}/DiagnosticReport",
-                            params={"status": "final", "_count": count})
-            r.raise_for_status()
-            return [e["resource"] for e in r.json().get("entry", [])]
-    except Exception as e:
-        log.warning(f"get_completed_reports: {e}")
-        return []
+    """Fetch the latest final DiagnosticReports from OpenELIS's FHIR store.
+
+    Newest first: without a sort the same first page comes back for ever, and
+    a result past it is never seen.
+    """
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/DiagnosticReport",
+                        params={"status": "final", "_count": count,
+                                "_sort": "-_lastUpdated"})
+        r.raise_for_status()
+        return [e["resource"] for e in r.json().get("entry", [])]
+
+
+async def count_tests(resource_type: str, status: str) -> int:
+    """Number of requested tests (ServiceRequest) or results (DiagnosticReport)
+    with this status in OpenELIS's FHIR store.
+
+    OpenELIS keeps a request `active` until its result is validated, and only
+    then writes the report, as `final`: no report ever means "in progress".
+    """
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/{resource_type}",
+                        params={"status": status, "_summary": "count"})
+        r.raise_for_status()
+        return r.json()["total"]

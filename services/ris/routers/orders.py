@@ -44,6 +44,7 @@ _WORKLIST_SQL = """SELECT
     o.id,
     o.accession_number,
     o.modality,
+    o.exam,
     o.body_part,
     o.priority,
     o.status,
@@ -51,6 +52,7 @@ _WORKLIST_SQL = """SELECT
     o.clinical_info,
     o.scheduled_date,
     o.orthanc_study_id,
+    o.openmrs_order_id,
     o.created_at,
     o.updated_at,
     p.patient_name,
@@ -90,9 +92,17 @@ def get_worklist(status: str = "", priority: str = "", modality: str = ""):
     return rows_to_list(rows)
 
 
-@router.get("/orders", dependencies=[Depends(require_roles("clinician", "radiologist", "admin"))])
-def list_orders(status: str = "", modality: str = ""):
+_STAFF = ("clinician", "radiologist", "admin")
+
+
+@router.get("/orders")
+def list_orders(status: str = "", modality: str = "", mrn: Optional[str] = None,
+                claims: dict = Depends(require_roles(*_STAFF, "internal-sync"))):
+    # internal-sync: the integration-hub reads one patient's orders, not the list.
+    if mrn is None and not set(_STAFF) & set(claims["roles"]):
+        raise HTTPException(403, "Insufficient role: an MRN is required")
     clauses, params = [], []
+    if mrn is not None: clauses.append("p.mrn = ?"); params.append(mrn)
     if status:   clauses.append("o.status = ?");   params.append(status)
     if modality: clauses.append("o.modality = ?"); params.append(modality)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -145,6 +155,16 @@ def create_order(body: OrderCreate):
         oid = cur.lastrowid
         row = db.execute(_WORKLIST_SQL + "WHERE o.id=?", (oid,)).fetchone()
     return row_to_dict(row)
+
+
+# platform-counts: the analytics collector. Numbers only, so that a machine that
+# needs no patient data gets none.
+@router.get("/orders/counts",
+            dependencies=[Depends(require_roles("clinician", "radiologist", "admin", "platform-counts"))])
+def count_orders() -> dict:
+    with get_db() as db:
+        rows = db.execute("SELECT status, COUNT(*) AS n FROM orders GROUP BY status").fetchall()
+    return {"by_status": {r["status"]: r["n"] for r in rows}}
 
 
 @router.get("/orders/{order_id}", dependencies=[Depends(require_roles("clinician", "radiologist", "admin"))])

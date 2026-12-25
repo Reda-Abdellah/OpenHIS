@@ -69,13 +69,12 @@ curl -s -u admin:'adminADMIN!' \
 1. In OpenMRS SPA → patient **Jane Doe** → **Orders** → New lab order.
 2. Select a test (e.g. *Complete Blood Count*). Save.
 
-### Check the order appeared in OpenELIS
+### Check the hub sent the order
 
-```bash
-curl -s -u admin:'adminADMIN!' \
-  "http://localhost:8082/fhir/R4/ServiceRequest?subject=Patient/MRN-001" \
-  | python3 -m json.tool
-```
+In the audit log of the Integration Hub, the order has a row `order_routed`,
+direction `omrs→oe`. The hub stores it for OpenELIS, which does not make an order
+of its own from it yet (DEF-052): enter the order by hand in OpenELIS, for the
+patient that the hub created there.
 
 ### Record and check results
 
@@ -175,9 +174,8 @@ curl -s "http://localhost/integration-hub/api/audit?event_type=patient_sync_fail
 
 ### OpenMRS → RIS order sync
 
-If an imaging `ServiceRequest` was created in OpenMRS for Jane Doe, the RIS
-background worker (`openmrs_sync.py`) will auto-create the order within the
-next poll cycle.  Check:
+If an imaging order was placed in OpenMRS for Jane Doe, the Integration Hub reads
+it at its next poll cycle and the RIS receives it from the event bus.  Check:
 
 ```bash
 curl -s http://localhost/ris/api/orders | python3 -m json.tool
@@ -209,18 +207,20 @@ curl -s http://localhost/ris/api/orders | python3 -m json.tool
 
 **URL:** http://localhost/analytics
 
-The dashboard auto-collects metrics every 5 minutes from OpenMRS, OpenELIS,
-and the RIS.  Metrics include:
+The dashboard auto-collects metrics every 5 minutes from OpenMRS and OpenELIS
+(through the integration hub), the RIS and the AI controller. "Unavailable"
+means that a source could not be read. Metrics include:
 
 | Category | Metric |
 |----------|--------|
-| EHR      | Total patients, encounters today |
-| LIS      | Pending orders, completed results |
-| Radiology| Studies pushed, reports finalized |
-| AI       | Jobs queued, jobs complete |
+| EHR      | Patients, patients updated today, active visits |
+| LIS      | Pending and completed tests |
+| Radiology| Pending and completed orders |
+| AI       | Jobs, success rate, failures |
 
 ```bash
-curl -s http://localhost/analytics/api/metrics/latest | python3 -m json.tool
+# $TOKEN: a Keycloak token with the clinician or admin role
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost/analytics/api/metrics/summary | python3 -m json.tool
 ```
 
 ---
