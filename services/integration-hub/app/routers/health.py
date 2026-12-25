@@ -2,6 +2,7 @@ import asyncio
 import time
 import httpx
 from fastapi import APIRouter
+from app.config import is_deployed
 from app.services import openmrs, openelis, odoo
 from app import registry
 
@@ -10,17 +11,16 @@ router = APIRouter()
 
 @router.get("/api/health")
 async def health():
-    omrs_ok, oe_ok, odoo_ok = await asyncio.gather(
-        openmrs.health_check(),
-        openelis.health_check(),
-        odoo.async_health_check(),
-    )
-    upstreams = {
-        "openmrs":  "up" if omrs_ok else "down",
-        "openelis": "up" if oe_ok   else "down",
-        "odoo":     "up" if odoo_ok else "down",
-    }
-    overall = "ok" if all([omrs_ok, oe_ok]) else "degraded"
+    probes = {name: probe for name, profile, probe in (
+        ("openmrs",  "emr",        openmrs.health_check),
+        ("openelis", "laboratory", openelis.health_check),
+        ("odoo",     "erp",        odoo.async_health_check),
+    ) if is_deployed(profile)}
+    up = await asyncio.gather(*(probe() for probe in probes.values()))
+    upstreams = {name: "up" if ok else "down" for name, ok in zip(probes, up)}
+    # An Odoo outage is shown but does not make the hub degraded.
+    clinical = [state for name, state in upstreams.items() if name != "odoo"]
+    overall = "degraded" if "down" in clinical else "ok"
     return {"status": overall, "service": "integration-hub", "upstreams": upstreams}
 
 
