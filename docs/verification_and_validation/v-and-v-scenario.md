@@ -78,9 +78,9 @@ On first run the suite creates three Keycloak service-account clients:
   gates, e.g. the nginx njs guard on `/orthanc/`, return 403 for an
   authenticated-but-unauthorised caller — S4.9).
 
-Override the Keycloak master admin credentials with
-`KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS` if your stack differs
-from the default `admin/admin`.
+The Keycloak master admin password is read from `.env`
+(`KEYCLOAK_ADMIN_PASSWORD`), else `admin`. Override it with
+`KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS`.
 
 ---
 

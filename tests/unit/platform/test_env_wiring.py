@@ -134,3 +134,12 @@ def test_openelis_reaches_nginx_without_leaving_the_docker_network():
     """Through the host gateway, a host firewall (ufw) blocks OIDC discovery."""
     nginx_ip = _base_service("nginx")["networks"]["openhis-net"]["ipv4_address"]
     assert _profile_service("laboratory", "openelis")["extra_hosts"] == [f"localhost:{nginx_ip}"]
+
+
+def test_openmrs_starts_without_fictitious_patients():
+    """The image creates 50 of them on the first boot, in a real medical record."""
+    source = "infra/openmrs/globalproperties-no-demo-patients.xml"
+    assert "<value>0</value>" in (REPO_ROOT / source).read_text()
+    emr = yaml.safe_load((REPO_ROOT / "compose/profiles/emr.yml").read_text())
+    mounts = emr["services"]["openmrs"]["volumes"]
+    assert any(m.startswith(f"../{source}:/openmrs/distribution/openmrs_config/") for m in mounts)
