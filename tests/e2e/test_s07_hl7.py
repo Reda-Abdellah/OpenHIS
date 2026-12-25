@@ -13,8 +13,10 @@ Covers:
   ✅ S7.7 — outbound message history captures patient_id / patient_name
             (DEF-008 fixed — outbound store path now uses the shared PID parser)
   ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
+  ✅ S7.9 — results of an inbound ORU^R01 reach OpenMRS through the hub (DEF-044)
 """
 import socket
+import time
 from contextlib import closing
 
 import httpx
@@ -127,6 +129,51 @@ class TestS7_HL7_MLLP:
                     pass
         except (ConnectionRefusedError, OSError) as e:
             pytest.skip(f"MLLP listener on {MLLP_HOST}:{MLLP_PORT} not reachable: {e}")
+
+
+class TestS7_HL7_Results:
+
+    def test_s7_9_inbound_oru_reaches_openmrs(self, hl7_api, hub_api, openmrs_patient):
+        """The codes are LOINC codes of the CIEL dictionary shipped with
+        OpenMRS, with its units; GLU^L is a local code it does not know."""
+        stamp = time.strftime("%Y%m%d%H%M%S+0000", time.gmtime())
+        r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
+            rf"MSH|^~\&|E2ELAB|LAB|OPENHIS|HOSP|{stamp}||ORU^R01|E2E-{time.time_ns()}|P|2.5",
+            f"PID|1||{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850505|F",
+            f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
+            f"OBX|1|NM|718-7^Haemoglobin^LN||7.9|g/dL|12.0-16.0|LL|||F|||{stamp}",
+            f"OBX|2|NM|GLU^Glucose^L||92|mg/dL|70-110|N|||F|||{stamp}",
+            f"OBX|3|NM|2823-3^Potassium^LN||4.1|mmol/L|3.5-5.1|N|||P|||{stamp}",
+        ])})
+        assert r.status_code == 202, r.text
+        assert r.json()["status"] == "accepted", r.json()["ack"]
+        message = f"{r.json()['msg_id']}-"
+
+        # The hub sends the results at its next poll cycle: ask for one now.
+        deadline = time.monotonic() + 90
+        results = {}
+        while time.monotonic() < deadline and len(results) < 2:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            found = httpx.get(
+                f"{PORTAL}/openmrs/ws/fhir2/R4/Observation",
+                params={"patient": openmrs_patient["uuid"]},
+                headers=openmrs_patient["headers"], timeout=30,
+            )
+            assert found.status_code == 200, found.text[:200]
+            results = {
+                (o["valueQuantity"]["value"], o["valueQuantity"]["unit"], o["status"])
+                for o in (e["resource"] for e in found.json().get("entry", []))
+            }
+        assert results == {(7.9, "g/dL", "final"), (4.1, "mmol/L", "preliminary")}
+
+        # The unknown code is a visible failure, and only that one.
+        events = hub_api.get("/audit", params={
+            "limit": 200, "resource_type": "Observation"}).json()["events"]
+        failed = {e["resource_id"]: e["detail"] for e in events
+                  if e["resource_id"].startswith(message) and e["status"] == "failed"}
+        assert [rid.rpartition("/")[2] for rid in failed] == ["2"]
+        assert "no concept for code GLU (L)" in next(iter(failed.values()))
 
 
 class TestS7_HL7_KnownDefects:

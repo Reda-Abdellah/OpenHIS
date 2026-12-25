@@ -34,12 +34,16 @@ CREATE TABLE IF NOT EXISTS retry_queue (
     UNIQUE (kind, resource_id)
 )
 """
+# Messages already taken in: put_message() must recognise a repeat even once
+# everything it brought has been delivered.
+_MESSAGES = "CREATE TABLE IF NOT EXISTS received_messages (message TEXT PRIMARY KEY)"
 
 
 @asynccontextmanager
 async def _connect() -> AsyncIterator[aiosqlite.Connection]:
     async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
         await db.execute(_SCHEMA)
+        await db.execute(_MESSAGES)
         yield db
         await db.commit()
 
@@ -55,6 +59,22 @@ async def put(kind: str, resource_id: str, payload: dict,
             (kind, resource_id, json.dumps(payload), attempts, next_retry_at),
         )
         return cur.lastrowid
+
+
+async def put_message(message: str, kind: str, items: dict[str, dict],
+                      next_retry_at: float) -> bool:
+    """Store the deliveries a message asks for ({resource_id: payload}), all or
+    none. False if this message was already stored: nothing is added."""
+    async with _connect() as db:
+        cur = await db.execute("INSERT OR IGNORE INTO received_messages VALUES (?)", (message,))
+        if not cur.rowcount:
+            return False
+        await db.executemany(
+            "INSERT INTO retry_queue"
+            " (kind, resource_id, payload, attempts, next_retry_at) VALUES (?,?,?,0,?)",
+            [(kind, rid, json.dumps(payload), next_retry_at) for rid, payload in items.items()],
+        )
+    return True
 
 
 async def refresh(kind: str, resource_id: str, payload: dict) -> bool:

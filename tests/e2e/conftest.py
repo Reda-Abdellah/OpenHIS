@@ -26,6 +26,7 @@ Shared fixtures:
                       nginx njs guard gates /orthanc/ behind /_auth/radiologist).
 - `simulator_api`   — httpx.Client rooted at /simulator/api.
 - `ai_api`          — httpx.Client rooted at /ai-controller/api.
+- `openmrs_patient` — a patient created in OpenMRS (uuid, mrn, API headers).
 - `docker_available`— True if `docker ps` succeeds without sudo (gates Scenario 6).
 
 Cleanup: every fixture that creates platform state tags it with the `E2E-` MRN
@@ -463,6 +464,57 @@ def latest_event_id(admin_client: httpx.Client) -> str:
 def stack_secret():
     """stack_secret(name, dev_default): a value the running stack was given."""
     return env_secret
+
+
+@pytest.fixture
+def openmrs_patient() -> dict:
+    """A new OpenMRS patient: `uuid`, `mrn` (its OpenMRS ID) and the `headers`
+    to call the OpenMRS API with the hub's own machine identity (bearer path
+    provisioned by openmrs-init). Skips when its secret is neither in .env nor
+    the dev default.
+    """
+    tok_r = httpx.post(
+        f"{PORTAL}/keycloak/realms/{REALM}/protocol/openid-connect/token",
+        data={"grant_type": "client_credentials",
+              "client_id": "integration-hub-sa",
+              "client_secret": env_secret("INTEGRATION_HUB_KC_CLIENT_SECRET",
+                                          "integration-hub-sa-secret")},
+        timeout=10,
+    )
+    if tok_r.status_code != 200:
+        pytest.skip("cannot mint integration-hub-sa token (non-dev secret?)")
+    headers = {
+        "Authorization": f"Bearer {tok_r.json()['access_token']}",
+        "Content-Type": "application/fhir+json",
+    }
+
+    # OpenMRS's required identifier type uses a LuhnMod30 check digit.
+    alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"
+
+    def _mod30(s: str) -> str:
+        total = 0
+        for i, ch in enumerate(reversed(s.upper())):
+            v = alpha.index(ch)
+            v = v * 2 if i % 2 == 0 else v
+            total += v // 30 + v % 30
+        return alpha[(30 - total % 30) % 30]
+
+    base = f"E2E{uuid.uuid4().int % 10_000_000}"
+    mrn = base + _mod30(base)
+    p_r = httpx.post(
+        f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
+        json={
+            "resourceType": "Patient",
+            "name": [{"family": "E2EProbe", "given": ["E2E"]}],
+            "gender": "female", "birthDate": "1985-05-05",
+            "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
+        },
+        headers=headers, timeout=60,
+    )
+    assert p_r.status_code == 201, (
+        f"OpenMRS patient seed failed: {p_r.status_code} {p_r.text[:200]}"
+    )
+    return {"uuid": p_r.json()["id"], "mrn": mrn, "headers": headers}
 
 
 @pytest.fixture(scope="session")
