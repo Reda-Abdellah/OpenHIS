@@ -25,7 +25,7 @@ import redis.asyncio as aioredis
 from app import hl7_results
 from app.db import audit
 from app.delivery import describe
-from app.services import openelis
+from app.services import MRN_SYSTEM, openelis
 from app.token import get_service_token
 from openhis_sdk.bus import BusConsumer
 
@@ -76,7 +76,6 @@ async def _store_mapping(master_id: str, oe_id: str) -> None:
         log.warning("mpi→oe map write failed: %s", exc)
 
 _SEX_TO_FHIR = {"male": "male", "female": "female", "m": "male", "f": "female"}
-MRN_SYSTEM = "urn:openhis:mrn"
 
 
 async def _mpi_get(path: str) -> dict | list | None:

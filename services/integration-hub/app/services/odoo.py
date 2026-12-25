@@ -14,6 +14,7 @@ import asyncio
 import logging
 import xmlrpc.client
 from app.config import ODOO_URL, ODOO_DB, ODOO_ADMIN_PASS
+from app.services import patient_mrn
 
 log = logging.getLogger("hub.odoo")
 
@@ -54,12 +55,12 @@ async def async_health_check() -> bool:
 
 def _upsert_patient_sync(patient: dict) -> str:
     """Find or create a res.partner in Odoo for this FHIR Patient.
-    Uses MRN (first identifier value) as the external reference (ref field).
+    Uses the MRN as the external reference (ref field).
     Returns the Odoo partner id as a string; raises on failure.
     """
     uid = _authenticate()
 
-    mrn = (patient.get("identifier") or [{}])[0].get("value") or ""
+    mrn = patient_mrn(patient)
     name_part = (patient.get("name") or [{}])[0]
     given = (name_part.get("given") or [""])[0]
     family = name_part.get("family") or ""

@@ -15,7 +15,7 @@ import logging
 import os
 from typing import Optional
 import httpx
-from app.services import created_id
+from app.services import created_id, mrn_identifier
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
 
 log = logging.getLogger("hub.openelis")
@@ -47,8 +47,8 @@ async def upsert_patient(patient: dict) -> str:
     """
     Create a FHIR Patient in OpenELIS, linked to its OpenMRS id. One that is
     already linked is left as it is: an update erases what only the laboratory
-    knows. A patient unknown to OpenMRS is searched by its first identifier
-    value, and created or updated.
+    knows. A patient unknown to OpenMRS is searched by its MRN, and created or
+    updated.
     Returns the OpenELIS patient id; raises on failure.
     """
     identifiers = patient.get("identifier", [])
@@ -66,8 +66,9 @@ async def upsert_patient(patient: dict) -> str:
             *(i for i in identifiers if i.get("system")),
             {"system": _LINK, "value": openmrs_id}]})
 
-    system = identifiers[0].get("system", "")
-    value  = identifiers[0].get("value", "")
+    mrn    = mrn_identifier(patient)
+    system = mrn.get("system", "")
+    value  = mrn.get("value", "")
     search_param = f"{system}|{value}" if system else value
 
     hdrs = await _auth_headers()

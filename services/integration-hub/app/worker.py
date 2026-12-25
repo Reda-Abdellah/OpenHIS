@@ -20,7 +20,7 @@ from typing import Awaitable, Callable
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
-from app.services import openmrs, openelis, odoo
+from app.services import odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
 from app import bus, delivery
 from app.delivery import Route
@@ -67,19 +67,6 @@ async def _mark_delivered(key: str, value: str) -> None:
                   key, value, exc)
 
 
-def _extract_mrn(fhir_patient: dict) -> str:
-    """Extract MRN from FHIR Patient identifier array."""
-    for ident in fhir_patient.get("identifier", []):
-        type_code = (
-            ident.get("type", {})
-            .get("coding", [{}])[0]
-            .get("code", "")
-        )
-        if type_code in ("MR", "MRN") or not type_code:
-            return ident.get("value", "")
-    return ""
-
-
 def _patient_demographics(fhir_patient: dict) -> dict:
     """Extract demographics from a FHIR Patient resource."""
     name = (fhir_patient.get("name") or [{}])[0]
@@ -101,7 +88,7 @@ async def _register_patient(p: dict, oe_id: str | None) -> None:
     published = await bus.publish("patient.registered", {
         "omrs_id":   p.get("id", ""),
         "oe_id":     oe_id,
-        "mrn":       _extract_mrn(p),
+        "mrn":       patient_mrn(p),
         "firstname": demo["firstname"],
         "lastname":  demo["lastname"],
         "birthdate": demo["birthdate"],
@@ -125,7 +112,7 @@ async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
     await bus.publish("odoo.patient.synced", {
         "omrs_id":  pid,
         "odoo_id":  odoo_id,
-        "mrn":      _extract_mrn(p),
+        "mrn":      patient_mrn(p),
     })
 
 
