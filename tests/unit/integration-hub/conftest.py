@@ -73,6 +73,7 @@ class World:
     def __init__(self, router):
         self.up = {"openmrs_read": True, "openmrs_write": True, "openelis": True, "odoo": True}
         self.writes: list[str] = []
+        self.patient = PATIENT
         self.status = 503
         self.body = None        # JSON that comes with the status above
         self.now = 1_800_000_000.0
@@ -89,7 +90,7 @@ class World:
         if req.method == "GET":
             if not self.up["openmrs_read"]:
                 return httpx.Response(503)
-            return self._bundle({"Patient": PATIENT, "ServiceRequest": ORDER}[kind])
+            return self._bundle({"Patient": self.patient, "ServiceRequest": ORDER}[kind])
         if not self.up["openmrs_write"]:
             return httpx.Response(self.status, json=self.body)
         self.writes.append(f"openmrs:{kind}")
