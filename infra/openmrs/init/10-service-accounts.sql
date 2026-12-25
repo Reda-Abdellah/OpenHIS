@@ -78,7 +78,11 @@ SELECT 'OpenHIS: HL7 Gateway', privilege FROM privilege WHERE privilege IN (
   'Get Encounter Roles', 'Get Observations', 'Get Concepts', 'Get Providers',
   'Get Locations', 'Add Patients', 'Edit Patients', 'Add People', 'Edit People',
   'Add Patient Identifiers', 'Edit Patient Identifiers', 'Add Encounters',
-  'Edit Encounters', 'Add Visits', 'Edit Visits');
+  'Edit Encounters', 'Add Visits', 'Edit Visits',
+  -- OpenMRS and its bed and queue modules check these when a visit is opened or
+  -- closed (closing a visit frees the bed), even on a site that uses no bed.
+  'Get Visit Attribute Types', 'Get Beds', 'Get Admission Locations',
+  'Get Queue Entries', 'Assign Beds', 'Edit Admission Locations');
 
 INSERT IGNORE INTO role_privilege (role, privilege)
 SELECT 'OpenHIS: RIS', privilege FROM privilege WHERE privilege IN (

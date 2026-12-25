@@ -11,6 +11,7 @@ import asyncio
 import datetime
 import logging
 import os
+import re
 import sqlite3
 from datetime import timezone
 from typing import NamedTuple, Optional
@@ -32,8 +33,13 @@ MPI_BASE_URL = os.environ.get("MPI_BASE_URL", "http://mpi:8007")
 REDIS_URL    = os.environ.get("REDIS_URL", "")
 
 _FHIR   = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
+_REST   = f"{OPENMRS_URL}/openmrs/ws/rest/v1"
 _HDR    = {"Accept": "application/fhir+json", "Content-Type": "application/fhir+json"}
 TIMEOUT = httpx.Timeout(8.0)
+
+# Shipped with the OpenMRS image of the emr profile, same ids on every site.
+_OPENMRS_ID_GENERATOR = "8549f706-7e85-4c1d-9424-217d50a2988b"  # Generator for OpenMRS ID
+_FACILITY_VISIT       = "7b0f5697-27e3-40c4-8bae-f4049abfb4ed"
 
 
 class ProcessingError(Exception):
@@ -105,12 +111,32 @@ async def _fhir_post(resource: dict) -> dict:
                           json=resource)
 
 
-async def _find_patient_uuid(mrn: str) -> str | None:
-    """Search OpenMRS FHIR for patient by MRN. Returns UUID or None."""
+async def _find_patient(mrn: str) -> dict | None:
+    """Search OpenMRS for the patient holding this MRN. Returns the FHIR Patient or None."""
+    # In a FHIR search "A,B" means A or B: escape the separators.
+    value = re.sub(r"([\\,|$])", r"\\\1", mrn)
     bundle = await _request("OpenMRS", "GET", f"{_FHIR}/Patient",
-                            params={"identifier": mrn, "_count": "1"})
-    entries = bundle.get("entry", [])
-    return entries[0]["resource"]["id"] if entries else None
+                            params={"identifier": value})
+    found = {e["resource"]["id"]: e["resource"] for e in bundle.get("entry", [])}
+    if len(found) > 1:
+        raise ProcessingError("Several OpenMRS patients hold this identifier (PID-3)")
+    return next(iter(found.values()), None)
+
+
+async def _open_visits(patient_uuid: str) -> list[dict]:
+    answer = await _request("OpenMRS", "GET", f"{_REST}/visit",
+                            params={"patient": patient_uuid, "includeInactive": "false"})
+    return answer["results"]
+
+
+def _now() -> str:
+    """To the second: OpenMRS rounds, and a visit cannot end before it starts."""
+    return datetime.datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _value(parsed: dict, key: str) -> str:
+    """Field value. "" (two quotes: delete) counts as empty: nothing is deleted."""
+    return "" if parsed[key] == '""' else parsed[key]
 
 
 def _iso_date(hl7_date: str) -> str:
@@ -121,22 +147,26 @@ def _iso_date(hl7_date: str) -> str:
     return "-".join(p for p in (digits[:4], digits[4:6], digits[6:]) if p)
 
 
-async def _ensure_patient(parsed: dict) -> str:
-    """Look up patient in OpenMRS by MRN; create via FHIR if not found. Returns UUID."""
-    mrn = parsed["mrn"]
-    existing = await _find_patient_uuid(mrn)
-    if existing:
-        return existing
-
-    # Build FHIR Patient and POST to OpenMRS
-    dob = _iso_date(parsed.get("birthdate", ""))
-    sex = _SEX_MAP.get((parsed.get("sex") or "U").upper(), "unknown")
+async def _register_patient(parsed: dict) -> str:
+    """Create the patient in OpenMRS. Returns UUID."""
+    firstname = _value(parsed, "firstname")
+    if not firstname:
+        raise UnusableMessage("OpenMRS needs a first name (PID-5) to register a patient")
+    # Every OpenMRS patient needs an "OpenMRS ID" with a check digit. The MRN of
+    # the sender is kept next to it, and finds the patient.
+    generated = await _request(
+        "OpenMRS", "POST",
+        f"{_REST}/idgen/identifiersource/{_OPENMRS_ID_GENERATOR}/identifier", json={})
     patient = {
         "resourceType": "Patient",
-        "identifier": [{"system": "http://openhis.local/mrn", "value": mrn}],
-        "name": [{"family": parsed.get("lastname", ""), "given": [parsed.get("firstname", "")]}],
-        "gender": sex,
+        "identifier": [
+            {"use": "official", "type": {"text": "OpenMRS ID"}, "value": generated["identifier"]},
+            {"use": "usual", "type": {"text": "Legacy ID"}, "value": parsed["mrn"]},
+        ],
+        "name": [{"family": _value(parsed, "lastname"), "given": [firstname]}],
+        "gender": _SEX_MAP.get(parsed["sex"].upper(), "unknown"),
     }
+    dob = _iso_date(_value(parsed, "birthdate"))
     if dob:
         patient["birthDate"] = dob
     created = await _fhir_post(patient)
@@ -145,29 +175,64 @@ async def _ensure_patient(parsed: dict) -> str:
     return created["id"]
 
 
-# ── event handlers ────────────────────────────────────────────────────────────
+async def _ensure_patient(parsed: dict) -> str:
+    """Look up patient in OpenMRS by MRN; register if not found. Returns UUID."""
+    existing = await _find_patient(parsed["mrn"])
+    return existing["id"] if existing else await _register_patient(parsed)
 
-async def handle_a01_admit(parsed: dict):
-    """ADT^A01 — Admit: ensure patient exists; create in-progress Encounter."""
+
+# ── event handlers ────────────────────────────────────────────────────────────
+# A handler may return a note: the message is accepted, but not all of it applied.
+
+async def handle_a01_admit(parsed: dict) -> str | None:
+    """ADT^A01 — Admit: ensure patient exists; open a visit unless one is open."""
     patient_uuid = await _ensure_patient(parsed)
+    if await _open_visits(patient_uuid):
+        return "A visit is already open in OpenMRS: no other one opened"
     await _fhir_post({
         "resourceType": "Encounter",
         "status": "in-progress",
         "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
                   "code": "IMP", "display": "inpatient encounter"},
+        # This type is what makes OpenMRS open a visit.
+        "type": [{"coding": [{"system": "http://fhir.openmrs.org/code-system/visit-type",
+                              "code": _FACILITY_VISIT}]}],
         "subject": {"reference": f"Patient/{patient_uuid}"},
-        "period": {"start": datetime.datetime.now(timezone.utc).isoformat()},
+        "period": {"start": _now()},
     })
 
 
-async def handle_a02_transfer(parsed: dict):
-    """ADT^A02 — Transfer: log event, update patient."""
+async def handle_a02_transfer(parsed: dict) -> str:
+    """ADT^A02 — Transfer: ensure patient exists. The move itself is not recorded."""
     await _ensure_patient(parsed)
+    return "Transfer not recorded in OpenMRS: this service keeps no ward"
 
 
-async def handle_a03_discharge(parsed: dict):
-    """ADT^A03 — Discharge: ensure patient exists."""
-    await _ensure_patient(parsed)
+async def handle_a03_discharge(parsed: dict) -> None:
+    """ADT^A03 — Discharge: close the open visit.
+
+    Without one the message is refused (AR): nothing was closed, and a sender
+    that repeats it (AE) would end up closing the patient's next stay.
+    """
+    # A first attempt may have failed, or closed the visit and lost the answer:
+    # go on with the visit it had found, not with a later one.
+    with get_db() as db:
+        visit = db.execute("SELECT ref_id FROM messages WHERE id=?",
+                           (parsed["_msg_id"],)).fetchone()["ref_id"]
+    if visit:
+        if (await _request("OpenMRS", "GET", f"{_REST}/visit/{visit}")).get("stopDatetime"):
+            return
+    else:
+        patient = await _find_patient(parsed["mrn"])
+        visits = await _open_visits(patient["id"]) if patient else []
+        if not visits:
+            raise UnusableMessage("No open visit in OpenMRS for this patient: nothing closed")
+        if len(visits) > 1:
+            raise UnusableMessage("Several open visits in OpenMRS: close the right one there")
+        visit = visits[0]["uuid"]
+        with get_db() as db:
+            db.execute("UPDATE messages SET ref_id=? WHERE id=?", (visit, parsed["_msg_id"]))
+    await _request("OpenMRS", "POST", f"{_REST}/visit/{visit}", json={"stopDatetime": _now()})
 
 
 async def handle_a04_register(parsed: dict):
@@ -175,9 +240,43 @@ async def handle_a04_register(parsed: dict):
     await _ensure_patient(parsed)
 
 
-async def handle_a08_update(parsed: dict):
-    """ADT^A08 — Update: upsert patient demographics."""
-    await _ensure_patient(parsed)
+async def handle_a08_update(parsed: dict) -> str | None:
+    """ADT^A08 — Update: name, birth date and sex; register if not found.
+
+    An empty field means "no change". REST rather than FHIR: only the fields
+    sent are touched, while FHIR writes the whole patient again.
+    """
+    patient = await _find_patient(parsed["mrn"])
+    if not patient:
+        await _register_patient(parsed)
+        return None
+
+    change: dict = {}
+    name = {"familyName": _value(parsed, "lastname"), "givenName": _value(parsed, "firstname")}
+    name = {k: v for k, v in name.items() if v}
+    if name:
+        change["names"] = [{"uuid": patient["name"][0]["id"], **name}]
+    dob = _iso_date(_value(parsed, "birthdate"))
+    # A year alone does not replace a full date of that year.
+    if dob and not patient.get("birthDate", "").startswith(dob):
+        change["birthdate"] = f"{dob}-01-01"[:10]
+        change["birthdateEstimated"] = len(dob) < 10
+    sex = parsed["sex"].upper()
+    if sex in _SEX_MAP:
+        change["gender"] = sex
+    if change:
+        await _request("OpenMRS", "POST", f"{_REST}/person/{patient['id']}", json=change)
+
+    not_applied = []
+    if '""' in (parsed["lastname"], parsed["firstname"]):
+        not_applied.append("PID-5")
+    if parsed["birthdate"] == '""':
+        not_applied.append("PID-7")
+    if sex and sex not in _SEX_MAP:
+        not_applied.append("PID-8")
+    if not_applied:
+        return f"Deletion or unknown code not applied: {', '.join(not_applied)}"
+    return None
 
 
 async def _find_master_id(mrn: str) -> str | None:
@@ -219,17 +318,17 @@ async def _merge_in_mpi(surviving_mrn: str, deprecated_mrn: str, msg_id: int) ->
 
 
 async def _merge_in_openmrs(surviving_mrn: str, deprecated_mrn: str) -> None:
-    surviving_uuid = await _find_patient_uuid(surviving_mrn)
-    deprecated_uuid = await _find_patient_uuid(deprecated_mrn)
-    if not surviving_uuid or not deprecated_uuid:
+    surviving = await _find_patient(surviving_mrn)
+    deprecated = await _find_patient(deprecated_mrn)
+    if not surviving or not deprecated:
         raise ProcessingError("patient not found in OpenMRS")
     await _request("OpenMRS", "POST", f"{_FHIR}/Patient/$merge", json={
         "resourceType": "Parameters",
         "parameter": [
             {"name": "source-patient",
-             "valueReference": {"reference": f"Patient/{deprecated_uuid}"}},
+             "valueReference": {"reference": f"Patient/{deprecated['id']}"}},
             {"name": "target-patient",
-             "valueReference": {"reference": f"Patient/{surviving_uuid}"}},
+             "valueReference": {"reference": f"Patient/{surviving['id']}"}},
         ],
     })
 
@@ -356,7 +455,7 @@ async def _handle(parsed: dict, unreadable: str | None) -> tuple[str, str | None
             raise UnusableMessage(f"Unsupported message type {msg_type or '(MSH-9 empty)'}")
         if segments.count("MSH") > 1 or segments.count("PID") > 1:
             raise UnusableMessage("Several messages or patients in one: send them one by one")
-        if not parsed["mrn"]:
+        if not _value(parsed, "mrn"):
             raise UnusableMessage("No patient identifier (PID-3)")
         return "AA", await handler(parsed)
     except UnusableMessage as e:
@@ -402,7 +501,7 @@ async def receive(raw: str, unreadable: str | None = None) -> Receipt:
 
     if code != "AA":
         log.error("Inbound message %s (%s) answered %s: %s", msg_id, msg_type, code, detail)
-    text = f"{msg_type} accepted" if code == "AA" else detail
+    text = detail or f"{msg_type} accepted"
     return Receipt(msg_id, msg_type, code, ack(code, text))
 
 

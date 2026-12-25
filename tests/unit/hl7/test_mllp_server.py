@@ -192,8 +192,9 @@ class TestMLLPServerRespondsToADT:
         # AA = Application Acknowledged
         assert "|AA|" in ack, f"Expected AA ack code, got: {ack!r}"
 
-    def test_adt_a03_returns_aa_ack(self, mllp_server, openmrs):
+    def test_adt_a03_returns_aa_ack(self, mllp_server, omrs):
         port, loop = mllp_server
+        _run(_send_and_receive("127.0.0.1", port, ADT_A01), loop)   # opens the visit
         ack = _run(_send_and_receive("127.0.0.1", port, ADT_A03), loop)
 
         assert "MSA" in ack
@@ -225,7 +226,7 @@ class TestMLLPServerRespondsToADT:
         # Control ID from ADT_A01 is 12345
         assert "12345" in ack, f"ACK must echo control ID 12345, got: {ack!r}"
 
-    def test_multiple_messages_on_same_connection(self, mllp_server, openmrs):
+    def test_multiple_messages_on_same_connection(self, mllp_server, omrs):
         """Server must handle multiple sequential messages on one TCP connection."""
         port, loop = mllp_server
 
