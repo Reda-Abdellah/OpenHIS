@@ -43,6 +43,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - MPI: `GET /api/patients/lookup` by name matches whole names only, and `GET /fhir/Patient` matches `family` and `given` from their first letter (FHIR string search) instead of anywhere in the name; `name` is accepted with `birthdate` (DEF-023)
 - patient-portal: `INTEGRATION_HUB_URL` replaces `RIS_URL` and `OPENELIS_URL` (DEF-043)
 - integration-hub: a patient sent to OpenELIS carries its OpenMRS id as "ST Number", and one that is already there is no longer overwritten. A patient that OpenELIS refuses, for example for a name in Arabic script with its default settings, is audited as failed and retried; it used to be audited "ok" (DEF-043)
+- ai-controller: results of the demonstration pipelines (`poc-*`) can no longer be saved to the PACS, and the page says that they are random (DEF-056)
 
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
@@ -83,6 +84,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
 - DEF-049: the analytics dashboard shows "Unavailable" instead of 0 when a source cannot be read, reads its sources again, and opens for signed-in staff instead of answering 401, CSV downloads included. AI jobs store their duration (existing sites must create the realm role `platform-counts` and give it to `service-account-analytics-sa`)
 - DEF-053: laboratory results read by the hub, the patient portal and the dashboard survive a restart; the OpenELIS FHIR store uses the shared Postgres instead of memory
+- DEF-056: the AI and simulator pages work again for signed-in staff
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only

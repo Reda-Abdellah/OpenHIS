@@ -239,9 +239,11 @@ const sbLast    = document.getElementById('sb-last');
 const drawer    = document.getElementById('job-drawer');
 
 /* ── init ── */
+// The portal stores the Keycloak token in this cookie at sign-in.
+function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
 async function init() {
   const [p] = await Promise.all([
-    fetch('api/presets').then(r=>r.json()).catch(()=>({})),
+    fetch('api/presets',{headers:authHeader()}).then(r=>r.json()).catch(()=>({})),
     checkOrthanc(),
     refreshJobs(),
   ]);
@@ -364,7 +366,7 @@ btnGen.addEventListener('click', async()=>{
   const {patient,params}=collectForm();
   try{
     const r=await fetch('api/generate',{
-      method:'POST',headers:{'Content-Type':'application/json'},
+      method:'POST',headers:{'Content-Type':'application/json',...authHeader()},
       body:JSON.stringify({modality:activeMod,params,patient}),});
     const data=await r.json();
     if(!r.ok){showErr(data.detail||'Generation failed');return;}
@@ -407,7 +409,7 @@ function showErr(msg){
 /* ── job history ── */
 async function refreshJobs(){
   try{
-    const jobs=await fetch('api/jobs').then(r=>r.json());
+    const jobs=await fetch('api/jobs',{headers:authHeader()}).then(r=>r.json());
     renderJobs(jobs);
   }catch{}
 }
@@ -452,7 +454,7 @@ document.getElementById('jd-toggle-btn').addEventListener('click',()=>{
 async function checkOrthanc(){
   const dot=document.getElementById('o-dot'),lbl=document.getElementById('o-label');
   try{
-    const d=await fetch('api/orthanc-status').then(r=>r.json());
+    const d=await fetch('api/orthanc-status',{headers:authHeader()}).then(r=>r.json());
     dot.className=d.reachable?'dot ok':'dot err';
     lbl.textContent=d.reachable?`Orthanc ${d.version} · ${d.name}`:'Orthanc unreachable';
   }catch{dot.className='dot err';lbl.textContent='Status unknown';}}

@@ -320,3 +320,30 @@ async def test_run_job_stores_its_duration(fresh_db):
         job = dict(db.execute("SELECT * FROM jobs WHERE id='job-1'").fetchone())
     assert (job["status"], job["started_at"], job["finished_at"]) == ("COMPLETED", *times)
     assert job["duration_ms"] == 2000
+
+
+@pytest.mark.asyncio
+async def test_random_findings_of_a_demo_pipeline_are_not_saved_to_the_pacs(fresh_db, tmp_path, monkeypatch):
+    """DEF-056: in the PACS, nothing would tell them from a real result."""
+    import runner
+    from database import get_db
+    monkeypatch.setattr(runner, "JOBS_DATA_DIR", str(tmp_path))
+    upload = AsyncMock(return_value={"ID": "orthanc-1"})
+    monkeypatch.setattr(runner.oc, "upload_dicom", upload)
+    (tmp_path / "sc.dcm").write_bytes(b"DICM")
+
+    async def save(pipeline_id: str) -> str:
+        with get_db() as db:
+            db.execute("INSERT OR IGNORE INTO pipelines (id,name,docker_image) VALUES (?,?,?)",
+                       (pipeline_id, pipeline_id, "image"))
+            db.execute("INSERT INTO jobs (id,pipeline_id,series_uid,study_uid,status,trigger_type,created_at)"
+                       " VALUES (?,?,'','','COMPLETED','MANUAL','2026-01-01')", (f"job-{pipeline_id}", pipeline_id))
+            artifact = db.execute(
+                "INSERT INTO artifacts (job_id,direction,artifact_type,filename,rel_path)"
+                " VALUES (?,'output','secondary_capture','sc.dcm','sc.dcm')", (f"job-{pipeline_id}",)).lastrowid
+        return await runner.saveback_artifact(f"job-{pipeline_id}", artifact)
+
+    with pytest.raises(ValueError, match="demonstration"):
+        await save("poc-xray")
+    upload.assert_not_awaited()
+    assert await save("site-xray") == "orthanc-1"
