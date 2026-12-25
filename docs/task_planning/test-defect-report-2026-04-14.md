@@ -766,6 +766,112 @@ not mean there are none" in the section concerned.
 has no automated test; it was checked by hand in a browser with fake upstreams.
 **Consequence to expect:** reads that never worked in the deployed stack now show
 as unavailable instead of empty.
+### DEF-018 — HL7 inbound: messages acknowledged but not stored, results lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/hl7/`
+**Files:** `handlers.py`, `parser.py`, `builder.py`, `routers/messages.py`
+**Symptom:** a message received over MLLP was answered `AA` and left no row in
+`messages`. A failed call to OpenMRS or Redis was logged and still answered
+`AA`. An ORU^R01 carrying a potassium of 7.9 was acknowledged and its value was
+transmitted nowhere. `POST /api/messages/inbound` answered `AA` before
+handling the message.
+**Impact:** a sender drops a message once it reads `AA`, so the data was gone.
+**Root cause:** `dispatch` never wrote to the database; every helper caught its
+exceptions and returned `None`; `handle_oru_r01` posted a DiagnosticReport
+with status `final` and no observation. `ADT^A01^ADT_A01`, the usual v2.5
+spelling, matched no handler and was acknowledged without being handled.
+**Fix:**
+- MLLP and HTTP share `receive()`: store, handle, then acknowledge. `AA` =
+  stored and handled; `AE` = stored, handling failed; `AR` = stored, refused
+  (unsupported type, no PID-3, several patients or messages in one). The reason
+  is in `error_msg`. Text that is not HL7 keeps its `AE`.
+- ORU^R01 publishes the new event `observation.received` with every OBX (code,
+  value, unit, reference range, abnormal flag, status) grouped by OBR. It
+  replaces the direct write to OpenMRS, which broke the adapter rule.
+  `lab_result.ready` was not reused: it points to an OpenELIS report, and hl7
+  itself turns it into an outbound ORU.
+- A message sent again (same MSH-10, same content except MSH-7) keeps its row:
+  acknowledged only if already handled, handled again otherwise.
+- A failed patient search no longer creates a patient; birth dates are sent to
+  FHIR as `YYYY-MM-DD`.
+
+**Still needed for results to reach a patient record:** no service consumes
+`observation.received`. The integration hub needs (a) the topic in
+`bus.subscribes` and a handler in `app/bus_consumer.py`; (b) the patient
+resolved from `mrn`; (c) one FHIR Observation per entry and a DiagnosticReport
+per order, keeping the OBX-11 status (P, F, C, X…), non-numeric values and the
+abnormal flag; (d) one audit row per write; (e) deduplication on `message_id`
+and an exception on failure, so that the SDK retries. The hub's consumer group
+already exists and acknowledges event types it does not know: results received
+before that handler ships must be replayed from the hl7 `messages` table.
+**Also needed for ADT:** OpenMRS only accepts a service account that has a
+matching user, and `infra/openmrs/init/10-service-accounts.sql` creates one for
+the hub only (see DEF-011). Until `service-account-hl7-sa` exists, ADT messages
+are expected to be answered `AE`. They were lost silently before.
+**Tests:** `tests/unit/hl7/test_inbound_ack.py`, through the real MLLP server
+and the HTTP route. Five existing tests expected `AA` while OpenMRS or Redis
+did not answer; they now run with a working one.
+
+---
+
+### DEF-019 — HL7 inbound: accented names corrupted, messages lost by the framing  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/hl7/`
+**Files:** `mllp.py`, `builder.py`
+**Symptom:** `BENAÏSSA^Zoé` sent in Latin-1 was stored as `BENA�SSA^Zo�` and
+acknowledged. Two framing faults were found while checking: a message that
+followed another without the CR after FS was lost without an ACK, and an
+interrupted message was glued to the next one.
+**Root cause:** content was always decoded as UTF-8 with
+`errors="replace"`, whatever MSH-18 said. The read loop skipped two bytes after
+FS without looking at them, and started a message at the first VT, not the last.
+**Fix:** MSH-18 decides (UTF-8, 8859/1 to 8859/9, 8859/15, Windows-1252).
+When it is empty or `ASCII`: UTF-8, then Windows-1252. Content that contradicts
+MSH-18, or an unsupported character set, is stored and refused with `AR`
+instead of being guessed. The ACK uses the encoding of the message and repeats
+its MSH-18.
+**Tests:** `tests/unit/hl7/test_mllp_charset.py`.
+
+---
+
+### DEF-020 — HL7 HTTP API open to anyone  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/hl7/`, `compose/base.yml`
+**Symptom:** `/hl7/api/*`, patient messages included, answered 200 without a
+token.
+**Root cause:** same as DEF-007: `KEYCLOAK_URL` was missing from the container.
+Here the SDK `JWTMiddleware` lets every request through when it is absent.
+`tests/auth` did not see it because the harness sets the variable itself.
+**Fix:** `KEYCLOAK_URL` and `KEYCLOAK_REALM` set in compose; `KEYCLOAK_URL`
+required by the manifest and by the startup guard. The web page now sends the
+token of the portal session.
+**Remaining:** any valid token is accepted, whatever its role, including a
+`patient` token. Restricting roles is a policy decision, not made here.
+**Tests:** `tests/unit/hl7/test_main.py::TestEnvGuard`, which also checks that
+compose provides every required variable; e2e S7.8.
+
+---
+
+### DEF-021 — ADT^A40 merges lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation; merges still refused by the MPI, role decision open)*
+
+**Affected service:** `services/hl7/`
+**File:** `handlers.py`
+**Symptom:** an ADT^A40 was answered `AA` and no patient was merged.
+**Root cause:** the handler called `POST /api/crossref/merge`, which the MPI
+does not have (405), without a token, and ignored the answer.
+**Fix:** both MRNs are resolved to MPI ids (`GET /fhir/Patient`), then
+`POST /api/patients/{survivor}/merge` is called with the service token. PID-3
+survives, MRG-1 is retired. A refusal, an unknown MRN or an unreachable MPI
+leaves the message in error with the reason, answered `AE`.
+`patient.merged` is published only once the MPI has merged.
+**A40 does not work end to end:** the MPI keeps this route to the `admin` role
+and `hl7-sa` does not have it, so every merge is refused (403) until the
+repository owner decides who may merge. Meanwhile an administrator can merge in
+the MPI; the message is then accepted when the sender sends it again.
+**OpenMRS:** the `Patient/$merge` call is kept, but nothing confirms that
+OpenMRS supports it. If it fails after the MPI has merged, the message is
+answered `AA` and `error_msg` says that OpenMRS did not follow.
+**Tests:** `tests/unit/hl7/test_a40_merge.py`.
 
 ---
 
