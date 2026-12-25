@@ -430,10 +430,9 @@ error, `/api/health` reports `hub_notifications_pending`, and the report shows
 a warning (`hub_delivery_failing`). The hub can read the report back with its
 `internal-sync` role: `GET /api/reports/{id}` was missing, and
 `/api/reports/order/{id}` refused that role.
-**Still required outside the RIS:** in `openhis-realm.json.j2`,
-`service-account-ris-sa` only has `default-roles-openhis`, so the hub answers
-403 until the realm and the hub agree on a role. Notifications stay stored
-meanwhile and are delivered once the role is in place.
+**Role:** `service-account-ris-sa` gets the `internal-sync` realm role, which the
+hub requires (like `orthanc-sa` and `hl7-sa`). Existing sites must add it in the
+Keycloak console: until then the hub answers 403 and notifications stay stored.
 **Tests:** `tests/unit/ris/test_reports.py` (DEF-029 section) and
 `tests/unit/ris/test_auth_roles.py::test_hub_service_account_can_read_a_report`.
 
