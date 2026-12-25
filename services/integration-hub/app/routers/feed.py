@@ -20,6 +20,9 @@ def feed_status() -> dict:
 
 @router.post("/trigger", dependencies=[Depends(require_roles("admin"))])
 async def trigger_poll(bg: BackgroundTasks) -> dict:
-    """Manually trigger a sync cycle (runs in background). Admin-only (T-06)."""
-    bg.add_task(poll_once)
+    """Manually trigger a sync cycle (runs in background). Admin-only (T-06).
+
+    Also gives the items recorded as failed (`retry_exhausted`) a new chance.
+    """
+    bg.add_task(poll_once, requeue_failed=True)
     return {"status": "triggered"}

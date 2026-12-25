@@ -7,11 +7,12 @@ doesn't block the event loop.
 Note: Odoo XML-RPC does not support Bearer tokens. This client authenticates
 with the Odoo admin user via ODOO_ADMIN_PASS. This is separate from the Keycloak
 SSO flow that end-users use to log into the Odoo web interface.
+
+Every function except the health checks raises on failure (adapter contract §6).
 """
 import asyncio
 import logging
 import xmlrpc.client
-from typing import Optional
 from app.config import ODOO_URL, ODOO_DB, ODOO_ADMIN_PASS
 
 log = logging.getLogger("hub.odoo")
@@ -31,13 +32,11 @@ def _version() -> dict:
     return _common().version()
 
 
-def _authenticate() -> Optional[int]:
-    try:
-        uid = _common().authenticate(ODOO_DB, _ODOO_ADMIN_LOGIN, ODOO_ADMIN_PASS, {})
-        return uid if uid else None
-    except Exception as e:
-        log.warning(f"Odoo authenticate: {e}")
-        return None
+def _authenticate() -> int:
+    uid = _common().authenticate(ODOO_DB, _ODOO_ADMIN_LOGIN, ODOO_ADMIN_PASS, {})
+    if not uid:
+        raise RuntimeError("Odoo refused the admin login (check ODOO_ADMIN_PASS)")
+    return uid
 
 
 def health_check() -> bool:
@@ -53,14 +52,12 @@ async def async_health_check() -> bool:
     return await asyncio.to_thread(health_check)
 
 
-def _upsert_patient_sync(patient: dict) -> Optional[str]:
+def _upsert_patient_sync(patient: dict) -> str:
     """Find or create a res.partner in Odoo for this FHIR Patient.
     Uses MRN (first identifier value) as the external reference (ref field).
-    Returns the Odoo partner id as a string, or None on failure.
+    Returns the Odoo partner id as a string; raises on failure.
     """
     uid = _authenticate()
-    if not uid:
-        return None
 
     mrn = (patient.get("identifier") or [{}])[0].get("value") or ""
     name_part = (patient.get("name") or [{}])[0]
@@ -88,20 +85,14 @@ def _upsert_patient_sync(patient: dict) -> Optional[str]:
     return str(partner_id)
 
 
-async def upsert_patient(patient: dict) -> Optional[str]:
+async def upsert_patient(patient: dict) -> str:
     """Async wrapper — find or create a res.partner in Odoo for this FHIR Patient."""
-    try:
-        return await asyncio.to_thread(_upsert_patient_sync, patient)
-    except Exception as e:
-        log.warning("upsert_patient: %s", e)
-        return None
+    return await asyncio.to_thread(_upsert_patient_sync, patient)
 
 
 def _create_pharmacy_order_sync(patient_name: str, drug_name: str,
-                                quantity: float, notes: str) -> Optional[int]:
+                                quantity: float, notes: str) -> int:
     uid = _authenticate()
-    if not uid:
-        return None
     models = _models()
 
     partners = models.execute_kw(ODOO_DB, uid, ODOO_ADMIN_PASS,
@@ -128,11 +119,7 @@ def _create_pharmacy_order_sync(patient_name: str, drug_name: str,
 
 async def create_pharmacy_order(patient_name: str, drug_name: str,
                                 quantity: float = 1.0,
-                                notes: str = "") -> Optional[int]:
+                                notes: str = "") -> int:
     """Async wrapper — create a sale.order in Odoo for a pharmacy dispensing request."""
-    try:
-        return await asyncio.to_thread(
-            _create_pharmacy_order_sync, patient_name, drug_name, quantity, notes)
-    except Exception as e:
-        log.warning(f"create_pharmacy_order: {e}")
-        return None
+    return await asyncio.to_thread(
+        _create_pharmacy_order_sync, patient_name, drug_name, quantity, notes)

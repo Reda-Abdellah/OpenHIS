@@ -34,7 +34,8 @@
       "ODOO_ADMIN_PASS"
     ],
     "optional": [
-      "OPENELIS_FHIR_STORE_URL"
+      "OPENELIS_FHIR_STORE_URL",
+      "OPENHIS_PROFILES"
     ]
   },
   "description": "Polling sync engine: OpenMRS \u2194 OpenELIS via FHIR R4 with retry queue and audit log."

@@ -108,6 +108,8 @@ def hub_client(tmp_path, monkeypatch):
     monkeypatch.setenv("ODOO_URL",        "http://odoo-int-test:9997")
     monkeypatch.setenv("ODOO_DB",         "odoo")
     monkeypatch.setenv("POLL_INTERVAL_S", "99999")
+    # CI exports a real Redis: the delivered sets would outlive the test.
+    monkeypatch.setenv("REDIS_URL",       "")
 
     # Scrub other service paths: several services ship an `app/` package,
     # and a leftover unit-suite path would shadow the hub's `app.main`

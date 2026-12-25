@@ -12,6 +12,9 @@ These tests verify:
   2. Hub worker deduplicates synced patients
   3. RIS accepts patients upserted from the OpenMRS sync worker
 """
+import json
+import os
+
 import respx
 import httpx
 
@@ -60,40 +63,34 @@ class TestHubPatientSync:
 
     def test_hub_syncs_patient_to_openelis(self, hub_client):
         """
-        Verify the hub's openelis.upsert_patient is called with the right payload
-        by directly exercising the service layer with mocked HTTP.
+        A manual sync reads the patient from OpenMRS and creates it in
+        OpenELIS with the same FHIR payload.
         """
-        import sys
-        # The hub service modules are already on sys.path via hub_client fixture
         captured = {}
 
-        with respx.mock:
+        def capture_create(req):
+            captured["body"] = json.loads(req.content)
+            return httpx.Response(201, json={**FHIR_PATIENT, "id": "oe-uuid-001"})
+
+        with respx.mock(assert_all_called=False) as hub_http:
+            hub_http.post(os.environ["KEYCLOAK_TOKEN_URL"]).mock(
+                return_value=httpx.Response(200, json={"access_token": "t", "expires_in": 300})
+            )
             # OpenMRS returns one patient
-            respx.get(f"{OMRS_FHIR}/Patient").mock(
+            hub_http.get(f"{OMRS_FHIR}/Patient").mock(
                 return_value=httpx.Response(200, json=FHIR_PATIENT_BUNDLE)
             )
             # OpenELIS: search returns empty (not found), then create succeeds
-            respx.get(f"{OE_FHIR}/Patient").mock(
+            hub_http.get(f"{OE_FHIR}/Patient").mock(
                 return_value=httpx.Response(200, json={"entry": []})
             )
-            def capture_create(req):
-                import json
-                captured["body"] = json.loads(req.content)
-                return httpx.Response(201, json={**FHIR_PATIENT, "id": "oe-uuid-001"})
-            respx.post(f"{OE_FHIR}/Patient").mock(side_effect=capture_create)
+            hub_http.post(f"{OE_FHIR}/Patient").mock(side_effect=capture_create)
+            hub_http.route().mock(return_value=httpx.Response(200, json={"entry": []}))
 
-            # Trigger a manual sync cycle
+            # The test client returns once the background cycle is over.
             hub_client.post("/api/atomfeed/trigger")
 
-        # The trigger runs in background — we verify the service layer directly
-        import asyncio
-        from app.services import openmrs, openelis
-
-        async def _run():
-            pts = await openmrs.get_recent_patients()
-            assert len(pts) >= 0   # may be empty if mock not active after trigger
-
-        asyncio.get_event_loop().run_until_complete(_run())
+        assert captured["body"] == FHIR_PATIENT
 
 
 # ── RIS patient upsert from OpenMRS sync ────────────────────────────────────
