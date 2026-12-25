@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import harness
 
 OPENMRS = "http://openmrs-portal-test:9997"
-RIS = "http://ris-portal-test:9997/api"
+HUB = "http://hub-portal-test:9997"
 PATIENT = {
     "resourceType": "Patient", "id": "P-001", "birthDate": "1985-03-15",
     "name": [{"given": ["Jane"], "family": "Doe"}],
@@ -40,8 +40,7 @@ def app(tmp_path):
         "DB_PATH": f"{tmp_path}/portal.db",
         "ROOT_PATH": "/patient-portal",
         "OPENMRS_URL": OPENMRS,
-        "OPENELIS_URL": "http://openelis-portal-test:9997",
-        "RIS_URL": RIS,
+        "INTEGRATION_HUB_URL": HUB,
     }
     with harness.isolated_service("patient-portal", env=env, init_db=True) as app:
         yield app
@@ -58,13 +57,14 @@ def upstreams():
     with respx.mock(assert_all_called=False) as mock:
         mock.post(host="keycloak-test").respond(
             json={"access_token": "svc", "expires_in": 300})
-        mock.get(f"{RIS}/orders").respond(json=[])
+        record = f"{HUB}/api/context/patients/P-001"
+        mock.get(f"{record}/lab-reports").respond(json={"reports": [], "pending": 0})
+        mock.get(f"{record}/imaging").respond(json=[])
         fhir = f"{OPENMRS}/openmrs/ws/fhir2/R4"
         mock.get(f"{fhir}/Patient").respond(
             json={"resourceType": "Bundle", "entry": [{"resource": PATIENT}]})
         mock.get(f"{fhir}/Patient/P-001").respond(json=PATIENT)
         mock.route(host="openmrs-portal-test").respond(json=EMPTY)
-        mock.route(host="openelis-portal-test").respond(json=EMPTY)
         yield mock
 
 

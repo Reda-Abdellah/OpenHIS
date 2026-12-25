@@ -413,7 +413,8 @@ async function renderImaging(){
           </div>
           ${o.report?`<div style="background:var(--input);border-radius:6px;padding:10px;font-size:.8rem">
             <div style="color:var(--mute);font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Radiologist's Impression</div>
-            <div style="line-height:1.55">${esc(o.report.impression||'Report available')}</div>
+            ${o.report.status==='ADDENDUM'?'<div style="color:var(--orange);margin-bottom:6px">This report was corrected after it was published. The correction is at the end: please read it in full.</div>':''}
+            <div style="line-height:1.55;white-space:pre-wrap">${esc(o.report.impression||'Report available')}</div>
             ${o.report.recommendation?`<div style="margin-top:6px;color:var(--orange);font-size:.75rem">Recommendation: ${esc(o.report.recommendation)}</div>`:''}
           </div>`:`<div style="font-size:.78rem;color:var(--mute)">Report pending</div>`}
         </div>`;

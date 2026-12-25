@@ -15,8 +15,7 @@ FAILURES = {
     "unreachable": {"side_effect": httpx.ConnectError("down")},
 }
 EMPTY = {"resourceType": "Bundle", "total": 0, "entry": []}
-RIS_ORDER = {"id": 1, "modality": "CT", "body_part": "CHEST", "mrn": "MRN-001",
-             "status": "COMPLETED", "accession_number": "ACC-001"}
+HUB = "http://hub-test:9999/api/context/patients/P-001"
 
 
 @pytest.fixture
@@ -24,15 +23,14 @@ def upstream():
     """One route per upstream host, answering "nothing on record" by default."""
     with respx.mock(assert_all_called=False) as mock:
         yield {
-            "openmrs":  mock.route(host="openmrs-test").respond(json=EMPTY),
-            "openelis": mock.route(host="openelis-test").respond(json=EMPTY),
-            "report":   mock.get("http://localhost:19999/api/reports/order/1").respond(404),
-            "ris":      mock.route(host="localhost", port=19999).respond(json=[]),
+            "openmrs": mock.route(host="openmrs-test").respond(json=EMPTY),
+            "lab":     mock.get(f"{HUB}/lab-reports").respond(json={"reports": [], "pending": 0}),
+            "imaging": mock.get(f"{HUB}/imaging").respond(json=[]),
         }
 
 
 LISTS = [("appointments", "openmrs"), ("diagnoses", "openmrs"),
-         ("allergies", "openmrs"), ("results", "openelis"), ("imaging", "ris")]
+         ("allergies", "openmrs"), ("results", "lab"), ("imaging", "imaging")]
 
 
 @pytest.mark.parametrize("failure", FAILURES)
@@ -62,29 +60,21 @@ def test_summary_marks_only_the_source_that_failed(client, auth_headers, upstrea
         return r.json()["upcoming_appointments"], r.json()["pending_results"]
 
     assert summary() == (0, 0)
-    upstream["openelis"].mock(**FAILURES["unreachable"])
+    upstream["lab"].mock(**FAILURES["unreachable"])
     assert summary() == (0, None)
     upstream["openmrs"].mock(**FAILURES["500"])
     assert summary() == (None, None)
 
 
-def test_missing_imaging_report_is_not_a_failure(client, auth_headers, upstream):
-    """RIS answers 404 until a report is written: the study is listed without it."""
-    upstream["ris"].respond(json=[RIS_ORDER])
-    r = client.get("/api/me/imaging", headers=auth_headers)
-    assert r.status_code == 200
-    assert [("report" in o, o["id"]) for o in r.json()] == [(False, 1)]
-
-
-@pytest.mark.parametrize("failure", FAILURES)
-def test_unreadable_imaging_report_is_a_failure(client, auth_headers, upstream, failure):
-    """Otherwise the page would tell the patient the report is still pending."""
-    upstream["ris"].respond(json=[RIS_ORDER])
-    upstream["report"].mock(**FAILURES[failure])
-    assert client.get("/api/me/imaging", headers=auth_headers).status_code == 503
-
-
-def test_missing_ris_order_list_is_a_failure(client, auth_headers, upstream):
-    """404 on the list itself means the RIS is not there, not that it is empty."""
-    upstream["ris"].respond(404)
-    assert client.get("/api/me/imaging", headers=auth_headers).status_code == 503
+@pytest.mark.parametrize("status", [
+    403,    # role patient-context not granted
+    404,    # hub older than these reads
+    409,    # the hub is not certain who the patient is
+    503,    # laboratory or RIS down
+])
+@pytest.mark.parametrize("path, source", [("results", "lab"), ("imaging", "imaging")])
+def test_refusal_of_the_hub_is_a_failure(client, auth_headers, upstream, path, source, status):
+    upstream[source].respond(status, json={"detail": "internal reason"})
+    r = client.get(f"/api/me/{path}", headers=auth_headers)
+    assert (r.status_code, r.json()) == (
+        503, {"detail": "Health records temporarily unavailable"})
