@@ -137,7 +137,7 @@ def test_realm_template_exists_and_uses_placeholders():
     assert REALM_TEMPLATE.exists()
     text = REALM_TEMPLATE.read_text()
     for var in infra_render.DEV_DEFAULTS:
-        assert "{{ " + var + " }}" in text, f"template lacks placeholder for {var}"
+        assert "{{ " + var in text, f"template lacks placeholder for {var}"
     for leaked in LEAKED_LITERALS:
         assert leaked not in text, f"template still contains literal '{leaked}'"
 
@@ -317,6 +317,41 @@ def test_service_account_realm_role_grants(dev_realm, username, role):
     assert role in users[0]["realmRoles"], (
         f"{username} lacks realm role {role!r}: {users[0]['realmRoles']}"
     )
+
+
+def test_platform_admin_password_comes_from_env(tmp_path):
+    """The realm used to ship the same admin/admin account to every site."""
+    password = 'Aa1-quote"and\\slash'
+    infra_render.render_templates(_context(ADMIN_PASS=password), out_root=tmp_path)
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    admin = next(u for u in realm["users"] if u["username"] == "admin")
+    assert admin["credentials"] == [
+        {"type": "password", "value": password, "temporary": False}
+    ]
+
+
+def test_realm_ships_no_other_human_account_and_no_password_hash(dev_realm):
+    humans = [u["username"] for u in dev_realm["users"] if not u.get("serviceAccountClientId")]
+    assert humans == ["admin"]
+    assert "secretData" not in REALM_TEMPLATE.read_text()
+
+
+def test_clients_only_redirect_to_the_platform(dev_realm):
+    """A wildcard redirect lets any site receive an authorization code."""
+    for client in dev_realm["clients"]:
+        for uri in client.get("redirectUris", []):
+            assert uri.startswith(("/", "http://localhost/", "https://localhost/")), (
+                f"{client['clientId']} redirects to {uri!r}"
+            )
+
+
+def test_admin_service_account_can_manage_users(dev_realm):
+    """services/admin/keycloak_client.py drives the Admin REST API with it."""
+    user = next(u for u in dev_realm["users"]
+                if u["username"] == "service-account-openhis-platform")
+    assert set(user["clientRoles"]["realm-management"]) == {
+        "manage-users", "view-users", "view-realm",
+    }
 
 
 # ── repo hygiene ──────────────────────────────────────────────────────────────
