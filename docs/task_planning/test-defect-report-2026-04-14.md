@@ -1450,6 +1450,44 @@ e2e S4.10.
 
 ---
 
+### DEF-058 — The hub always reports itself as degraded  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/integration-hub/`
+**Symptom:** `GET /api/health` answers `degraded` with OpenELIS "down" while OpenELIS
+works, so a real outage cannot be told apart.
+**Root cause:** the probe expects 200 from the FHIR `/metadata` of OpenELIS, which
+redirects to the login page. Modules that the site does not run also counted as down.
+**Fix:** the probe uses `/OpenELIS-Global/health`, which needs no login. Modules absent
+from `OPENHIS_PROFILES` are left out of `upstreams`.
+**Tests:** `tests/unit/integration-hub/test_hub_health.py`
+
+---
+### DEF-059 — No laboratory result leaves by HL7  *(OPEN)*
+
+**Affected service:** `services/hl7/`
+**Observed on:** 2026-12-25, code reading.
+**Symptom:** no outbound ORU^R01 is ever built for a result of OpenELIS.
+**Root cause:** the handler of `lab_result.ready` only reads Observations contained in
+the report. OpenELIS stores them as separate resources, so the report counts as empty
+and is skipped with a DEBUG line. The patient id of the event is also the one of
+OpenELIS, not the MRN a receiver would know.
+**To decide first:** the service builds and stores outbound messages but has no
+address to send them to. Fixing this only makes sense with a receiver.
+
+---
+### DEF-060 — OpenELIS makes no order from an OpenMRS laboratory order  *(OPEN)*
+
+**Affected:** `services/integration-hub/`, `infra/openelis/`
+**Symptom:** since DEF-052 the hub stores the orders of OpenMRS in the FHIR store of
+OpenELIS, under the right patient. OpenELIS does not read them: the laboratory still
+types each order in.
+**What is missing** (read in the code of OpenELIS, not tried): a FHIR `Task` written
+next to each order, two settings in `infra/openelis/extra.properties.j2`
+(`remote.source.uri` and `remote.source.identifier`), the site option "external
+orders", and LOINC codes on the OpenELIS tests: 36 of the 180 active ones have one.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

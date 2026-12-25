@@ -30,14 +30,14 @@ async def _auth_headers() -> dict:
 
 
 async def health_check() -> bool:
-    """Probe the public FHIR /metadata endpoint with no credentials (DEF-001).
+    """Probe the health endpoint of OpenELIS with no credentials (DEF-001).
 
-    The FHIR capability statement is public; sending Basic auth here would
-    let a bad OPENELIS_PASSWORD masquerade as an upstream outage.
+    FHIR /metadata asks for a login, and sending Basic auth here would let a bad
+    OPENELIS_PASSWORD masquerade as an upstream outage.
     """
     try:
         async with httpx.AsyncClient(timeout=8) as c:
-            r = await c.get(f"{_FHIR}/metadata", headers=_HDR)
+            r = await c.get(f"{OPENELIS_URL}/OpenELIS-Global/health")
             return r.status_code == 200
     except Exception:
         return False
