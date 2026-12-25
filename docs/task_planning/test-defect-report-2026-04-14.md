@@ -1255,6 +1255,50 @@ another patient: that must be fixed before the page is given access.
 
 ---
 
+### DEF-050 — HL7 admissions, updates and discharges do nothing in OpenMRS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/hl7/`
+**Files:** `handlers.py`, `infra/openmrs/init/10-service-accounts.sql`
+**Symptom:** a hospital that sends its admissions by HL7 gets an empty OpenMRS.
+A04 for an unknown patient: `AE` (422). A01 for a known one: `AE` (400), no visit.
+A08 and A03: `AA`, and nothing changes.
+**Root cause:** the patient was sent without the "OpenMRS ID" that OpenMRS
+requires, and the Encounter without a `type`. The A08 and A03 handlers only looked
+the patient up. The role of `hl7-sa` did not allow opening or closing a visit.
+**Fix:**
+- A01, A02, A04, A08: an unknown patient is registered with an "OpenMRS ID" from the
+  OpenMRS generator, and the MRN of PID-3 as "Legacy ID". Without a first name
+  OpenMRS cannot register: `AR`.
+- A01 opens a "Facility Visit", unless a visit is open.
+- A03 closes the open visit. Without one: `AR`, because nothing was closed, and a
+  sender repeating an `AE` would end up closing the patient's next stay. With several,
+  `AR` too: the gateway does not choose. The visit is noted on the message
+  (`ref_id`) before it is closed, so that a message sent again after a lost answer
+  acts on the same visit.
+- A08 updates name, birth date and sex through the REST API, which only touches the
+  fields sent; a FHIR update writes the whole patient and lost the month of an
+  estimated birth date. An empty field changes nothing. `""` (delete) is not applied
+  and the answer says so. A year alone does not replace a full date of that year.
+- A02 is stored and answered `AA` with "Transfer not recorded": OpenHIS keeps no ward,
+  so nothing is written in OpenMRS beyond an unknown patient.
+- An MRN with a comma no longer finds the patient of one of its halves (in a FHIR search
+  the comma means "or"), and an MRN held by several patients is refused (`AE`).
+**Privileges:** six more for `hl7-sa`. OpenMRS and its bed and queue modules check them for
+every visit; the calls were tried without them and refused. `Assign Beds` and `Edit
+Admission Locations` are wider than the need: closing a visit frees the bed.
+**Existing sites:** OpenMRS keeps roles in memory. Restart it once after
+`openmrs-init` has run, otherwise A01 and A03 are still answered `AE`.
+**Limits:**
+- A visit starts and ends when the message is handled, not at PV1-44 / PV1-45. It has no
+  location.
+- The ids of the generator and of the visit type are those of the pinned OpenMRS image. A
+  site that replaces its configuration must adapt `handlers.py`.
+- Not sent to OpenMRS: middle name, address, phone, national number, other PID-3
+  identifiers, patient class, ward, attending doctor, visit number.
+**Tests:** `tests/unit/hl7/test_adt_openmrs.py`; e2e S7.10.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
