@@ -194,3 +194,17 @@ def test_analytics_reads_the_clinical_systems_through_the_hub_only():
     assert not {"OPENMRS_URL", "OPENELIS_URL"} & env.keys()
     # Both must agree on which modules this deployment runs.
     assert env["OPENHIS_PROFILES"] == _base_service("integration-hub")["environment"]["OPENHIS_PROFILES"]
+
+
+def test_staff_pages_send_the_portal_token():
+    """DEF-056: the API answers 401 to a page that forgets it, even to a signed-in user.
+
+    The portal keeps the token in the openhis_token cookie. The admin and MPI pages
+    sign in by themselves, and patients have their own session.
+    """
+    own_sign_in = {"admin", "mpi", "patient-portal"}
+    pages = {p.parent.parent.name: p.read_text()
+             for p in (REPO_ROOT / "services").glob("*/static/index.html")}
+    silent = [name for name, page in pages.items()
+              if "fetch(" in page and name not in own_sign_in and "openhis_token=" not in page]
+    assert silent == []

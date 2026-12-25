@@ -404,6 +404,9 @@ async def _maybe_auto_saveback(job_id: str):
 async def saveback_artifact(job_id: str, artifact_id: int, trigger_type: str = "MANUAL"):
     """Upload one output artifact to Orthanc and record the event."""
     with get_db() as db:
+        job = db.execute("SELECT pipeline_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if job["pipeline_id"].startswith("poc-"):
+            raise ValueError("The findings of a demonstration pipeline are random: not saved to the PACS")
         art = dict(db.execute(
             "SELECT * FROM artifacts WHERE id=? AND job_id=?", (artifact_id, job_id)
         ).fetchone())

@@ -1239,6 +1239,22 @@ tried and rejected: a hard stop lost the last writes.
 
 ---
 
+### DEF-056 — The AI and simulator pages answer 401 to everybody  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `services/ai-controller/static/index.html`, `services/simulator/static/index.html`
+**Symptom:** both pages open but stay empty, also for a signed-in administrator.
+**Root cause:** their API requires a token since T-06, and the pages send none.
+**Fix:** they send the portal's token, downloads included. Since the AI page now
+shows results, it warns that the shipped `poc-*` pipelines draw their findings at
+random, and `saveback_artifact` refuses to save those to the PACS.
+**Left alone on purpose:** `infra/ohif/ai-panel.html` sends no token either. It links
+a result to any order of the same modality when it finds no better match, so to
+another patient: that must be fixed before the page is given access.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_staff_pages_send_the_portal_token`,
+`tests/unit/ai-controller/test_runner_clinical.py`
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
