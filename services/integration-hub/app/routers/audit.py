@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query
 from app.db.audit import query_events
-import app.worker as worker
+from app.db import retry_queue
 
 router = APIRouter(prefix="/api/audit", tags=["audit"])
 
@@ -21,6 +21,6 @@ async def get_audit(
     )
     return {
         "count": len(events),
-        "retry_queue_depth": len(worker._retry_queue),
+        "retry_queue_depth": await retry_queue.depth(),
         "events": events,
     }

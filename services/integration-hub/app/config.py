@@ -13,3 +13,12 @@ ROOT_PATH       = os.environ.get("ROOT_PATH", "")
 AUDIT_DB_PATH   = os.environ.get("AUDIT_DB_PATH", "/data/hub-audit.db")
 REDIS_URL       = os.environ.get("REDIS_URL", "")
 MPI_URL         = os.environ.get("MPI_URL", "http://mpi:8007")
+
+# Active profiles. Empty means unknown: every module is then assumed deployed.
+_PROFILES = {p.strip() for p in os.environ.get("OPENHIS_PROFILES", "").split(",") if p.strip()}
+
+
+def is_deployed(profile: str) -> bool:
+    """False when this deployment does not run the module: having nowhere to
+    send an item is then not a failure."""
+    return not _PROFILES or profile in _PROFILES

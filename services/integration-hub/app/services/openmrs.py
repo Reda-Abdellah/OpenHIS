@@ -3,11 +3,15 @@ OpenMRS client — FHIR R4 access.
 
 Fetches patients and ServiceRequests from OpenMRS FHIR R4, and writes
 DiagnosticReports back to OpenMRS.
+
+Every function except health_check() raises when the call failed (adapter
+contract §6): an empty list or None means OpenMRS answered and had nothing.
 """
 import logging
 from typing import Optional
 import httpx
 from app.config import OPENMRS_URL
+from app.services import created_id
 from app.token import get_service_token
 
 log = logging.getLogger("hub.openmrs")
@@ -40,59 +44,92 @@ async def health_check() -> bool:
 
 async def get_recent_patients(count: int = 100) -> list[dict]:
     """Return the most recently updated patients, sorted newest first."""
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.get(f"{_FHIR}/Patient",
-                            params={"_count": count, "_sort": "-_lastUpdated"},
-                            headers=hdrs)
-            r.raise_for_status()
-            return [e["resource"] for e in r.json().get("entry", [])]
-    except Exception as e:
-        log.warning(f"get_recent_patients: {e}")
-        return []
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(f"{_FHIR}/Patient",
+                        params={"_count": count, "_sort": "-_lastUpdated"},
+                        headers=hdrs)
+        r.raise_for_status()
+        return [e["resource"] for e in r.json().get("entry", [])]
 
 
 async def get_active_service_requests(count: int = 100) -> list[dict]:
     """Return active lab/radiology orders from OpenMRS."""
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.get(f"{_FHIR}/ServiceRequest",
-                            params={"status": "active", "_count": count},
-                            headers=hdrs)
-            r.raise_for_status()
-            return [e["resource"] for e in r.json().get("entry", [])]
-    except Exception as e:
-        log.warning(f"get_active_service_requests: {e}")
-        return []
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(f"{_FHIR}/ServiceRequest",
+                        params={"status": "active", "_count": count},
+                        headers=hdrs)
+        r.raise_for_status()
+        return [e["resource"] for e in r.json().get("entry", [])]
 
 
 async def post_diagnostic_report(report: dict) -> bool:
     """Write a completed DiagnosticReport back to OpenMRS FHIR."""
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"{_FHIR}/DiagnosticReport", json=report, headers=hdrs)
-            r.raise_for_status()
-            log.info(f"DiagnosticReport → OpenMRS HTTP {r.status_code}")
-            return True
-    except Exception as e:
-        log.warning(f"post_diagnostic_report: {e}")
-        return False
+    await post_resource(report)
+    return True
+
+
+async def post_resource(resource: dict) -> str:
+    """Create a FHIR resource in OpenMRS and return its OpenMRS id."""
+    rtype = resource.get("resourceType", "Resource")
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.post(f"{_FHIR}/{rtype}", json=resource, headers=hdrs)
+        if not r.is_success:
+            log.warning(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}: {r.text[:200]}")
+        r.raise_for_status()
+        log.info(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}")
+        return created_id(r, rtype)
+
+
+async def update_resource(resource: dict) -> bool:
+    """Replace a FHIR resource in OpenMRS. False when OpenMRS has none with this id."""
+    rtype = resource["resourceType"]
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.put(f"{_FHIR}/{rtype}/{resource['id']}", json=resource, headers=hdrs)
+        if r.status_code in (404, 410):
+            return False
+        if not r.is_success:
+            log.warning(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}: {r.text[:200]}")
+        r.raise_for_status()
+        return True
+
+
+async def find_same_reports(report: dict) -> list[str]:
+    """Return the ids of the DiagnosticReports OpenMRS already holds with the
+    same patient, date and conclusion: how a report created by a call whose
+    answer was lost is found again.
+    """
+    if not report.get("conclusion"):
+        return []   # patient and date alone could designate another report
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/DiagnosticReport",
+                        params={"patient": report["subject"]["reference"].split("/")[1],
+                                "issued": report["issued"]},
+                        headers=hdrs)
+        r.raise_for_status()
+    return [e["resource"]["id"] for e in r.json().get("entry", [])
+            if e["resource"].get("conclusion") == report["conclusion"]]
 
 
 async def find_patient_uuid(identifier_value: str) -> Optional[str]:
-    """Return the OpenMRS patient UUID matching a given identifier value."""
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.get(f"{_FHIR}/Patient",
-                            params={"identifier": identifier_value},
-                            headers=hdrs)
-            r.raise_for_status()
-            entries = r.json().get("entry", [])
-            return entries[0]["resource"]["id"] if entries else None
-    except Exception as e:
-        log.warning(f"find_patient_uuid({identifier_value}): {e}")
+    """Return the OpenMRS patient UUID matching a given identifier value.
+
+    None when no patient carries it. Raises when several do: picking one would
+    file a clinical document under the wrong patient.
+    """
+    if not identifier_value:
         return None
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/Patient",
+                        params={"identifier": identifier_value},
+                        headers=hdrs)
+        r.raise_for_status()
+        uuids = {e["resource"]["id"] for e in r.json().get("entry", [])}
+    if len(uuids) > 1:
+        raise LookupError(f"{len(uuids)} OpenMRS patients share this identifier")
+    return uuids.pop() if uuids else None

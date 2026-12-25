@@ -7,196 +7,228 @@ that are still emitted by services that survive Phase 5 cutover:
   POST /api/events/ai-job-completed  ← AI controller (job result)
 
 Each handler translates the payload to FHIR and pushes it to OpenMRS FHIR R4.
-Patient resolution is best-effort: we search OpenMRS by PatientID / MRN field
-from the source payload and fall back to a placeholder reference if not found.
+The event is stored before it is acknowledged: a 2xx means the hub has taken
+charge of it, across restarts, and what cannot be fetched or pushed is retried
+(app.delivery).
+The patient is searched in OpenMRS by MRN. A radiology report whose patient is
+not found is a failure to retry; an ImagingStudy falls back to a placeholder
+reference.
 
 Ingest endpoints are role-gated (T-06): callers must present a JWT carrying
-"radiologist"/"admin" (report-final) or "internal-sync"/"admin" (machine
-webhooks). In DEV_MODE the SDK dev-claims path supplies the admin role.
+"internal-sync" or "admin" (machine webhooks); report-final also accepts
+"radiologist". In DEV_MODE the SDK dev-claims path supplies the admin role.
 """
-import logging
+import asyncio
+
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends
 from openhis_sdk.auth import require_roles
-from app.config import OPENMRS_URL
+from app.services import openmrs
 from app.token import get_service_token
 from app.translators.diagnostic_report import to_fhir_diagnostic_report_radiology
 from app.translators.imaging_study import to_fhir_imaging_study
 from app.translators.observation import to_fhir_observations_from_ai
-from app import bus
-from app.db import audit
-from app.utils.retry import with_retry
-
-log = logging.getLogger("hub.events")
+from app import bus, delivery
+from app.db import audit, report_ids, retry_queue
+from app.delivery import Route
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
-_FHIR    = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
-_HDR     = {"Content-Type": "application/fhir+json", "Accept": "application/fhir+json"}
 _ORTHANC = "http://orthanc:8042"
-
-
-async def _auth_headers() -> dict:
-    token = await get_service_token()
-    return {**_HDR, "Authorization": f"Bearer {token}"}
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
-async def _push(resource: dict) -> None:
-    """POST a FHIR resource to OpenMRS FHIR R4. Errors are logged, not raised."""
-    rtype = resource.get("resourceType", "Resource")
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"{_FHIR}/{rtype}", json=resource, headers=hdrs)
-            if r.status_code in (200, 201):
-                log.info(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}")
-            else:
-                log.warning(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}: {r.text[:200]}")
-    except Exception as e:
-        log.warning(f"_push {rtype} failed: {e}")
+async def _get_json(url: str, headers: dict | None = None) -> dict:
+    """GET a JSON document from the service that raised the event."""
+    async with httpx.AsyncClient(timeout=8) as c:
+        r = await c.get(url, headers=headers)
+        r.raise_for_status()
+        return r.json()
 
 
-async def _resolve_patient_uuid(mrn_or_id: str) -> str:
-    """Search OpenMRS for a patient by identifier value. Returns UUID or placeholder."""
-    if not mrn_or_id:
-        return "unknown"
-    try:
-        hdrs = await _auth_headers()
-        async with httpx.AsyncClient(timeout=8) as c:
-            r = await c.get(f"{_FHIR}/Patient",
-                            params={"identifier": mrn_or_id},
-                            headers=hdrs)
-            entries = r.json().get("entry", []) if r.status_code == 200 else []
-            if entries:
-                return entries[0]["resource"]["id"]
-    except Exception:
-        pass
-    return f"unknown-{mrn_or_id}"
+async def _hub_token() -> dict:
+    return {"Authorization": f"Bearer {await get_service_token()}"}
+
+
+async def _patient_ref(mrn_or_id: str) -> str:
+    """OpenMRS id of the patient, or a placeholder when OpenMRS has no match."""
+    found = await openmrs.find_patient_uuid(mrn_or_id)
+    return found or (f"unknown-{mrn_or_id}" if mrn_or_id else "unknown")
+
+
+async def _store(kind: str, resource_id: object, payload: dict) -> int | None:
+    """Store an event before it is acknowledged. None when it does not say what
+    it is about: there is nothing to retry."""
+    return await delivery.accept(kind, str(resource_id), payload) if resource_id else None
 
 
 # ── event handlers ────────────────────────────────────────────────────────────
 
 @router.post("/report-final",
-             dependencies=[Depends(require_roles("radiologist", "admin"))])
+             dependencies=[Depends(require_roles("internal-sync", "radiologist", "admin"))])
 async def on_report_final(payload: dict, bg: BackgroundTasks) -> dict:
-    """RIS FINAL radiology report → FHIR DiagnosticReport → OpenMRS."""
-    bg.add_task(_handle_report_final, payload)
+    """RIS report finalised or amended → FHIR DiagnosticReport → OpenMRS."""
+    entry = await _store("report-final", payload.get("order_id"), payload)
+    bg.add_task(_handle_report_final, payload, entry)
     return {"status": "queued"}
 
 
-@with_retry(max_attempts=3, base_delay=1.0)
-async def _push_with_retry(resource: dict) -> None:
-    await _push(resource)
-
-
-async def _handle_report_final(payload: dict):
+async def _handle_report_final(payload: dict, entry: int | None = None) -> None:
     await audit.log_event("webhook_received", "DiagnosticReport", "", "ris→hub", "ok")
-    # Fetch full report from RIS if only order_id is provided
-    report = payload
-    if payload.get("order_id") and not payload.get("impression"):
-        try:
-            async with httpx.AsyncClient(timeout=5) as c:
-                r = await c.get(f"http://ris:8002/api/reports/order/{payload['order_id']}")
-                if r.status_code == 200:
-                    report = r.json()
-        except Exception:
-            pass
+    if payload.get("order_id"):
+        await delivery.deliver("report-final", str(payload["order_id"]), payload, entry=entry)
+    else:
+        await audit.log_event("fhir_push_failed", "DiagnosticReport", "", "hub→omrs",
+                              "failed", "event without order_id")
 
-    try:
-        patient_ref = await _resolve_patient_uuid(
-            str(report.get("ehr_patient_id", "") or report.get("patient_id", "")))
-        dr = to_fhir_diagnostic_report_radiology(report)
-        dr["subject"] = {"reference": f"Patient/{patient_ref}"}
-        await _push_with_retry(dr)
-        await audit.log_event("fhir_pushed", "DiagnosticReport", report.get("order_id", ""), "hub→omrs", "ok")
-        await bus.publish("radiology.report.ready", {
-            "order_id": report.get("order_id"),
-            "patient_id": patient_ref,
-        })
-    except Exception as exc:
-        await audit.log_event("fhir_push_failed", "DiagnosticReport", report.get("order_id", ""), "hub→omrs", "failed", str(exc))
+
+# Two events about one report must not both find it absent from OpenMRS.
+_report_lock = asyncio.Lock()
+
+
+async def _push_report(payload: dict) -> str:
+    """File the current RIS report in OpenMRS, or update it if already there.
+
+    The event only says which report: text, status and patient are read from
+    the RIS at each attempt, so a late retry sends the latest version.
+    """
+    async with _report_lock:
+        report = await _get_json(
+            f"http://ris:8002/api/reports/order/{payload['order_id']}", await _hub_token())
+        patient_uuid = await openmrs.find_patient_uuid(report.get("mrn") or "")
+        if not patient_uuid:
+            raise LookupError("no patient in OpenMRS has the MRN of this report")
+        dr = to_fhir_diagnostic_report_radiology(report, patient_uuid)
+
+        ris_id = str(report["id"])
+        known = await report_ids.get(ris_id)
+        if not known:
+            for found in await openmrs.find_same_reports(dr):
+                if not await report_ids.is_linked(found):   # else another RIS report's
+                    known = found
+        if not (known and await openmrs.update_resource({**dr, "id": known})):
+            known = await openmrs.post_resource(dr)
+        await report_ids.put(ris_id, known)
+    return patient_uuid
+
+
+async def _report_delivered(_id: str, payload: dict, patient_ref: str) -> None:
+    await bus.publish("radiology.report.ready", {
+        "order_id": payload.get("order_id"),
+        "patient_id": patient_ref,
+    })
 
 
 @router.post("/dicom-stored",
              dependencies=[Depends(require_roles("internal-sync", "admin"))])
 async def on_dicom_stored(payload: dict, bg: BackgroundTasks) -> dict:
     """Orthanc stored DICOM instance → FHIR ImagingStudy → OpenMRS."""
-    bg.add_task(_handle_dicom_stored, payload)
+    entry = await _store("dicom-stored", payload.get("instanceId"), payload)
+    bg.add_task(_handle_dicom_stored, payload, entry)
     return {"status": "queued"}
 
 
-async def _handle_dicom_stored(payload: dict):
+async def _handle_dicom_stored(payload: dict, entry: int | None = None) -> None:
     await audit.log_event("webhook_received", "ImagingStudy", "", "orthanc→hub", "ok")
-    instance_id = payload.get("instanceId")
-    if not instance_id:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=8) as c:
-            inst     = (await c.get(f"{_ORTHANC}/instances/{instance_id}")).json()
-            series_id = inst.get("ParentSeries")
-            if not series_id:
-                return
-            series   = (await c.get(f"{_ORTHANC}/series/{series_id}")).json()
-            study_id = series.get("ParentStudy")
-            patient_tags: dict = {}
-            if study_id:
-                study = (await c.get(f"{_ORTHANC}/studies/{study_id}")).json()
-                patient_tags = study.get("PatientMainDicomTags", {})
-                series["StudyMainDicomTags"] = study.get("MainDicomTags", {})
-    except Exception as e:
-        log.warning(f"DICOM fetch failed: {e}")
-        await audit.log_event("dicom_fetch_failed", "ImagingStudy", instance_id, "orthanc→hub", "failed", str(e))
-        return
+    if payload.get("instanceId"):
+        await delivery.deliver("dicom-stored", payload["instanceId"], payload, entry=entry)
 
+
+async def _load_series(series_id: str) -> tuple[dict, str]:
+    """An Orthanc series with its study-level tags merged in, and the MRN."""
+    series = await _get_json(f"{_ORTHANC}/series/{series_id}")
+    patient_tags: dict = {}
+    if series.get("ParentStudy"):
+        study = await _get_json(f"{_ORTHANC}/studies/{series['ParentStudy']}")
+        patient_tags = study.get("PatientMainDicomTags", {})
+        series["StudyMainDicomTags"] = study.get("MainDicomTags", {})
+    # PatientID in DICOM is typically the MRN
+    return series, patient_tags.get("PatientID", "")
+
+
+async def _resolve_instance(payload: dict) -> tuple[str, dict, str]:
+    instance = await _get_json(f"{_ORTHANC}/instances/{payload['instanceId']}")
+    series_id = instance["ParentSeries"]
+    return series_id, *await _load_series(series_id)
+
+
+async def _instance_resolved(_id: str, _payload: dict, resolved: tuple[str, dict, str]) -> None:
+    series_id, series, mrn = resolved
+    # The study is in Orthanc whether or not OpenMRS takes it: consumers must
+    # not wait for the push below.
+    await bus.publish("dicom.stored", {
+        "study_uid": series.get("MainDicomTags", {}).get("StudyInstanceUID", ""),
+        "patient_id": mrn,
+        "modality": series.get("MainDicomTags", {}).get("Modality", ""),
+    })
+    # One retry per series: it re-reads the series, so it covers every instance
+    # stored in the meantime.
+    push = {"series_id": series_id}
+    if not await retry_queue.refresh("imaging-study", series_id, push):
+        await delivery.deliver("imaging-study", series_id, push)
+
+
+async def _push_imaging_study(payload: dict) -> str:
+    series, mrn = await _load_series(payload["series_id"])
+    study = to_fhir_imaging_study(series, await _patient_ref(mrn))
     try:
-        # PatientID in DICOM is typically the MRN
-        mrn = patient_tags.get("PatientID", "")
-        patient_uuid = await _resolve_patient_uuid(mrn)
-        fhir_study = to_fhir_imaging_study(series, patient_uuid)
-        await _push_with_retry(fhir_study)
-        study_uid = series.get("MainDicomTags", {}).get("StudyInstanceUID", "")
-        await audit.log_event("fhir_pushed", "ImagingStudy", study_uid, "hub→omrs", "ok")
-        await bus.publish("dicom.stored", {
-            "study_uid": study_uid,
-            "patient_id": mrn,
-            "modality": series.get("MainDicomTags", {}).get("Modality", ""),
-        })
-    except Exception as exc:
-        await audit.log_event("fhir_push_failed", "ImagingStudy", instance_id, "hub→omrs", "failed", str(exc))
+        return await openmrs.post_resource(study)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404 and "Unknown resource type" in exc.response.text:
+            raise delivery.NotSupported("this OpenMRS has no ImagingStudy resource") from exc
+        raise
 
 
 @router.post("/ai-job-completed",
              dependencies=[Depends(require_roles("internal-sync", "admin"))])
 async def on_ai_job_completed(payload: dict, bg: BackgroundTasks) -> dict:
     """AI controller job completed → FHIR Observations → OpenMRS."""
-    bg.add_task(_handle_ai_job, payload)
+    entry = await _store("ai-job", payload.get("job_id"), payload)
+    bg.add_task(_handle_ai_job, payload, entry)
     return {"status": "queued"}
 
 
-async def _handle_ai_job(payload: dict):
+async def _handle_ai_job(payload: dict, entry: int | None = None) -> None:
     await audit.log_event("webhook_received", "Observation", "", "ai-controller→hub", "ok")
-    job_id = payload.get("job_id")
-    if not job_id:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            job = (await c.get(f"http://ai-controller:8000/api/jobs/{job_id}")).json()
-    except Exception as e:
-        log.warning(f"AI job fetch failed: {e}")
-        await audit.log_event("ai_fetch_failed", "Observation", job_id, "ai-controller→hub", "failed", str(e))
-        return
+    if payload.get("job_id"):
+        await delivery.deliver("ai-job", payload["job_id"], payload, entry=entry)
 
-    try:
-        observations = to_fhir_observations_from_ai(job)
-        for obs in observations:
-            await _push_with_retry(obs)
-        await audit.log_event("fhir_pushed", "Observation", job_id, "hub→omrs", "ok")
-        await bus.publish("ai.result.ready", {
-            "job_id": job_id,
-            "pipeline_id": job.get("pipeline_id"),
-            "patient_id": job.get("patient_id"),
-        })
-    except Exception as exc:
-        await audit.log_event("fhir_push_failed", "Observation", job_id, "hub→omrs", "failed", str(exc))
+
+async def _fetch_ai_job(payload: dict) -> tuple[dict, list[dict]]:
+    job = await _get_json(
+        f"http://ai-controller:8000/api/jobs/{payload['job_id']}", await _hub_token())
+    return job, to_fhir_observations_from_ai(job)
+
+
+async def _ai_job_fetched(job_id: str, _payload: dict, fetched: tuple[dict, list[dict]]) -> None:
+    job, observations = fetched
+    await bus.publish("ai.result.ready", {
+        "job_id": job_id,
+        "pipeline_id": job.get("pipeline_id"),
+        "patient_id": job.get("patient_id"),
+    })
+    # Delivered one by one, so that a retry does not repeat the accepted ones.
+    for obs in observations:
+        await delivery.deliver("ai-observation", obs["id"], obs)
+
+
+# ── delivery routes ───────────────────────────────────────────────────────────
+
+delivery.ROUTES.update({
+    "report-final": Route(
+        "DiagnosticReport", "hub→omrs", "fhir_pushed", "fhir_push_failed",
+        _push_report, _report_delivered),
+    "dicom-stored": Route(
+        "ImagingStudy", "orthanc→hub", None, "dicom_fetch_failed",
+        _resolve_instance, _instance_resolved),
+    "imaging-study": Route(
+        "ImagingStudy", "hub→omrs", "fhir_pushed", "fhir_push_failed",
+        _push_imaging_study),
+    "ai-job": Route(
+        "Observation", "ai-controller→hub", None, "ai_fetch_failed",
+        _fetch_ai_job, _ai_job_fetched),
+    "ai-observation": Route(
+        "Observation", "hub→omrs", "fhir_pushed", "fhir_push_failed",
+        openmrs.post_resource),
+})

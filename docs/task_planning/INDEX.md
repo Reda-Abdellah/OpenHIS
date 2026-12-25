@@ -92,6 +92,8 @@
 | DEF-027 | RIS: a FINAL report can be silently rewritten | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/ris-report-lifecycle` |
 | DEF-028 | RIS: report author taken from the request body | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/ris-report-lifecycle` |
 | DEF-029 | RIS: report notifications to the hub are unauthenticated and lost on error | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation; also needs a role for `ris-sa` that the hub accepts | `fix/ris-report-lifecycle` |
+| DEF-016 | Hub: items that could not be delivered are lost, some audited "ok" | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/hub-delivery` |
+| DEF-017 | Hub: radiology reports are filed empty, under an unknown patient | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation; needs DEF-029, a role for `ris-sa` and an OpenMRS concept for the report code | `fix/hub-delivery` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

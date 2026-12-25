@@ -1,0 +1,99 @@
+"""
+Durable queue of the deliveries still owed: webhook events being handled and
+anything that failed.
+
+Kept in SQLite next to the audit log, so a restart (the first thing done
+during an outage) does not lose them. A row leaves the table only once the
+target system has accepted the item. When the attempts are exhausted the row
+stays, with no next_retry_at, until requeue_exhausted() gives it a new round.
+
+There is one row per item; storing it again replaces the row and its entry id.
+remove() takes that id, so finishing an old delivery cannot erase a newer
+event about the same item.
+
+The payload is what is needed to try again; for polled items that is the FHIR
+resource itself, so this file holds PHI like the other service databases.
+"""
+import json
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
+import aiosqlite
+
+from app.config import AUDIT_DB_PATH
+from app.db import write_lock
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS retry_queue (
+    entry         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind          TEXT    NOT NULL,
+    resource_id   TEXT    NOT NULL,
+    payload       TEXT    NOT NULL,
+    attempts      INTEGER NOT NULL,
+    next_retry_at REAL,
+    UNIQUE (kind, resource_id)
+)
+"""
+
+
+@asynccontextmanager
+async def _connect() -> AsyncIterator[aiosqlite.Connection]:
+    async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
+        await db.execute(_SCHEMA)
+        yield db
+        await db.commit()
+
+
+async def put(kind: str, resource_id: str, payload: dict,
+              attempts: int, next_retry_at: float | None) -> int:
+    """Store a delivery and return its entry id. next_retry_at=None means the
+    attempts are exhausted."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "INSERT OR REPLACE INTO retry_queue"
+            " (kind, resource_id, payload, attempts, next_retry_at) VALUES (?,?,?,?,?)",
+            (kind, resource_id, json.dumps(payload), attempts, next_retry_at),
+        )
+        return cur.lastrowid
+
+
+async def refresh(kind: str, resource_id: str, payload: dict) -> bool:
+    """True if the item is already in the queue, now with this newer payload."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "UPDATE retry_queue SET payload=? WHERE kind=? AND resource_id=?",
+            (json.dumps(payload), kind, resource_id),
+        )
+        return cur.rowcount > 0
+
+
+async def remove(entry: int) -> None:
+    async with _connect() as db:
+        await db.execute("DELETE FROM retry_queue WHERE entry=?", (entry,))
+
+
+async def due(now: float) -> list[tuple[str, str, dict, int, int]]:
+    """(kind, resource_id, payload, attempts, entry) of the items to try now."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "SELECT kind, resource_id, payload, attempts, entry FROM retry_queue"
+            " WHERE next_retry_at <= ? ORDER BY next_retry_at",
+            (now,),
+        )
+        return [(k, rid, json.loads(p), n, e) for k, rid, p, n, e in await cur.fetchall()]
+
+
+async def depth() -> int:
+    """Number of deliveries still to be made (exhausted ones excluded)."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "SELECT COUNT(*) FROM retry_queue WHERE next_retry_at IS NOT NULL")
+        return (await cur.fetchone())[0]
+
+
+async def requeue_exhausted() -> None:
+    """Give the items recorded as failed a new round of attempts."""
+    async with _connect() as db:
+        await db.execute(
+            "UPDATE retry_queue SET attempts=1, next_retry_at=0"
+            " WHERE next_retry_at IS NULL")

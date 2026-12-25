@@ -153,6 +153,9 @@ services:
       KEYCLOAK_AUDIENCE: openhis-platform
       ODOO_ADMIN_PASS: ${ODOO_ADMIN_PASS:-admin}
       POLL_INTERVAL_S: "60"
+      # Lets the hub tell a module that is down (retry, record as failed) from
+      # one this deployment does not run (nothing to deliver there).
+      OPENHIS_PROFILES: ${OPENHIS_PROFILES:-}
       AUDIT_DB_PATH: /data/hub-audit.db
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       MPI_URL: http://mpi:8007
