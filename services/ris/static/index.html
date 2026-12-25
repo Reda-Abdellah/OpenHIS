@@ -659,7 +659,7 @@ function renderReportForm(order,report){
     <div class="form-row">
       <div class="form-field"><label>Radiologist</label>
         <input type="text" id="rm-radiologist" value="${esc(report?.radiologist||'')}"
-          ${isFinal?'readonly':''} placeholder="Dr. Name"/></div>
+          readonly placeholder="Signed with your login"/></div>
       <div class="form-field"><label>Status</label>
         <div style="display:flex;align-items:center;gap:8px;height:32px">
           ${rBadge(status)}
@@ -706,7 +706,6 @@ function renderReportForm(order,report){
 
 async function _doSave(status){
   const payload={
-    radiologist:document.getElementById('rm-radiologist')?.value||'',
     technique   :document.getElementById('rm-technique')?.value||'',
     findings    :document.getElementById('rm-findings')?.value||'',
     impression  :document.getElementById('rm-impression')?.value||'',
