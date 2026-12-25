@@ -370,7 +370,7 @@ def portal_api() -> Iterator[httpx.Client]:
     """
     Patient-portal HTTP client. Intentionally no Authorization header — the
     portal owns its own session model (POST /api/auth/login → opaque session
-    UUID, validated in-process) and the global JWTMiddleware skips
+    UUID, validated in-process) and the global JWTMiddleware skips /api/me,
     /api/health and /api/auth/* on this service.
     """
     with _client("/patient-portal/api") as c:

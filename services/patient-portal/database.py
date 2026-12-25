@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS appointment_requests (
     status         TEXT DEFAULT 'pending',
     created_at     TEXT DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS login_failures (
+    mrn           TEXT PRIMARY KEY,
+    failures      INTEGER NOT NULL,
+    blocked_until INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_sess_pid    ON sessions(patient_id);
 CREATE INDEX IF NOT EXISTS idx_sess_exp    ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_appreq_pid  ON appointment_requests(patient_id);

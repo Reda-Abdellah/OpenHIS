@@ -554,6 +554,78 @@ returned were archived. Hidden until now by DEF-035.
 **Fix:** search on the login, read from Keycloak; nothing is archived when the
 login is unknown.
 **Tests:** `tests/unit/admin/test_admin_deprovision.py`
+### DEF-013 — Patient portal: every `/api/me` call is 401 right after a successful login  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** `POST /api/auth/login` answers 200 with a session token, then
+`GET /api/me` with that token answers 401 `Invalid token: Not enough segments`.
+No patient can use the portal.
+**Root cause:** the analytics profile sets `KEYCLOAK_URL`, which activates the
+SDK `JWTMiddleware` on `/api/me`. The portal's session token is an opaque id,
+not a Keycloak JWT. The unit suite runs with `DEV_MODE=true`, where the
+middleware does nothing.
+**Fix:** `/api/me` is exempt from the middleware (`main.py`) and its router
+requires the portal session for every route (`routers/me.py`). All other routes
+keep JWT protection.
+
+| Route | Protection |
+|---|---|
+| `/api/me`, `/api/me/*` (10 routes) | portal session (router dependency); a platform JWT is refused |
+| `GET /api/auth/validate` | public in the middleware, answers 401 without a valid session |
+| `POST /api/auth/login`, `POST /api/auth/logout` | public by design |
+| `/`, `/api/health`, `/docs`, `/redoc`, `/openapi.json`, `/metrics` | public, unchanged (nginx blocks `/metrics`) |
+| `/static/*`, every other path | JWT, unchanged |
+
+The portal has no staff route.
+**Tests:** `tests/auth/test_patient_portal_session.py`, with real JWT validation:
+login to logout across every `/api/me` route, refusal of a platform JWT, and the
+exact list of public routes.
+
+---
+
+### DEF-014 — Patient portal: unlimited sign-in attempts on MRN + birth date  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** 50 wrong birth dates in a row for one MRN give 50 times 401. The
+birth date is the only secret, so it can be enumerated.
+**Root cause:** no attempt limit in `routers/auth.py`.
+**Fix:** failures are counted per MRN in the portal's SQLite database
+(`login_failures`). After 5 wrong answers the MRN is blocked for 15 minutes, then
+twice as long after each further wrong answer, up to 24 hours; failures are
+forgotten 24 hours after the block ends. A guesser gets about 7 dates a day. A
+blocked sign-in answers 429 with `Retry-After`, identical whether or not the MRN
+exists and whether or not the answer was right.
+
+- *Bypass:* no header or address is used. The MRN must match one of the
+  patient's identifiers as typed, because a FHIR search also finds `MRN-001,x`,
+  and each such form would have had its own count.
+- *Outage:* an OpenMRS answer other than 200 is a 503 and costs no attempt. It
+  used to be reported as "Invalid credentials".
+- *What an attacker can lock out:* the sign-in of an MRN they know, one MRN at a
+  time. Open sessions keep working. Nothing they do blocks other patients.
+- *Not covered:* a few guesses on each of many MRNs. A limit per address would
+  lock out everyone behind the same proxy or hospital network.
+
+**Tests:** `tests/unit/patient-portal/test_login_limit.py`; e2e S9.10.
+
+---
+
+### DEF-015 — Patient portal: an upstream failure is shown as an empty record  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** when OpenMRS, OpenELIS or the RIS fails, `/api/me/allergies`,
+`/diagnoses`, `/appointments`, `/results` and `/imaging` answer 200 with `[]`, and
+the page says "No allergies recorded".
+**Root cause:** `_fhir_get` returned `{}` and `proxy.get` returned `None` on any
+error, and callers read both as "nothing on record".
+**Fix:** a failed read is a 503. In `/api/me/summary` the counter of the failed
+source is `null` and the others are still served. A RIS 404 on a report still
+means "no report yet". The page says "Could not load your allergies. This does
+not mean there are none" in the section concerned.
+**Tests:** `tests/unit/patient-portal/test_upstream_failures.py`. The page itself
+has no automated test; it was checked by hand in a browser with fake upstreams.
+**Consequence to expect:** reads that never worked in the deployed stack now show
+as unavailable instead of empty.
 
 ---
 
