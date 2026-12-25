@@ -39,6 +39,10 @@ TIMEOUT = httpx.Timeout(8.0)
 class ProcessingError(Exception):
     """Handling failed (AE). The text is shown to the sender and stored."""
 
+    def __init__(self, text: str, http_status: int | None = None):
+        super().__init__(text)
+        self.http_status = http_status
+
 
 class UnusableMessage(Exception):
     """The message cannot be handled as it is (AR)."""
@@ -89,7 +93,7 @@ async def _request(system: str, method: str, url: str, **kwargs) -> dict:
     except httpx.HTTPError as e:
         raise ProcessingError(f"{system} unreachable ({type(e).__name__})") from e
     if not r.is_success:
-        raise ProcessingError(f"{system} answered HTTP {r.status_code}")
+        raise ProcessingError(f"{system} answered HTTP {r.status_code}", r.status_code)
     try:
         return r.json()
     except ValueError as e:      # a login page, for example
@@ -176,6 +180,44 @@ async def handle_a08_update(parsed: dict):
     await _ensure_patient(parsed)
 
 
+async def _find_master_id(mrn: str) -> str | None:
+    """Search the MPI for the active patient holding this MRN. Returns its id or None."""
+    bundle = await _request("MPI", "GET", f"{MPI_BASE_URL}/fhir/Patient",
+                            params={"identifier": mrn})
+    entries = bundle.get("entry", [])
+    return entries[0]["resource"]["id"] if entries else None
+
+
+async def _merge_in_mpi(surviving_mrn: str, deprecated_mrn: str, msg_id: int) -> None:
+    """Merge the retired patient into the surviving one, unless already done."""
+    survivor = await _find_master_id(surviving_mrn)
+    if not survivor:
+        raise ProcessingError("Surviving patient (PID-3) not found in the MPI")
+
+    retired = await _find_master_id(deprecated_mrn)
+    if not retired:
+        # Once merged, a patient is no longer found by MRN. If an earlier attempt
+        # at this message had found it, its id tells whether the merge is done
+        # (answer lost, or merged by an administrator since).
+        with get_db() as db:
+            known = db.execute("SELECT ref_id FROM messages WHERE id=?", (msg_id,)).fetchone()
+        if known["ref_id"]:
+            patient = await _request("MPI", "GET", f"{MPI_BASE_URL}/api/patients/{known['ref_id']}")
+            if patient.get("merged_into") == survivor:
+                return
+        raise ProcessingError("Retired patient (MRG-1) not found in the MPI")
+
+    with get_db() as db:
+        db.execute("UPDATE messages SET ref_id=? WHERE id=?", (retired, msg_id))
+    try:
+        await _request("MPI", "POST", f"{MPI_BASE_URL}/api/patients/{survivor}/merge",
+                       json={"merge_id": retired})
+    except ProcessingError as e:
+        if e.http_status == 403:
+            raise ProcessingError("Merge refused by the MPI: needs an administrator", 403) from e
+        raise
+
+
 async def _merge_in_openmrs(surviving_mrn: str, deprecated_mrn: str) -> None:
     surviving_uuid = await _find_patient_uuid(surviving_mrn)
     deprecated_uuid = await _find_patient_uuid(deprecated_mrn)
@@ -202,9 +244,8 @@ async def handle_a40_merge(parsed: dict) -> str | None:
     if not deprecated_mrn or parsed["_segments"].count("MRG") > 1:
         raise UnusableMessage("A merge needs exactly one retired patient (MRG-1)")
 
-    # 1. Notify MPI to merge cross-references
-    await _request("MPI", "POST", f"{MPI_BASE_URL}/api/crossref/merge",
-                   json={"surviving_mrn": surviving_mrn, "deprecated_mrn": deprecated_mrn})
+    # 1. Merge in the MPI (admin only today: refused for the hl7 service account)
+    await _merge_in_mpi(surviving_mrn, deprecated_mrn, parsed["_msg_id"])
 
     # 2. FHIR $merge on OpenMRS. The MPI owns identity: once it has merged, the
     #    message is handled, and what OpenMRS answered is kept on the stored row.
