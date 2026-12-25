@@ -19,7 +19,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - RIS: `POST /api/reports/{id}/addendum` to correct or complete a final report; author, time and text are kept in `report_addenda` and the original text is never rewritten
 - RIS: `GET /api/reports/{id}`; single reports are readable by the `internal-sync` machine role
 - RIS: `/api/health` reports `hub_notifications_pending`
-- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order. No service consumes it yet
+- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order
+- integration-hub: event `observation.synced`, published for each HL7 result filed in OpenMRS
 
 ### Changed
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
@@ -58,6 +59,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-016: patients, lab orders, results, imaging studies and AI results that could not be delivered are retried, then recorded as failed, instead of being lost or audited "ok"
 - DEF-017: radiology reports reach OpenMRS with their text and under the right patient, once per report, addenda included; an unknown patient is a failure to retry
 - DEF-018: hl7 stores every inbound message and acknowledges what really happened (`AA` handled, `AE` failed, `AR` refused); ORU^R01 observations are no longer dropped; a message sent again is handled once
+- DEF-044: results received as HL7 ORU^R01 are filed in OpenMRS by the integration hub, one Observation per OBX. A result that OpenMRS cannot hold unchanged (unknown code, unit other than the one of its concept, qualitative or "<10" value for a numeric concept, withdrawn or pending status) is refused and shown as failed in the hub's audit log
+- DEF-044: radiology reports carry a concept that OpenMRS knows, and an impression longer than 1024 characters stays readable in full as a linked Observation
 - DEF-019: hl7 reads the character set given in MSH-18, falls back to UTF-8 then Windows-1252 without it, and no longer loses messages sent back to back without the optional CR
 - DEF-021: hl7 sends ADT^A40 merges to the route the MPI really has, and a merge that fails is now visible (message in error, `AE`). Merges stay refused by the MPI (403) until the owner decides whether the hl7 service account may merge
 - DEF-022: a duplicate confirmed in the MPI review queue stayed as two active records, and the audit trail recorded whatever reviewer name the caller typed. Pending pairs of a merged record now move to the surviving one

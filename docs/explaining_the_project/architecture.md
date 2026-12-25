@@ -60,7 +60,8 @@ All inter-service communication uses Redis Streams with consumer groups.
 | `patient.synced` | MPI | Analytics, HL7 |
 | `lab_order.routed` | Integration Hub | HL7, Analytics |
 | `lab_result.ready` | Integration Hub | HL7, Patient Portal |
-| `observation.received` | HL7 | Analytics (counters only) |
+| `observation.received` | HL7 | Integration Hub, Analytics (counters only) |
+| `observation.synced` | Integration Hub | Analytics (counters only) |
 | `patient.merged` | HL7 | Analytics (counters only) |
 | `dicom.stored` | Integration Hub | AI Controller, Analytics |
 | `radiology.report.ready` | RIS | HL7, Patient Portal |
