@@ -85,6 +85,9 @@
 | DEF-034 | `openhis-admin-spa` accepts any redirect address | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
 | DEF-035 | User management always refused by Keycloak | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
 | DEF-036 | Deactivating one user archives every Odoo user | `FIXED 2026-12-25 — unit tests` | fix/keycloak-realm-hardening |
+| DEF-013 | Patient portal: every `/api/me` call is 401 right after a successful login | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/portal-session-auth` |
+| DEF-014 | Patient portal: unlimited sign-in attempts on MRN + birth date | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/portal-session-auth` |
+| DEF-015 | Patient portal: an upstream failure is shown as an empty record | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/portal-session-auth` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

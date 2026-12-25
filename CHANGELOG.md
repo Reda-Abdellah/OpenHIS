@@ -15,6 +15,9 @@ database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
 to keep reading values it encrypted, copy the old `encryption.key` and
 `encryption.vector` into the file in the `openmrs-data` volume.
 
+### Changed
+- patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
+
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
 - DEF-031: the shared Postgres initialises with any `POSTGRES_USER` and uses `MPI_DB_PASS`
@@ -29,10 +32,13 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-035: users can be managed from the admin dashboard
 - DEF-036: deactivating one user no longer archives every Odoo user
 - CI: the unit job no longer fails on the MPI bus tests; the smoke and e2e jobs follow the quickstart path and can be run on demand
+- DEF-013: patient-portal sessions work when `KEYCLOAK_URL` is set — `/api/me` is protected by the portal session instead of the JWT middleware, which rejected every session token
+- DEF-015: the patient portal no longer shows "No allergies recorded" (or an empty list of results, imaging, diagnoses or appointments) when the source system failed; the page says the section could not be loaded
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
 - DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
+- DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
 
 ---
 

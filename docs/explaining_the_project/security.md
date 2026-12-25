@@ -80,6 +80,11 @@ above covers what *you* still have to do per deployment:
   unless `ENV=development`, so the bypass cannot reach staging or
   production containers.
 
+- **Patient-portal sign-in limit** — 5 wrong birth dates block an MRN for
+  15 minutes, doubling up to 24 hours. This slows guessing against one patient;
+  it does not stop a few guesses on each of many MRNs. MRN + birth date is weak
+  authentication: keep the portal on a trusted network.
+
 ## Reporting Vulnerabilities
 
 See [SECURITY.md](../../SECURITY.md) at the repo root and the
