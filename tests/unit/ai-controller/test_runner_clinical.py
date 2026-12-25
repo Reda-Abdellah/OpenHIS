@@ -178,6 +178,38 @@ async def test_process_output_risk_score_none_when_absent(fresh_db, tmp_path):
     assert summary["risk_score"] is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result, expected", [
+    ({"critical": True, "normal": False}, (False, True)),
+    ({"impression": "Model crashed halfway"}, (None, None)),
+    ({"normal": "false"}, (None, None)),
+])
+async def test_process_output_never_assumes_a_normal_result(fresh_db, tmp_path, result, expected):
+    """A pipeline that does not say "normal" used to be shown as Normal, in green."""
+    import runner
+    from database import get_db
+    import uuid
+
+    runner.JOBS_DATA_DIR = str(tmp_path)
+    job_id = str(uuid.uuid4())
+    with get_db() as db:
+        db.execute(
+            "INSERT INTO jobs (id,pipeline_id,series_uid,study_uid,status,trigger_type,created_at)"
+            " VALUES (?,'poc-xray','','','RUNNING','AUTO','2026-01-01T00:00:00+00:00')",
+            (job_id,),
+        )
+    output_dir = tmp_path / job_id / "output"
+    output_dir.mkdir(parents=True)
+    (output_dir / "result.json").write_text(json.dumps(result))
+
+    await runner._process_output(job_id)
+
+    with get_db() as db:
+        row = db.execute("SELECT result_summary FROM jobs WHERE id=?", (job_id,)).fetchone()
+    summary = json.loads(row["result_summary"])
+    assert (summary["normal"], summary["critical"]) == expected
+
+
 # ── run_job dispatch ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio

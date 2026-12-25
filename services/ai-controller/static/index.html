@@ -203,6 +203,7 @@ function resultBadge(summary){
   const s=typeof summary==='string'?JSON.parse(summary):summary;
   let out='';
   if(s.critical)      out='<span class="badge b-critical">CRITICAL</span>';
+  else if(s.normal==null) out='<span class="badge b-manual" title="The pipeline did not say whether the result is normal">Undetermined</span>';
   else if(!s.normal)  out='<span class="badge b-abnormal">Abnormal</span>';
   else                out='<span class="badge b-normal">Normal</span>';
   if(s.risk_score!=null) out+=` <span class="badge b-manual" title="Risk score">⚠ ${(s.risk_score*100).toFixed(0)}%</span>`;
