@@ -194,7 +194,7 @@ async def count_active_visits() -> int:
     """Number of visits not ended yet. Only the REST API can filter on that."""
     hdrs = await _auth_headers()
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{OPENMRS_URL}/openmrs/ws/rest/v1/visit",
+        r = await c.get(f"{_REST}/visit",
                         params={"includeInactive": "false", "totalCount": "true",
                                 "limit": 1, "v": "custom:(uuid)"},
                         headers={**hdrs, "Accept": "application/json"})
