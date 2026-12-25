@@ -41,20 +41,26 @@ services:
   # because its JVM resolves only `localhost` (jdk.net.hosts.file →
   # nginx); the nginx route is subnet-restricted.
   #
-  # In-memory H2: the store holds FHIR *projections* of clinlims data —
-  # the OpenELIS Postgres remains the system of record. For deployments
-  # that must survive restarts, switch to a Postgres-backed HAPI.
+  # The store holds FHIR *projections* of clinlims data, and OpenELIS does
+  # not write them again: they are kept in the shared Postgres, in the
+  # `hapi_fhir` database, which `make backup` covers.
   # ─────────────────────────────────────────────────────────────────────────
   oe-fhir-store:
     image: hapiproject/hapi:v8.6.5-1
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       hapi.fhir.fhir_version: R4
       # Publish the public URL (via nginx) so OE can follow
       # CapabilityStatement/Bundle "link" hrefs it cannot resolve by
       # container hostname.
       hapi.fhir.server_address: http://localhost/oe-fhir-store/fhir
-      spring.datasource.url: "jdbc:h2:mem:hapi-oe;DB_CLOSE_DELAY=-1"
-      spring.datasource.driver-class-name: org.h2.Driver
+      spring.datasource.url: jdbc:postgresql://postgres:5432/hapi_fhir
+      spring.datasource.username: ${POSTGRES_USER:-orthanc}
+      spring.datasource.password: ${POSTGRES_PASSWORD:-orthanc}
+      spring.datasource.driver-class-name: org.postgresql.Driver
+      spring.jpa.properties.hibernate.dialect: ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect
       # OE writes resources that reference entities living only in
       # clinlims — don't reject them.
       hapi.fhir.allow_external_references: "true"
