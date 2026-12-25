@@ -460,8 +460,9 @@ def latest_event_id(admin_client: httpx.Client) -> str:
 # ── Docker availability (Scenario 6) ────────────────────────────────────────
 
 @pytest.fixture(scope="session")
-def hub_client_secret() -> str:
-    return env_secret("INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
+def stack_secret():
+    """stack_secret(name, dev_default): a value the running stack was given."""
+    return env_secret
 
 
 @pytest.fixture(scope="session")

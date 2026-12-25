@@ -447,6 +447,9 @@ a recreated service is followed to its new address.
 **Fix:** mount the `oauth2login` module in `/openmrs/distribution/openmrs_modules`
 and let OpenMRS create its own runtime properties. The mounted file also gave
 every site the same, public `encryption.key`.
+**Also fixed:** the image moved to `authentication` 2.6.0 while only 2.2.0 was
+masked. That module conflicts with `oauth2login`: every sign-in, of users and of
+services, was refused (302 to the login page).
 **Also fixed:** the image created 50 fictitious patients on the first boot, which
 took it past the health limit (`make up` failed after 13 minutes). None are
 created now, and the limit is 30 minutes.
@@ -485,6 +488,19 @@ refuses writes instead (`noeviction`).
 **Known gap:** `ai-controller` still has no `REDIS_URL`, see DEF-041.
 **Tests:** `tests/unit/sdk/test_bus.py`, `tests/unit/platform/test_bus_wiring.py`,
 e2e S1.6 and S1.7
+
+---
+
+### DEF-048 — OpenELIS keeps the public admin password, and refuses the hub  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `laboratory` profile set up with `opm init`
+**Symptom:** patients registered in the MPI never reach OpenELIS (401), while
+`admin` / `adminADMIN!` opens OpenELIS on every site.
+**Root cause:** `OPENELIS_PASSWORD` was passed as `DEFAULT_PW`, which the image ignores.
+Hidden until now by DEF-030.
+**Fix:** one-shot `openelis-init` replaces the password, only while it is still
+the public one.
+**Tests:** `tests/unit/platform/test_env_wiring.py`, e2e S1.6
 
 ---
 

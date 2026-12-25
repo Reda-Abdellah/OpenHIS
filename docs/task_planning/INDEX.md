@@ -80,6 +80,7 @@
 | DEF-037 | OpenMRS exits at startup with the current image | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 | DEF-038 | OpenELIS never starts on a fresh install | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 | DEF-039 | Services started before Redis never receive events | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-048 | OpenELIS keeps the public admin password, and refuses the hub | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
