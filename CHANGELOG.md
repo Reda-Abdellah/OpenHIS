@@ -61,7 +61,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
 - DEF-035: users can be managed from the admin dashboard
 - DEF-036: deactivating one user no longer archives every Odoo user
-- CI: the unit job no longer fails on the MPI bus tests; the smoke and e2e jobs follow the quickstart path and can be run on demand
+- CI: the unit job no longer fails on the MPI bus tests
 - DEF-013: patient-portal sessions work when `KEYCLOAK_URL` is set — `/api/me` is protected by the portal session instead of the JWT middleware, which rejected every session token
 - DEF-015: the patient portal no longer shows "No allergies recorded" (or an empty list of results, imaging, diagnoses or appointments) when the source system failed; the page says the section could not be loaded
 - DEF-026: a report created directly as FINAL now gets `finalized_at`, completes its order and notifies the integration hub, like one finalised with `PUT`
