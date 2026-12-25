@@ -14,6 +14,7 @@ Covers:
             (DEF-008 fixed — outbound store path now uses the shared PID parser)
   ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
   ✅ S7.9 — results of an inbound ORU^R01 reach OpenMRS through the hub (DEF-044)
+  ✅ S7.10 — inbound ADT registers, admits, updates and discharges in OpenMRS (DEF-050)
 """
 import socket
 import time
@@ -186,3 +187,55 @@ class TestS7_HL7_KnownDefects:
         body = r.json()
         assert body.get("patient_id") == "E2E-HL7-A04"
         assert body.get("patient_name")  # non-empty
+
+
+class TestS7_HL7_Admissions:
+
+    def test_s7_10_inbound_adt_is_applied_in_openmrs(self, hl7_api, openmrs_patient, fresh_mrn):
+        """One stay, read back from OpenMRS after each message."""
+        def send(event, name, birth, sex=""):
+            r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
+                rf"MSH|^~\&|E2EADT|HOSP|OPENHIS|HOSP|20260101080000||ADT^{event}|E2E-{time.time_ns()}|P|2.5",
+                f"EVN|{event}|20260101080000",
+                f"PID|1||{fresh_mrn}^^^HOSP^MR||{name}||{birth}|{sex}",
+                "PV1|1|I",
+            ])}, timeout=40)
+            assert r.status_code == 202, r.text
+            return r.json()["ack"]
+
+        def openmrs(path, **params):
+            r = httpx.get(f"{PORTAL}/openmrs/ws/{path}", params=params,
+                          headers=openmrs_patient["headers"], timeout=30)
+            assert r.status_code == 200, r.text[:200]
+            return r.json()
+
+        def patient():
+            (entry,) = openmrs("fhir2/R4/Patient", identifier=fresh_mrn)["entry"]
+            p = entry["resource"]
+            return p["id"], p["name"][0]["family"], p["birthDate"], p["gender"]
+
+        def visits():
+            return openmrs("rest/v1/visit", patient=patient()[0],
+                           includeInactive="true", v="default")["results"]
+
+        ack = send("A04", "E2EBEFORE^Adele", "19800517", "F")
+        assert "MSA|AA|" in ack, ack
+        assert patient()[1:] == ("E2EBEFORE", "1980-05-17", "female")
+        assert visits() == []
+
+        for _ in range(2):      # the second one must not open another visit
+            ack = send("A01", "E2EBEFORE^Adele", "19800517", "F")
+            assert "MSA|AA|" in ack, ack
+        assert [v["stopDatetime"] for v in visits()] == [None]
+
+        ack = send("A08", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AA|" in ack, ack
+        assert patient()[1:] == ("E2EAFTER", "1981-06-18", "female")
+
+        ack = send("A03", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AA|" in ack, ack
+        (visit,) = visits()
+        assert visit["stopDatetime"]
+
+        ack = send("A03", "E2EAFTER^Adele", "19810618")
+        assert "MSA|AR|" in ack, ack
