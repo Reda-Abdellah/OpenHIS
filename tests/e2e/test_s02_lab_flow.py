@@ -114,7 +114,7 @@ class TestS2_KnownDefects:
             for e in events
         )
 
-    def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, openmrs_patient):
+    def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, openmrs_patient, openelis_store):
         """
         The hub polls OpenELIS's FHIR store for final reports and pushes
         them to OpenMRS (bearer machine token — DEF-011 fixed).
@@ -142,7 +142,7 @@ class TestS2_KnownDefects:
             "subject": {"reference": f"Patient/{subject_uuid}"},
         }
         r = httpx.post(
-            "http://localhost/oe-fhir-store/fhir/DiagnosticReport",
+            f"{openelis_store}/DiagnosticReport",
             json=dr, headers={"Content-Type": "application/fhir+json"},
             timeout=15,
         )

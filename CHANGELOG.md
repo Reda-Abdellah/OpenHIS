@@ -93,6 +93,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
 - DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
 - DEF-020: the hl7 HTTP API answered without a token because `KEYCLOAK_URL` was missing from its container; it is now set, and the service refuses to start without it
+- DEF-057: the laboratory FHIR store no longer answers without a token to IPv6 clients of the server. **Existing sites** must run `opm nginx`, then `make restart SVC=nginx`
 
 ---
 

@@ -93,4 +93,5 @@ Total runtime: ~13 seconds against a running stack.
 | `orthanc` | function | `httpx.Client` against `/orthanc` (sends the admin bearer token — the nginx njs guard gates `/orthanc/` behind `auth_request /_auth/radiologist`) |
 | `fresh_mrn` | function | New `E2E-XXXXXXXXXX` MRN |
 | `docker_available` | session | `bool` — True iff `docker ps` works without sudo |
+| `openelis_store` | session | Base URL of the OpenELIS FHIR store; skips without docker |
 | `wait_for_event(admin_client, type, *, timeout, since_id)` | helper | Poll `/admin/api/events/recent` |

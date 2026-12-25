@@ -7,7 +7,9 @@ The secrets written by `opm init` must reach the containers.
   mpi role the password the mpi service connects with.
 - `opm demo-render` must not render a realm that contradicts an existing .env.
 """
+import ipaddress
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -114,6 +116,27 @@ def test_openelis_does_not_wait_for_a_probe_that_cannot_run():
     assert "healthcheck" not in _profile_service("laboratory", "oe-fhir-store")
     waits = _profile_service("laboratory", "openelis")["depends_on"]
     assert waits["oe-fhir-store"]["condition"] == "service_started"
+
+
+def test_machine_only_fhir_routes_refuse_the_docker_gateway(tmp_path):
+    """DEF-057: Docker gives its gateway's address to IPv6 clients of the host."""
+    import nginx_gen
+    conf = nginx_gen.render(["emr", "laboratory"], tmp_path / "nginx.conf")
+
+    def allowed(location: str, client: str) -> bool:
+        block = conf.split(f"location {location} {{")[1].split("}")[0]
+        for verb, who in re.findall(r"^\s*(allow|deny)\s+(\S+);", block, re.M):
+            if who == "all" or ipaddress.ip_address(client) in ipaddress.ip_network(who):
+                return verb == "allow"
+        return True
+
+    subnet = ipaddress.ip_network(yaml.safe_load(
+        (REPO_ROOT / "compose" / "base.yml").read_text()
+    )["networks"]["openhis-net"]["ipam"]["config"][0]["subnet"])
+    for location in ("/oe-fhir-store/", "/openelis-fhir/"):
+        assert allowed(location, str(subnet[19])), "OpenELIS needs this route"
+        assert not allowed(location, str(subnet[1])), f"{location} is open to the host's network"
+        assert not allowed(location, "192.168.1.20")
 
 
 def test_nginx_starts_without_its_upstreams(tmp_path):

@@ -186,6 +186,7 @@ of the DICOM store)
 | S4.7 | No token → `GET /orthanc/system` | 401 (njs gate fails closed) | 200 / 5xx (DICOM store exposed — **critical**) |
 | S4.8 | `admin_token` → `GET /orthanc/system` | 200 + `Version` key (admin passes every guard) | 401 / 403 |
 | S4.9 | `e2e-patient-sa` token → `GET /orthanc/system` | 403 (valid signature, wrong role) | 200 (fail-open — **critical**) / 401 (gate misreads a valid token); self-skips if the patient SA unexpectedly carries a gate-passing role |
+| S4.10 | No token → `GET /oe-fhir-store/fhir/metadata` and `/openelis-fhir/metadata`, from the host | 403 (containers only) | 200 (laboratory data exposed — **critical**) |
 
 ---
 
