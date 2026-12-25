@@ -30,13 +30,16 @@ def upstream(keycloak):
 
 CALLS = [
     ("openmrs", "get_recent_patients", ()),
-    ("openmrs", "get_active_service_requests", ()),
+    ("openmrs", "get_service_requests", (0,)),
+    ("openmrs", "get_resource", ("Patient", "p-1")),
+    ("openmrs", "get_order", ("sr-1",)),
     ("openmrs", "post_diagnostic_report", ({"resourceType": "DiagnosticReport"},)),
     ("openmrs", "find_patient_uuid", ("MRN-1",)),
     ("openmrs", "find_concepts", ("LOINC", "718-7")),
     ("openmrs", "delete_resource", ("Observation", "o-1")),
     ("openelis", "upsert_patient", (PATIENT,)),
-    ("openelis", "create_service_request", (ORDER,)),
+    ("openelis", "put_service_request", (ORDER, "oe-1")),
+    ("openelis", "get_linked_patient_id", ("p-1",)),
     ("openelis", "get_completed_reports", ()),
     ("openelis", "get_diagnostic_report", ("dr-1",)),
     ("openmrs", "count_resources", ("Patient",)),
@@ -59,32 +62,24 @@ def test_unreachable_raises(adapters, upstream, app, name, args):
         asyncio.run(getattr(adapters[app], name)(*args))
 
 
-@pytest.mark.parametrize("app,name", [
-    ("openmrs", "get_recent_patients"),
-    ("openmrs", "get_active_service_requests"),
-    ("openelis", "get_completed_reports"),
+@pytest.mark.parametrize("app,name,args", [
+    ("openmrs", "get_recent_patients", ()),
+    ("openmrs", "get_service_requests", (0,)),
+    ("openelis", "get_completed_reports", ()),
 ])
-def test_empty_bundle_is_not_an_error(adapters, upstream, app, name):
+def test_empty_bundle_is_not_an_error(adapters, upstream, app, name, args):
     upstream.route().mock(return_value=httpx.Response(200, json={"resourceType": "Bundle"}))
-    assert asyncio.run(getattr(adapters[app], name)()) == []
+    assert asyncio.run(getattr(adapters[app], name)(*args)) == []
 
 
-def test_order_is_not_created_when_the_duplicate_lookup_failed(adapters, upstream):
-    """Creating blindly after a failed lookup is how a retry makes duplicates."""
-    upstream.get(f"{OE}/ServiceRequest").mock(return_value=httpx.Response(503))
-    create = upstream.post(f"{OE}/ServiceRequest").mock(
-        return_value=httpx.Response(201, json={"id": "oe-1"}))
-    with pytest.raises(httpx.HTTPStatusError):
-        asyncio.run(adapters["openelis"].create_service_request(ORDER))
-    assert not create.called
-
-
-def test_order_created_with_an_empty_body_is_a_success(adapters, upstream):
-    """OpenELIS answers 201 with no body: raising here would create it twice."""
-    upstream.get(f"{OE}/ServiceRequest").mock(return_value=httpx.Response(200, json={}))
-    upstream.post(f"{OE}/ServiceRequest").mock(return_value=httpx.Response(
-        201, headers={"Location": f"{OE}/ServiceRequest/oe-7/_history/1"}))
-    assert asyncio.run(adapters["openelis"].create_service_request(ORDER)) == "oe-7"
+def test_an_order_sent_twice_is_one_order(adapters, upstream):
+    """The answer to the first call can be lost. No search is needed: the order
+    keeps the id it has in OpenMRS."""
+    put = upstream.put("http://oe-fhir-store:8080/fhir/ServiceRequest/sr-1").mock(
+        return_value=httpx.Response(200, json={"id": "sr-1"}))
+    for _ in range(2):
+        assert asyncio.run(adapters["openelis"].put_service_request(ORDER, "oe-1")) == "sr-1"
+    assert put.call_count == upstream.calls.call_count == 2
 
 
 def test_patient_without_identifier_raises(adapters):

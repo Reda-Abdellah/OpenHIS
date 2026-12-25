@@ -89,47 +89,19 @@ def _events_by_type(captured: list[tuple[str, dict]]) -> dict[str, dict]:
     return {event_type: payload for event_type, payload in captured}
 
 
-SR = {
-    "id": "omrs-sr-1",
-    "resourceType": "ServiceRequest",
-    "status": "active",
-    "intent": "order",
-    "subject": {"reference": "Patient/p-1"},
-    "code": {"coding": [{"system": "http://loinc.org", "code": "2160-0",
-                         "display": "Creatinine"}]},
-}
-
-
 # ── worker (OpenMRS → OpenELIS poll path) ───────────────────────────────────
 
 
 class TestWorkerLabOrderRouted:
-    def test_lab_order_routed_exact_field_set(self, worker, monkeypatch):
-        published = _capture_publishes(monkeypatch, worker.bus)
-        _silence_audit(monkeypatch, worker.audit)
-
-        async def fake_orders() -> list[dict]:
-            return [dict(SR)]
-
-        async def fake_create(sr: dict) -> str:
-            return "oe-77"
-
-        monkeypatch.setattr(
-            worker.openmrs, "get_active_service_requests", fake_orders)
-        monkeypatch.setattr(
-            worker.openelis, "create_service_request", fake_create)
-
-        assert asyncio.run(worker._sync_orders()) == 1
-
-        events = _events_by_type(published)
-        assert "lab_order.routed" in events
-        payload = events["lab_order.routed"]
+    def test_lab_order_routed_exact_field_set(self, world, start):
+        hub = start()
+        hub.poll()
+        (payload,) = [p for t, p in hub.published if t == "lab_order.routed"]
         assert set(payload) == LAB_ORDER_ROUTED_FIELDS, (
             "worker lab_order.routed payload drifted — update the "
             "consumer contracts before changing this"
         )
-        assert payload["omrs_id"] == "omrs-sr-1"
-        assert payload["oe_id"] == "oe-77"
+        assert payload["omrs_id"] == "ORDER-1"
 
 
 class TestWorkerLabResultReady:

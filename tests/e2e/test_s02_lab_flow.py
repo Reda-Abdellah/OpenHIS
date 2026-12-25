@@ -3,27 +3,17 @@ Scenario 2 — Laboratory Order & Result Flow
 
 Mirrors SCENARIO 2 in docs/verification_and_validation/v-and-v-scenario.md.
 
-The canonical lab flow requires both OpenMRS and OpenELIS to be logged into
-via credentials we don't have in the automated test environment. What we CAN
-exercise automatically:
-
 Covers:
   ✅ S2.1 — integration-hub /api/atomfeed/status is queryable
   ✅ S2.2 — integration-hub /api/atomfeed/trigger accepts the request
   ✅ S2.3 — integration-hub /api/events/report-final queues a payload
   ✅ S2.4 — hub audit captures the queued event (within 5s)
-  ✅ S2.5 — ServiceRequest flow OpenMRS → OpenELIS
+  ✅ S2.5 — an order placed in OpenMRS reaches the FHIR store of OpenELIS
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
-
-DEF-001 (adapter health checks required a Keycloak token) is fixed — the
-hub now probes unauthenticated liveness endpoints, so the former xfail
-markers on S2.5/S2.6 have been removed. If a live `make e2e` still shows
-these failing, the residual blocker is the worker DATA path (OpenMRS 302s
-the hub's service-account bearer on FHIR reads/writes) — that is a
-separate defect, not DEF-001.
 """
 import time
 
+import httpx
 import pytest
 
 
@@ -93,26 +83,53 @@ class TestS2_LabFlow:
         pytest.fail("No DiagnosticReport audit row or retry-queue growth within 6s")
 
 
-class TestS2_KnownDefects:
+def wait_for_audit(hub_api, resource_id: str, **expected) -> dict:
+    """Trigger poll cycles until the hub has written this audit row, 90 s at most:
+    a first attempt can fail and wait 15 s in the retry queue."""
+    deadline = time.monotonic() + 90
+    last_trigger, rows = 0.0, []
+    while time.monotonic() < deadline:
+        if time.monotonic() - last_trigger > 10:
+            hub_api.post("/atomfeed/trigger")
+            last_trigger = time.monotonic()
+        events = hub_api.get("/audit", params={"limit": 200}).json()["events"]
+        rows = [e for e in events if e["resource_id"] == resource_id]
+        for row in rows:
+            if all(row[k] == v for k, v in expected.items()):
+                return row
+        time.sleep(2)
+    pytest.fail(f"no audit row {expected} for {resource_id} within 90s, only {rows}")
 
-    @pytest.mark.xfail(
-        reason="Seed gap: DEF-011 is fixed (the worker's OpenMRS poll now "
-               "authenticates), but OpenMRS's fhir2 module does not support "
-               "POST ServiceRequest, so the suite cannot create the active "
-               "lab order this test needs. Auto-promotes on a stack where a "
-               "clinician (or a REST-order seeding step) has placed an order.",
-        strict=False,
-    )
-    def test_s2_5_openmrs_to_openelis_service_request(self, hub_api):
-        r = hub_api.get("/audit", params={"limit": 50})
-        events = r.json().get("events", [])
-        # Worker writes direction="omrs→oe" (short form) on successful routing.
-        assert any(
-            e["resource_type"] == "ServiceRequest"
-            and e["direction"] == "omrs→oe"
-            and e["status"] == "ok"
-            for e in events
-        )
+
+class TestS2_BetweenOpenMRSAndOpenELIS:
+
+    HAEMOGLOBIN = "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # LOINC 718-7
+    ECG         = "161157AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+    def test_s2_5_openmrs_to_openelis_service_request(
+            self, hub_api, openmrs_patient, place_openmrs_order, openelis_store):
+        """DEF-052: an order is stored for the right OpenELIS patient. That
+        OpenELIS makes a laboratory order from it is not tested: it does not yet.
+        """
+        order = place_openmrs_order(self.HAEMOGLOBIN, urgency="STAT")
+        ecg = place_openmrs_order(self.ECG)
+        wait_for_audit(hub_api, order, resource_type="ServiceRequest",
+                       direction="omrs→oe", status="ok")
+
+        def read(path: str) -> dict:
+            r = httpx.get(f"{openelis_store}/{path}", timeout=15)
+            assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+            return r.json()
+
+        stored = read(f"ServiceRequest/{order}")
+        assert (stored["status"], stored["priority"]) == ("active", "stat")
+        assert "718-7" in [c["code"] for c in stored["code"]["coding"]]
+        patient = read(stored["subject"]["reference"])
+        assert openmrs_patient["uuid"] in [i["value"] for i in patient["identifier"]]
+
+        # OpenMRS classes an ECG with the laboratory tests. It is not one.
+        wait_for_audit(hub_api, ecg, event_type="order_not_routed")
+        assert httpx.get(f"{openelis_store}/ServiceRequest/{ecg}", timeout=15).status_code == 404
 
     def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, openmrs_patient, openelis_store):
         """

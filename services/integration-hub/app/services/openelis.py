@@ -104,32 +104,6 @@ async def _create_patient(patient: dict) -> str:
         return oe_id
 
 
-async def create_service_request(sr: dict) -> str:
-    """
-    Submit a lab order (ServiceRequest) to OpenELIS.
-    Returns the OpenELIS resource id; raises on failure.
-    """
-    hdrs = await _auth_headers()
-    async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
-        identifiers = sr.get("identifier", [])
-        if identifiers:
-            r = await c.get(f"{_FHIR}/ServiceRequest",
-                            params={"identifier": identifiers[0].get("value", "")},
-                            headers=hdrs)
-            r.raise_for_status()   # unknown ≠ absent: creating now could duplicate
-            entries = r.json().get("entry", [])
-            if entries:
-                oe_id = entries[0]["resource"]["id"]
-                log.debug(f"ServiceRequest/{oe_id} already in OpenELIS — skipping")
-                return oe_id
-
-        r = await c.post(f"{_FHIR}/ServiceRequest", json=sr, headers=hdrs)
-        r.raise_for_status()
-        oe_id = created_id(r, "ServiceRequest")
-        log.info(f"OpenELIS ServiceRequest/{oe_id} created")
-        return oe_id
-
-
 # OpenELIS's own FHIR servlet handles only [Observation, Organization,
 # Patient, Practitioner] — DiagnosticReports produced by the LIS surface
 # ONLY on its backing FHIR store (write-through by RegisterFhirHooksTask;
@@ -174,6 +148,34 @@ async def _find_linked_patient(openmrs_id: str) -> Optional[dict]:
     return found[0] if found else None
 
 
+async def get_linked_patient_id(openmrs_id: str) -> str:
+    """OpenELIS id of an OpenMRS patient. Raises LookupError when it is not
+    certain who that is."""
+    patient = await _find_linked_patient(openmrs_id)
+    # OpenELIS deactivates a record that it merged into another one, or deleted.
+    if patient is None or patient.get("active") is False:
+        raise LookupError("no active OpenELIS patient is linked to this OpenMRS patient")
+    return patient["id"]
+
+
+async def put_service_request(sr: dict, patient_id: str) -> str:
+    """Store an OpenMRS lab order for this OpenELIS patient. Returns its id, the
+    one it has in OpenMRS: storing it again does not make a second one.
+
+    It goes to the FHIR store, the FHIR servlet of OpenELIS does not take orders.
+    OpenELIS makes no order of its own from it: see DEF-052 in the defect report.
+    """
+    # What only makes sense inside OpenMRS is left out.
+    order = {k: v for k, v in sr.items() if k not in ("meta", "text", "encounter", "requester")}
+    order["subject"] = {"reference": f"Patient/{patient_id}"}
+    if requester := sr.get("requester", {}).get("display"):
+        order["requester"] = {"display": requester}
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.put(f"{_STORE}/ServiceRequest/{sr['id']}", json=order, headers=_HDR)
+        r.raise_for_status()
+        return sr["id"]
+
+
 async def get_diagnostic_report(oe_id: str) -> Optional[dict]:
     """Fetch a DiagnosticReport by id from OpenELIS's FHIR store.
 
@@ -196,13 +198,10 @@ async def get_patient_reports(openmrs_id: str) -> list[dict]:
     the latest result.
     Raises LookupError when it is not certain who the patient is in OpenELIS.
     """
-    patient = await _find_linked_patient(openmrs_id)
-    # OpenELIS deactivates a record that it merged into another one, or deleted.
-    if patient is None or patient.get("active") is False:
-        raise LookupError("no active OpenELIS patient is linked to this OpenMRS patient")
+    patient_id = await get_linked_patient_id(openmrs_id)
     async with httpx.AsyncClient(timeout=15) as c:
         r = await c.get(f"{_STORE}/DiagnosticReport",
-                        params={"patient": patient["id"], "status": "final,preliminary",
+                        params={"patient": patient_id, "status": "final,preliminary",
                                 "_include": "DiagnosticReport:result",
                                 "_count": 200, "_sort": "-_lastUpdated"},
                         headers=_FRESH)
@@ -211,7 +210,7 @@ async def get_patient_reports(openmrs_id: str) -> list[dict]:
     reports = [f for f in found if f["resourceType"] == "DiagnosticReport"]
     issued  = {f["id"]: f.get("issued") for f in found if f["resourceType"] == "Observation"}
     for dr in reports:
-        if not dr["subject"]["reference"].endswith(f"Patient/{patient['id']}"):
+        if not dr["subject"]["reference"].endswith(f"Patient/{patient_id}"):
             raise LookupError("the FHIR store answered with the report of another patient")
         dates = (issued.get(ref["reference"].split("/")[-1]) for ref in dr.get("result", []))
         dr.setdefault("issued", max(filter(None, dates), default=None))

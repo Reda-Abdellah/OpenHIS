@@ -7,7 +7,8 @@ and import via `from app.main import app`.
 `world` + `start` run the hub against fake neighbours: only HTTP (respx),
 Redis (fakeredis), Odoo's XML-RPC proxy and the clock are replaced.
 """
-import asyncio, importlib, os, sys, pytest
+import asyncio, importlib, json, os, sys, pytest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import fakeredis.aioredis
@@ -62,7 +63,6 @@ def keycloak():
 
 PATIENT = {"resourceType": "Patient", "id": "PAT-1", "identifier": [{"value": "MRN-1"}],
            "name": [{"family": "A", "given": ["B"]}]}
-ORDER   = {"resourceType": "ServiceRequest", "id": "ORDER-1", "identifier": [{"value": "SR-1"}]}
 RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
            "subject": {"reference": "Patient/PAT-1"}}
 
@@ -74,10 +74,17 @@ class World:
         self.up = {"openmrs_read": True, "openmrs_write": True, "openelis": True, "odoo": True}
         self.writes: list[str] = []
         self.patient = PATIENT
+        self.recent = [PATIENT["id"]]          # patients the next poll lists
+        self.oe_patients: list[dict] = []      # what OpenELIS copies to its store
+        self.stored: dict[str, dict] = {}      # orders put in this store
         self.status = 503
         self.body = None        # JSON that comes with the status above
         self.now = 1_800_000_000.0
         self.redis_server = fakeredis.FakeServer()
+        self.orders: list[dict] = []           # as the FHIR API gives them
+        self.order_details: dict[str, dict] = {}   # what only the REST API gives
+        self.page = 100
+        self.add_order("ORDER-1")
         router.route(host="openmrs-hub-test").mock(side_effect=self._openmrs)
         router.route(host="openelis-hub-test").mock(side_effect=self._openelis)
         router.route(host="oe-fhir-store").mock(side_effect=self._store)
@@ -85,12 +92,66 @@ class World:
     def _bundle(self, *resources):
         return httpx.Response(200, json={"entry": [{"resource": r} for r in resources]})
 
+    def add_order(self, oid, name="Haemoglobin", concept_class="Test", loinc="718-7",
+                  status="active", age=60, **details):
+        """Record an order in OpenMRS, `age` seconds ago."""
+        codings = [{"code": "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "display": name}]
+        if loinc:
+            codings.append({"system": "http://loinc.org", "code": loinc})
+        self.orders.append({
+            "resourceType": "ServiceRequest", "id": oid,
+            "meta": {"lastUpdated": datetime.fromtimestamp(self.now - age, timezone.utc)
+                     .isoformat(timespec="milliseconds")},
+            "text": {"status": "generated", "div": "<div/>"},
+            "identifier": [{"use": "usual", "value": f"ORD-{len(self.orders) + 1}",
+                            "type": {"coding": [{"code": "PLAC"}]}}],
+            "status": status, "intent": "order",
+            "code": {"coding": codings, "text": name},
+            "subject": {"reference": f"Patient/{self.patient['id']}", "type": "Patient"},
+            "encounter": {"reference": "Encounter/enc-1", "type": "Encounter"},
+            "occurrencePeriod": {"start": "2027-01-15T07:59:00+00:00"},
+            "requester": {"reference": "Practitioner/pr-1", "display": "Dr Grey"}})
+        self.order_details[oid] = {
+            "uuid": oid, "action": "NEW", "accessionNumber": None, "urgency": "ROUTINE",
+            "scheduledDate": None, "instructions": None, "clinicalHistory": None,
+            "commentToFulfiller": None, "laterality": None,
+            "concept": {"display": name, "conceptClass": {"name": concept_class}}, **details}
+
+    def _search_orders(self, req):
+        """The search of OpenMRS: few parameters, no sorting, and links that
+        start with the public address of the site."""
+        params = dict(req.url.params)
+        start = int(params.pop("_getpagesoffset", 0))
+        if "_getpages" in params:
+            since = params["_getpages"]
+        elif set(params) - {"_count", "_lastUpdated"}:
+            return httpx.Response(400)
+        else:
+            since = params["_lastUpdated"].removeprefix("ge")
+        found = [o for o in self.orders if datetime.fromisoformat(o["meta"]["lastUpdated"])
+                 >= datetime.fromisoformat(since)]
+        end = start + self.page
+        public = "http://localhost/openmrs/ws/fhir2/R4"
+        links = [{"relation": "self", "url": f"{public}/ServiceRequest"}]
+        if found[end:]:
+            links.append({"relation": "next", "url":
+                          f"{public}?{httpx.QueryParams(_getpages=since, _getpagesoffset=end)}"})
+        return httpx.Response(200, json={
+            "link": links, "entry": [{"resource": o} for o in found[start:end]]})
+
     def _openmrs(self, req):
-        kind = req.url.path.split("/")[-1]
+        *_, parent, kind = req.url.path.split("/")
         if req.method == "GET":
             if not self.up["openmrs_read"]:
                 return httpx.Response(503)
-            return self._bundle({"Patient": self.patient, "ServiceRequest": ORDER}[kind])
+            if kind == "Patient":
+                return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
+            if kind in ("ServiceRequest", "R4"):
+                return self._search_orders(req)
+            one = {"Patient": {self.patient["id"]: self.patient},
+                   "ServiceRequest": {o["id"]: o for o in self.orders},
+                   "order": self.order_details}[parent].get(kind)
+            return httpx.Response(200, json=one) if one else httpx.Response(404)
         if not self.up["openmrs_write"]:
             return httpx.Response(self.status, json=self.body)
         self.writes.append(f"openmrs:{kind}")
@@ -101,10 +162,24 @@ class World:
             return httpx.Response(self.status)
         if req.method == "GET":
             return self._bundle()
-        self.writes.append(f"openelis:{req.url.path.split('/')[-1]}")
-        return httpx.Response(201, json={"id": "oe-1"})
+        kind = req.url.path.split("/")[-1]
+        if kind != "Patient":
+            return httpx.Response(404)     # its FHIR servlet takes nothing else
+        self.writes.append(f"openelis:{kind}")
+        patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients) + 1}"}
+        self.oe_patients.append(patient)
+        return httpx.Response(201, json=patient)
 
     def _store(self, req):
+        *_, parent, kind = req.url.path.split("/")
+        if req.method == "PUT":
+            self.writes.append(f"openelis:{parent}")
+            self.stored[kind] = json.loads(req.content)
+            return httpx.Response(201, json=self.stored[kind])
+        if kind == "Patient":
+            system, value = req.url.params["identifier"].split("|")
+            return self._bundle(*(p for p in self.oe_patients
+                                  if {"system": system, "value": value} in p["identifier"]))
         return self._bundle(RESULT)
 
     # Odoo's XML-RPC proxy
