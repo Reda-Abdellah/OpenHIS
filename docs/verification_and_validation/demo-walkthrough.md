@@ -209,18 +209,20 @@ curl -s http://localhost/ris/api/orders | python3 -m json.tool
 
 **URL:** http://localhost/analytics
 
-The dashboard auto-collects metrics every 5 minutes from OpenMRS, OpenELIS,
-and the RIS.  Metrics include:
+The dashboard auto-collects metrics every 5 minutes from OpenMRS and OpenELIS
+(through the integration hub), the RIS and the AI controller. "Unavailable"
+means that a source could not be read. Metrics include:
 
 | Category | Metric |
 |----------|--------|
-| EHR      | Total patients, encounters today |
-| LIS      | Pending orders, completed results |
-| Radiology| Studies pushed, reports finalized |
-| AI       | Jobs queued, jobs complete |
+| EHR      | Patients, patients updated today, active visits |
+| LIS      | Pending and completed tests |
+| Radiology| Pending and completed orders |
+| AI       | Jobs, success rate, failures |
 
 ```bash
-curl -s http://localhost/analytics/api/metrics/latest | python3 -m json.tool
+# $TOKEN: a Keycloak token with the clinician or admin role
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost/analytics/api/metrics/summary | python3 -m json.tool
 ```
 
 ---

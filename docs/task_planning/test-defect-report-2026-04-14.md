@@ -1171,6 +1171,61 @@ patients; an older one is sent when it is next modified in OpenMRS.
 
 ---
 
+### DEF-049 — Analytics shows 0 for every number it cannot read  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected services:** `services/analytics/`, with a new count route in
+`services/integration-hub/`, `services/ris/` and `services/ai-controller/`
+**Observed on:** 2026-12-25, live stack.
+**Symptom:** the collector stores 0 patients, 0 lab tests and 0 imaging orders,
+whatever the site holds. The page itself shows "Failed to load metrics: 401",
+even to somebody signed in.
+**Root cause:**
+- *OpenMRS:* refuses `analytics-sa`, which has no OpenMRS user. It also has no
+  `status` filter on Encounter and ServiceRequest (400).
+- *OpenELIS:* `/fhir/R4/DiagnosticReport` does not exist (302 to the login page).
+- *RIS and ai-controller:* no token was sent, and `analytics-sa` had no role.
+- *Collector:* every failure became 0 and was logged at DEBUG only.
+- *Page:* called its API, and the two CSV exports, without a token.
+- *AI job duration:* `runner.py` computed it before it stored the end time, so it
+  was always empty.
+
+**Fix:**
+- *Hub:* `GET /api/context/counts` (`internal-sync`, audited) returns counts only.
+  `null`: the source could not be read. Missing: module not in `OPENHIS_PROFILES`.
+- *RIS and ai-controller:* `GET /api/orders/counts` and `GET /api/jobs/stats` return
+  numbers only. The lists, which hold patient names, stay closed to analytics.
+- *Role:* `service-account-analytics-sa` gets `internal-sync`, which opens the
+  three count routes.
+- *Collector:* one failed source gives `null` for its own metrics and a WARNING.
+  Trends skip `null`.
+- *AI job duration:* computed once the end time is stored.
+- *Page:* sends the portal's token, also for the CSV exports (role `admin`). "Unavailable": source not read. "—": no value.
+
+| Number on the page | Now means |
+|---|---|
+| OpenMRS Patients (was "Master Patients") | patients in OpenMRS, not MPI master records |
+| Updated today (was "new today") | patients created or changed today; OpenMRS cannot tell them apart |
+| Active Visits (was "Active Encounters") | visits not ended; an OpenMRS encounter is neither open nor closed |
+| Lab Pending / Completed | tests requested in OpenELIS without a validated result / with one |
+| Imaging Pending | cancelled orders are no longer counted |
+| AI Success Rate | finished jobs only; no value while none is finished |
+
+**Upgrade:** Keycloak imports the realm at first boot only. On an existing site,
+give the realm role `internal-sync` to `service-account-analytics-sa` by hand.
+Zeros stored before this fix stay in the history (90 days) and in the CSV exports.
+**Remaining:**
+- The OpenELIS FHIR store is in memory: after it restarts, the two lab numbers
+  start again from 0.
+- AI jobs finished before this fix keep no duration; "Avg Duration" ignores them.
+- Nothing collects the Billing, MPI and turnaround numbers of the page.
+
+**Tests:** `tests/unit/integration-hub/test_context_counts.py`,
+`tests/unit/analytics/test_collector.py`, `test_auth_roles.py` and `test_orders.py`
+(RIS), `test_pipelines_auth.py`, `test_jobs.py` and `test_runner_clinical.py`
+(ai-controller), `test_render_infra.py`; e2e S8.7.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
