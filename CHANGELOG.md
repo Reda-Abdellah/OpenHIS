@@ -66,6 +66,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-025: a `patient.registered` event carrying the MRN of a merged record is applied to the surviving record instead of ending in the dead-letter queue
 - DEF-040: an AI result that does not say whether it is normal is shown as "Undetermined" instead of "Normal"
 - DEF-042: OpenMRS accepts the patient portal, the HL7 gateway and the RIS, each with its own least-privilege account
+- DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
+- DEF-046: Keycloak starts with `compose/overrides/production.yml`
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
