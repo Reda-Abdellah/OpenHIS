@@ -339,8 +339,9 @@ async def _process_output(job_id: str):
         )
 
     summary = {
-        "normal":          result.get("normal", True),
-        "critical":        result.get("critical", False),
+        # None = the pipeline did not say: shown as undetermined, never as normal.
+        "normal":          _flag(result, "normal"),
+        "critical":        _flag(result, "critical"),
         "risk_score":      result.get("risk_score"),
         "findings_count":  len(result.get("findings", [])),
         "impression":      result.get("impression", ""),
@@ -350,6 +351,11 @@ async def _process_output(job_id: str):
     with get_db() as db:
         db.execute("UPDATE jobs SET result_summary=? WHERE id=?",
                    (json.dumps(summary), job_id))
+
+
+def _flag(result: dict, key: str) -> bool | None:
+    value = result.get(key)
+    return value if isinstance(value, bool) else None
 
 
 def _dicom_artifact_type(sop_class: str) -> str:
