@@ -64,7 +64,7 @@ class TestHubPatientSync:
     def test_hub_syncs_patient_to_openelis(self, hub_client):
         """
         A manual sync reads the patient from OpenMRS and creates it in
-        OpenELIS with the same FHIR payload.
+        OpenELIS with the same FHIR payload, plus its OpenMRS id (DEF-043).
         """
         captured = {}
 
@@ -90,7 +90,9 @@ class TestHubPatientSync:
             # The test client returns once the background cycle is over.
             hub_client.post("/api/atomfeed/trigger")
 
-        assert captured["body"] == FHIR_PATIENT
+        link = {"system": "http://openelis-global.org/pat_stNumber", "value": "omrs-uuid-001"}
+        assert captured["body"] == {
+            **FHIR_PATIENT, "identifier": [*FHIR_PATIENT["identifier"], link]}
 
 
 # ── RIS patient upsert from OpenMRS sync ────────────────────────────────────
