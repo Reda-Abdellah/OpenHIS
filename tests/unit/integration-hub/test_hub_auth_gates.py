@@ -12,6 +12,8 @@ full 401 / 403 / 2xx triple:
   POST /api/events/ai-job-completed           → internal-sync | admin
   POST /api/atomfeed/trigger                  → admin
   GET  /api/context/diagnostic-report/{oe_id} → internal-sync | admin
+  GET  /api/context/patients/{id}/lab-reports → patient-context | admin
+  GET  /api/context/patients/{id}/imaging     → patient-context | admin
 
 GET /api/atomfeed/status stays token-only (any valid token).
 """
@@ -160,3 +162,29 @@ class TestContextGates:
     def test_admin_passes_gate(self, hub):
         r = hub.get(self.PATH, headers=harness.auth_header(["admin"]))
         assert r.status_code == 404  # gate passed; OpenELIS unreachable here
+
+
+class TestPatientContextGates:
+    """DEF-043: the patient portal's account has a role of its own, which opens
+    these two reads and nothing else. Past the gate the answer is 503, the
+    upstream hosts being unreachable here."""
+
+    PATHS = ["/api/context/patients/omrs-1/lab-reports",
+             "/api/context/patients/omrs-1/imaging"]
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_gate(self, hub, path):
+        assert hub.get(path).status_code == 401
+        for roles in (["internal-sync"], ["patient"], ["clinician", "radiologist", "lab-tech"]):
+            r = hub.get(path, headers=harness.auth_header(roles))
+            assert r.status_code == 403, f"{path} with {roles}: {r.status_code}"
+        for role in ("patient-context", "admin"):
+            r = hub.get(path, headers=harness.auth_header([role]))
+            assert r.status_code == 503, f"{path} with {role}: {r.status_code}"
+
+    def test_role_opens_nothing_else(self, hub):
+        portal = harness.auth_header(["patient-context"])
+        assert hub.get("/api/context/diagnostic-report/dr-1", headers=portal).status_code == 403
+        for path in ("/api/events/report-final", "/api/events/dicom-stored",
+                     "/api/events/ai-job-completed", "/api/atomfeed/trigger"):
+            assert hub.post(path, json={}, headers=portal).status_code == 403, path
