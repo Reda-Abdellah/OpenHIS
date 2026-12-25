@@ -59,6 +59,8 @@ Exercising each tile from the portal (`localhost/`) with an
 
 ## Defects in Service Logic
 
+---
+
 ### DEF-001 — `health_check()` adapters require a Keycloak token  *(CLOSED — validated live 2026-07-10, V-01)*
 
 **Affected service:** `services/integration-hub/`  
@@ -360,7 +362,7 @@ xfail marker was removed. Status: fixed in code 2026-06-12 — pending live
 
 ---
 
-### DEF-026 — RIS: a report created as FINAL skips the finalisation steps  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-026 — RIS: a report created as FINAL skips the finalisation steps  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/ris/`
 **Observed on:** 2026-12-25, code audit.
@@ -375,7 +377,7 @@ report becomes FINAL; both routes call it in their own transaction.
 
 ---
 
-### DEF-027 — RIS: a FINAL report can be silently rewritten  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-027 — RIS: a FINAL report can be silently rewritten  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/ris/`
 **Observed on:** 2026-12-25, code audit.
@@ -397,7 +399,7 @@ used. `ADDENDUM` can no longer be set through `POST` or `PUT`.
 
 ---
 
-### DEF-028 — RIS: the report author is whatever the caller says  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-028 — RIS: the report author is whatever the caller says  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/ris/`
 **Observed on:** 2026-12-25, code audit.
@@ -412,7 +414,7 @@ the front-end field is read-only.
 
 ---
 
-### DEF-029 — RIS: notifications to the hub are lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-029 — RIS: notifications to the hub are lost  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/ris/`
 **Observed on:** 2026-12-25, code audit.
@@ -435,7 +437,10 @@ hub requires (like `orthanc-sa` and `hl7-sa`). Existing sites must add it in the
 Keycloak console: until then the hub answers 403 and notifications stay stored.
 **Tests:** `tests/unit/ris/test_reports.py` (DEF-029 section) and
 `tests/unit/ris/test_auth_roles.py::test_hub_service_account_can_read_a_report`.
-### DEF-016 — Hub: items that could not be delivered are lost, some audited "ok"  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-016 — Hub: items that could not be delivered are lost, some audited "ok"  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/integration-hub/`
 **Observed on:** 2026-12-25, code audit.
@@ -469,7 +474,7 @@ the "ok" that S3.5 waited for was one of the false ones. The hub now records
 
 ---
 
-### DEF-017 — Hub: radiology reports are filed empty, under an unknown patient  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-017 — Hub: radiology reports are filed empty, under an unknown patient  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/integration-hub/`
 **Observed on:** 2026-12-25, code audit.
@@ -639,6 +644,9 @@ Hidden until now by DEF-030.
 **Fix:** one-shot `openelis-init` replaces the password, only while it is still
 the public one.
 **Tests:** `tests/unit/platform/test_env_wiring.py`, e2e S1.6
+
+---
+
 ### DEF-033 — Every site has the same realm administrator password  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
 
 **Affected:** `infra/keycloak/openhis-realm.json.j2`
@@ -692,7 +700,10 @@ returned were archived. Hidden until now by DEF-035.
 **Fix:** search on the login, read from Keycloak; nothing is archived when the
 login is unknown.
 **Tests:** `tests/unit/admin/test_admin_deprovision.py`
-### DEF-013 — Patient portal: every `/api/me` call is 401 right after a successful login  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-013 — Patient portal: every `/api/me` call is 401 right after a successful login  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/patient-portal/`
 **Symptom:** `POST /api/auth/login` answers 200 with a session token, then
@@ -721,7 +732,7 @@ exact list of public routes.
 
 ---
 
-### DEF-014 — Patient portal: unlimited sign-in attempts on MRN + birth date  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-014 — Patient portal: unlimited sign-in attempts on MRN + birth date  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/patient-portal/`
 **Symptom:** 50 wrong birth dates in a row for one MRN give 50 times 401. The
@@ -748,7 +759,7 @@ exists and whether or not the answer was right.
 
 ---
 
-### DEF-015 — Patient portal: an upstream failure is shown as an empty record  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-015 — Patient portal: an upstream failure is shown as an empty record  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/patient-portal/`
 **Symptom:** when OpenMRS, OpenELIS or the RIS fails, `/api/me/allergies`,
@@ -764,7 +775,10 @@ not mean there are none" in the section concerned.
 has no automated test; it was checked by hand in a browser with fake upstreams.
 **Consequence to expect:** reads that never worked in the deployed stack now show
 as unavailable instead of empty.
-### DEF-018 — HL7 inbound: messages acknowledged but not stored, results lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-018 — HL7 inbound: messages acknowledged but not stored, results lost  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/hl7/`
 **Files:** `handlers.py`, `parser.py`, `builder.py`, `routers/messages.py`
@@ -806,7 +820,7 @@ did not answer; they now run with a working one.
 
 ---
 
-### DEF-019 — HL7 inbound: accented names corrupted, messages lost by the framing  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-019 — HL7 inbound: accented names corrupted, messages lost by the framing  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/hl7/`
 **Files:** `mllp.py`, `builder.py`
@@ -826,7 +840,7 @@ its MSH-18.
 
 ---
 
-### DEF-020 — HL7 HTTP API open to anyone  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-020 — HL7 HTTP API open to anyone  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/hl7/`, `compose/base.yml`
 **Symptom:** `/hl7/api/*`, patient messages included, answered 200 without a
@@ -864,7 +878,10 @@ the MPI; the message is then accepted when the sender sends it again.
 OpenMRS supports it. If it fails after the MPI has merged, the message is
 answered `AA` and `error_msg` says that OpenMRS did not follow.
 **Tests:** `tests/unit/hl7/test_a40_merge.py`.
-### DEF-022 — Confirming a duplicate does not merge it, and the reviewer is whatever the caller types  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-022 — Confirming a duplicate does not merge it, and the reviewer is whatever the caller types  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/mpi/`
 **Files:** `routers/matching.py`, `routers/patients.py`, `static/index.html`
@@ -893,7 +910,7 @@ for the author and the roles).
 
 ---
 
-### DEF-023 — Patient search is case-sensitive, and the exact lookup returns partial matches  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-023 — Patient search is case-sensitive, and the exact lookup returns partial matches  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/mpi/`
 **Files:** `matcher.py`, `routers/patients.py`, `routers/fhir.py`
@@ -915,7 +932,7 @@ schema change, no backfill. It is linear: about 0.4 s for 100 000 patients.
 
 ---
 
-### DEF-024 — Names in Arabic script are erased before comparison  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-024 — Names in Arabic script are erased before comparison  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/mpi/`
 **File:** `matcher.py`
@@ -935,7 +952,7 @@ weaknesses in [mpi-matching.md](../benchmarks/mpi-matching.md)).
 
 ---
 
-### DEF-025 — Events for the MRN of a merged record end in the dead-letter queue  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-025 — Events for the MRN of a merged record end in the dead-letter queue  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/mpi/`
 **File:** `bus_consumer.py`
@@ -992,7 +1009,7 @@ calls OpenMRS (DEF-051).
 
 ---
 
-### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected:** `services/ris/`, `services/integration-hub/`,
 `compose/profiles/imaging.yml`, `infra/openmrs/init/10-service-accounts.sql`
@@ -1027,7 +1044,7 @@ that is already initialised. Nothing uses it any more; retire it by hand.
 
 ---
 
-### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation; OpenELIS still makes no order of its own from them)*
+### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED 2026-12-25 — validated on a local full stack; OpenELIS still makes no order of its own from them)*
 
 **Affected:** `services/integration-hub/app/worker.py`,
 `app/services/openmrs.py`, `app/services/openelis.py`
@@ -1071,8 +1088,6 @@ catalogue have a LOINC code and no panel has one.
   and serum electrolytes among them. Their orders are refused until the site maps
   them.
 - An order stopped in OpenMRS after it was sent stays active in the store.
-- The FHIR store of the `laboratory` profile is in memory: a restart loses the
-  orders, and the hub does not send them again.
 - Orders of a module that is not deployed are skipped. When it is enabled later,
   only those of the last 10 minutes before the latest order are sent.
 
@@ -1081,7 +1096,7 @@ an `xfail`.
 
 ---
 
-### DEF-054 — A laboratory result is filed under nobody in OpenMRS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-054 — A laboratory result is filed under nobody in OpenMRS  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected:** `services/integration-hub/app/worker.py`, `app/services/openelis.py`
 **Symptom:** the audit log says that a result of OpenELIS was sent to OpenMRS, and
@@ -1109,7 +1124,7 @@ seeded with the patient id of OpenELIS.
 
 ---
 
-### DEF-055 — Patients registered in OpenMRS never reach the MPI  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-055 — Patients registered in OpenMRS never reach the MPI  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected:** `services/integration-hub/app/worker.py`,
 `app/services/__init__.py`, `app/services/odoo.py`, `app/services/openelis.py`
@@ -1172,7 +1187,10 @@ own computer.
 **Fix direction:** one public address in `.env`, asked by `opm init` and used by
 every template.
 **Workaround:** an SSH tunnel to port 80 of the server.
-### DEF-044 — HL7 results never reach OpenMRS; radiology reports carry no concept  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-044 — HL7 results never reach OpenMRS; radiology reports carry no concept  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/integration-hub/`
 **Files:** `app/hl7_results.py`, `app/translators/observation.py`,
@@ -1222,7 +1240,10 @@ without an offset is read in the time zone of the hub container (UTC unless `TZ`
 is set).
 **Tests:** `tests/unit/integration-hub/test_hl7_results.py`,
 `test_report_final.py`; e2e S7.9.
-### DEF-043 — Patient portal: lab results and imaging can never be shown  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+---
+
+### DEF-043 — Patient portal: lab results and imaging can never be shown  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected services:** `services/patient-portal/`, `services/integration-hub/`,
 `services/ris/`
@@ -1298,7 +1319,7 @@ patients; an older one is sent when it is next modified in OpenMRS.
 
 ---
 
-### DEF-049 — Analytics shows 0 for every number it cannot read  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-049 — Analytics shows 0 for every number it cannot read  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected services:** `services/analytics/`, with a new count route in
 `services/integration-hub/`, `services/ris/` and `services/ai-controller/`
@@ -1351,7 +1372,7 @@ Zeros stored before this fix stay in the history (90 days) and in the CSV export
 
 ---
 
-### DEF-053 — A restart erases the laboratory results the platform reads  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-053 — A restart erases the laboratory results the platform reads  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected:** `compose/profiles/laboratory.yml`
 **Symptom:** after a restart of the server, the patient portal shows no laboratory
@@ -1383,7 +1404,7 @@ another patient: that must be fixed before the page is given access.
 
 ---
 
-### DEF-050 — HL7 admissions, updates and discharges do nothing in OpenMRS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+### DEF-050 — HL7 admissions, updates and discharges do nothing in OpenMRS  *(FIXED 2026-12-25 — validated on a local full stack)*
 
 **Affected service:** `services/hl7/`
 **Files:** `handlers.py`, `infra/openmrs/init/10-service-accounts.sql`
@@ -1462,6 +1483,7 @@ from `OPENHIS_PROFILES` are left out of `upstreams`.
 **Tests:** `tests/unit/integration-hub/test_hub_health.py`
 
 ---
+
 ### DEF-059 — No laboratory result leaves by HL7  *(OPEN)*
 
 **Affected service:** `services/hl7/`
@@ -1475,6 +1497,7 @@ OpenELIS, not the MRN a receiver would know.
 address to send them to. Fixing this only makes sense with a receiver.
 
 ---
+
 ### DEF-060 — OpenELIS makes no order from an OpenMRS laboratory order  *(OPEN)*
 
 **Affected:** `services/integration-hub/`, `infra/openelis/`
