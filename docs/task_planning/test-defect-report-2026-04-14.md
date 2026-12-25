@@ -987,6 +987,34 @@ mark demonstration results so that the hub refuses them.
 
 ---
 
+### DEF-042 — OpenMRS refuses the patient portal, the HL7 gateway and the RIS  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/openmrs/init/10-service-accounts.sql`
+**Symptom:** no patient can sign in to the portal, and OpenMRS answers every call
+of the HL7 gateway and the RIS with a 302 to its login page.
+**Root cause:** OpenMRS accepts a service token only if a user named
+`service-account-<client>` exists. Only `integration-hub-sa` had one (DEF-011).
+**Fix:** `openmrs-init` creates `patient-portal-sa`, `hl7-sa` and `ris-sa`, without a
+password, each with a role holding only the privileges its FHIR calls need.
+**Still broken for the RIS:** its query is refused for another reason, see DEF-051.
+
+---
+
+### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(OPEN)*
+
+**Affected:** `services/ris/openmrs_sync.py`
+**Symptom:** an imaging order placed in OpenMRS never appears in the RIS worklist.
+The RIS logs `OpenMRS FHIR query failed` every minute.
+**Root cause:** the query filters on `ServiceRequest?category=363679005`. OpenMRS
+answers 400: it supports neither `category` nor `status` on ServiceRequest.
+**Why it is not fixed yet:** without that filter, laboratory and imaging orders come
+back together, both as "Test Order", so another way to tell them apart is needed (the
+class of the ordered concept, for example). The read should also move to the hub,
+which today sends every one of these orders to OpenELIS.
+**Workaround:** create the order in the RIS.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
