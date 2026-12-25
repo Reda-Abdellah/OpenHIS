@@ -229,3 +229,17 @@ async def get_completed_reports(count: int = 50) -> list[dict]:
                                 "_sort": "-_lastUpdated"})
         r.raise_for_status()
         return [e["resource"] for e in r.json().get("entry", [])]
+
+
+async def count_tests(resource_type: str, status: str) -> int:
+    """Number of requested tests (ServiceRequest) or results (DiagnosticReport)
+    with this status in OpenELIS's FHIR store.
+
+    OpenELIS keeps a request `active` until its result is validated, and only
+    then writes the report, as `final`: no report ever means "in progress".
+    """
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/{resource_type}",
+                        params={"status": status, "_summary": "count"})
+        r.raise_for_status()
+        return r.json()["total"]

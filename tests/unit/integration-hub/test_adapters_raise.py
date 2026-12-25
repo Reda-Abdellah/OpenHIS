@@ -39,6 +39,9 @@ CALLS = [
     ("openelis", "create_service_request", (ORDER,)),
     ("openelis", "get_completed_reports", ()),
     ("openelis", "get_diagnostic_report", ("dr-1",)),
+    ("openmrs", "count_resources", ("Patient",)),
+    ("openmrs", "count_active_visits", ()),
+    ("openelis", "count_tests", ("ServiceRequest", "active")),
 ]
 
 

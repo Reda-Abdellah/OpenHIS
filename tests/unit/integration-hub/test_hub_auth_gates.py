@@ -15,6 +15,9 @@ full 401 / 403 / 2xx triple:
   GET  /api/context/patients/{id}/lab-reports → patient-context | admin
   GET  /api/context/patients/{id}/imaging     → patient-context | admin
 
+
+  GET  /api/context/counts                    → internal-sync | admin
+
 GET /api/atomfeed/status stays token-only (any valid token).
 """
 import sys
@@ -188,3 +191,14 @@ class TestPatientContextGates:
         for path in ("/api/events/report-final", "/api/events/dicom-stored",
                      "/api/events/ai-job-completed", "/api/atomfeed/trigger"):
             assert hub.post(path, json={}, headers=portal).status_code == 403, path
+
+
+    def test_counts_are_machine_only_too(self, hub):
+        path = "/api/context/counts"
+        assert hub.get(path).status_code == 401
+        r = hub.get(path, headers=harness.auth_header(["radiologist", "clinician", "lab-tech"]))
+        assert r.status_code == 403
+        for role in ("internal-sync", "admin"):
+            r = hub.get(path, headers=harness.auth_header([role]))
+            assert r.status_code == 200, role
+            assert set(r.json().values()) == {None}  # upstreams unreachable here
