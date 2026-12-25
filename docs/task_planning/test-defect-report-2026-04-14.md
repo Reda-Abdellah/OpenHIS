@@ -1094,6 +1094,80 @@ without an offset is read in the time zone of the hub container (UTC unless `TZ`
 is set).
 **Tests:** `tests/unit/integration-hub/test_hl7_results.py`,
 `test_report_final.py`; e2e S7.9.
+### DEF-043 — Patient portal: lab results and imaging can never be shown  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected services:** `services/patient-portal/`, `services/integration-hub/`,
+`services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** on a real stack the "Lab Results" and "Imaging" tabs always say
+that the records could not be loaded. Had the RIS answered, a report would have
+disappeared from the portal the day it was corrected.
+**Root cause:**
+- the portal called the RIS directly and without a token (401). It asked for the
+  orders of all patients and filtered them itself;
+- it asked OpenELIS for `/fhir/R4/DiagnosticReport`: the path is wrong, and
+  OpenELIS does not serve that resource. Results are in its FHIR store;
+- it only showed reports in status `FINAL`, not `ADDENDUM`;
+- nothing linked a patient of OpenELIS to one of OpenMRS. OpenELIS gives each
+  patient its own id and drops the identifiers it does not know. OpenMRS sends
+  identifiers without a `system`: OpenELIS then answers 201 with an empty body
+  and creates nothing. The hub took this for a success, so no patient polled
+  from OpenMRS reached the laboratory although the audit log said "ok".
+
+**Fix:**
+- *Link.* The hub stores the OpenMRS patient id in the "ST Number" of the
+  OpenELIS patient, and searches it before creating one. A record already linked
+  is not overwritten. A 201 without an id is a failure: audited, then retried.
+- *Reads.* `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`,
+  on the hub, return one patient's data, reduced to what the portal shows. Each
+  read writes an audit row naming the caller. 503 means that a system could not
+  be read. 409 means that the patient is not known for certain there: no linked
+  record, several, or an inactive one; an MRN shared by two patients; an answer
+  holding the record of somebody else. The portal turns both into its 503.
+- *RIS.* `GET /api/orders` takes an exact `mrn` filter, and accepts the hub's
+  `internal-sync` role with this filter only.
+- *Portal.* It calls the hub with its own token. The page says when a report was
+  corrected and shows the addenda. `INTEGRATION_HUB_URL` replaces `RIS_URL` and
+  `OPENELIS_URL`.
+
+**Role:** `service-account-patient-portal-sa` gets a new realm role,
+`patient-context`, which opens these two reads and nothing else. Keycloak
+imports the realm at first boot only, so existing sites must create the role and
+give it to that account, in the Keycloak console or with:
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+$KC create roles -r openhis -s name=patient-context
+$KC add-roles -r openhis --uusername service-account-patient-portal-sa --rolename patient-context
+```
+
+Until then the hub answers 403 and both tabs keep saying "could not load".
+
+**Existing patients:** those polled before this fix are marked as delivered and
+are not sent again: their lab tab says "could not load". Delete the Redis key
+`hub:dedup:patients` to have the hub send them. The poll reads the latest 100
+patients; an older one is sent when it is next modified in OpenMRS.
+
+**Limits:**
+- A patient whom the laboratory entered by hand gets a second OpenELIS record,
+  made by the hub, and the portal shows the results of that one only: earlier
+  results are missing from the list without a warning. OpenELIS can merge two
+  records, but leaves the reports already in its FHIR store under the old one.
+- OpenELIS refuses names with characters outside `firstNameCharset` and
+  `lastNameCharset` (its site settings). By default this includes Arabic script.
+  The hub now reports it, but the setting must be changed in OpenELIS.
+- OpenELIS writes neither a conclusion nor the values in its report: the tab
+  shows the name, date and status of each test.
+- The FHIR store of the `laboratory` profile is in memory. After a restart the
+  lab tab says "could not load"; once OpenELIS has exported the patient again,
+  older results may still be missing.
+
+**Tests:** `tests/unit/integration-hub/test_openelis_patient_link.py`,
+`test_patient_context.py`, `test_hub_auth_gates.py::TestPatientContextGates`,
+`tests/unit/ris/test_orders.py` and `test_auth_roles.py` (DEF-043 sections),
+`tests/unit/patient-portal/test_main.py` and `test_upstream_failures.py`,
+`tests/unit/platform/test_render_infra.py` and `test_env_wiring.py`; e2e S9.11.
 
 ---
 
