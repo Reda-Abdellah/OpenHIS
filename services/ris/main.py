@@ -72,4 +72,5 @@ async def index():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "ris", "version": "3.3.0",
-            "db": os.environ.get("DB_PATH", "/data/ris.db")}
+            "db": os.environ.get("DB_PATH", "/data/ris.db"),
+            "hub_notifications_pending": reports.pending_notifications()}

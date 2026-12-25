@@ -653,7 +653,8 @@ function renderReportForm(order,report){
   if(isFinal){
     html+=`<div class="final-notice">✅ This report was finalized on
       ${fmtDt(report.finalized_at||'')} by <b>${esc(report.radiologist||'—')}</b>.
-      Any new text will be saved as an Addendum.</div>`;}
+      Any new text will be saved as an Addendum.
+      ${report.hub_delivery_failing?'<br>⚠ Not yet received by the patient record — retried automatically.':''}</div>`;}
 
   html+=`
     <div class="form-row">

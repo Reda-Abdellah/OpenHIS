@@ -22,6 +22,7 @@ import os
 import httpx
 
 from database import get_db
+from routers.reports import deliver_pending
 
 log = logging.getLogger("ris.omrs_sync")
 
@@ -174,13 +175,20 @@ async def _sync_once(client: httpx.AsyncClient) -> int:
 
 
 async def sync_loop() -> None:
-    """Background task — runs forever, sleeping POLL_INTERVAL_S between cycles."""
+    """Background task — runs forever, sleeping POLL_INTERVAL_S between cycles.
+
+    Each cycle first retries the report notifications the hub has not accepted.
+    """
     from sa_token import get_service_token
     log.info(
         "OpenMRS→RIS sync started (interval=%ds fhir=%s)",
         POLL_INTERVAL_S, FHIR_BASE,
     )
     while True:
+        try:
+            await deliver_pending()
+        except Exception as exc:
+            log.error("Report notification retry error: %s", exc)
         try:
             token = await get_service_token()
             hdrs = {

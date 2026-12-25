@@ -1,4 +1,5 @@
-import datetime
+import asyncio
+import logging
 import httpx as _httpx
 
 import os
@@ -7,6 +8,8 @@ from pydantic import BaseModel, StringConstraints
 from typing import Annotated, Optional
 from database import get_db, rows_to_list, row_to_dict
 from openhis_sdk.auth import require_roles
+
+log = logging.getLogger("ris.reports")
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -26,7 +29,10 @@ JOIN patients p ON p.id = o.patient_id
 _FULL_SQL = """SELECT r.*, o.accession_number, o.modality, o.body_part, o.priority,
        o.status AS order_status, o.clinical_info, o.requesting_physician,
        o.scheduled_date, p.patient_name, p.mrn,
-       p.birth_date, p.sex
+       p.birth_date, p.sex,
+       EXISTS (SELECT 1 FROM hub_notifications n
+               WHERE n.report_id = r.id AND n.delivered_at IS NULL
+                 AND n.attempts > 0) AS hub_delivery_failing
 FROM reports r
 JOIN orders   o ON o.id = r.order_id
 JOIN patients p ON p.id = o.patient_id
@@ -89,6 +95,13 @@ def _finalize(db, report_id: int, order_id: int, signature: str) -> None:
            updated_at=datetime('now') WHERE id=?""",
         (order_id,),
     )
+    _queue_notification(db, report_id)
+
+
+def _queue_notification(db, report_id: int) -> None:
+    """Record, in the caller's transaction, that the hub must be told about
+    this report. deliver_pending() sends it."""
+    db.execute("INSERT INTO hub_notifications (report_id) VALUES (?)", (report_id,))
 
 
 @router.get("", dependencies=[Depends(require_roles("radiologist", "clinician", "admin"))])
@@ -135,7 +148,7 @@ def create_report(body: ReportCreate, bg: BackgroundTasks,
         rid = cur.lastrowid
         if body.status == "FINAL":
             _finalize(db, rid, body.order_id, _signature(claims))
-            bg.add_task(_notify_fhir_report, rid, body.order_id)
+            bg.add_task(deliver_pending)
         return _full_report(db, "WHERE r.id=?", rid)
 
 
@@ -171,13 +184,13 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks,
 
         if updates.get("status") == "FINAL":
             _finalize(db, report_id, existing["order_id"], _signature(claims))
-            bg.add_task(_notify_fhir_report, report_id, existing["order_id"])
+            bg.add_task(deliver_pending)
 
         return _full_report(db, "WHERE r.id=?", report_id)
 
 
 @router.post("/{report_id}/addendum", status_code=201)
-def add_addendum(report_id: int, body: AddendumCreate,
+def add_addendum(report_id: int, body: AddendumCreate, bg: BackgroundTasks,
                  claims: dict = Depends(require_roles("radiologist"))):
     """Correct or complete a final report without touching its original text."""
     with get_db() as db:
@@ -196,18 +209,70 @@ def add_addendum(report_id: int, body: AddendumCreate,
             "UPDATE reports SET status='ADDENDUM', updated_at=datetime('now') WHERE id=?",
             (report_id,),
         )
+        _queue_notification(db, report_id)
+        bg.add_task(deliver_pending)
         return _full_report(db, "WHERE r.id=?", report_id)
 
 
 async def _notify_fhir_report(report_id: int, order_id: int) -> None:
-    _bridge = os.environ.get("FHIR_BRIDGE_URL", "")
-    if not _bridge:
+    """One delivery attempt. Raises unless the hub accepts the notification."""
+    from sa_token import get_service_token
+    token = await get_service_token()
+    async with _httpx.AsyncClient(timeout=3) as c:
+        r = await c.post(
+            f"{os.environ['FHIR_BRIDGE_URL']}/api/events/report-final",
+            json={"report_id": report_id, "order_id": order_id},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        r.raise_for_status()
+
+
+_delivery_lock = asyncio.Lock()
+
+
+async def deliver_pending() -> None:
+    """Send the stored notifications the hub has not accepted yet.
+
+    Runs right after a finalisation or an addendum, and on every cycle of the
+    background loop (openmrs_sync.sync_loop) until the hub answers 2xx. The hub
+    reads the current report when notified, so one call covers every
+    notification stored for that report so far.
+    """
+    if not os.environ.get("FHIR_BRIDGE_URL"):
         return
-    try:
-        async with _httpx.AsyncClient(timeout=3) as _c:
-            await _c.post(
-                f"{_bridge}/api/events/report-final",
-                json={"report_id": report_id, "order_id": order_id},
-            )
-    except Exception:
-        pass
+    async with _delivery_lock:   # the loop and a request must not send the same row
+        with get_db() as db:
+            pending = db.execute(
+                """SELECT n.report_id, r.order_id, MAX(n.id) AS last_id,
+                          MAX(n.attempts) + 1 AS attempt
+                   FROM hub_notifications n JOIN reports r ON r.id = n.report_id
+                   WHERE n.delivered_at IS NULL
+                   GROUP BY n.report_id ORDER BY last_id"""
+            ).fetchall()
+        for n in pending:
+            error = None
+            try:
+                await _notify_fhir_report(n["report_id"], n["order_id"])
+            except Exception as exc:
+                error = exc
+                log.error("Hub not notified of report %d (attempt %d, will retry): %s: %s",
+                          n["report_id"], n["attempt"], type(exc).__name__, exc)
+            with get_db() as db:
+                db.execute(
+                    """UPDATE hub_notifications
+                       SET attempts=?, last_error=?,
+                           delivered_at=CASE WHEN ? THEN datetime('now') END
+                       WHERE report_id=? AND id<=? AND delivered_at IS NULL""",
+                    (n["attempt"], error and f"{type(error).__name__}: {error}",
+                     error is None, n["report_id"], n["last_id"]),
+                )
+            if isinstance(error, _httpx.TransportError):
+                break   # hub or Keycloak unreachable: the others would fail too
+
+
+def pending_notifications() -> int:
+    """Number of reports the hub still has to be told about."""
+    with get_db() as db:
+        return db.execute(
+            "SELECT COUNT(DISTINCT report_id) FROM hub_notifications WHERE delivered_at IS NULL"
+        ).fetchone()[0]
