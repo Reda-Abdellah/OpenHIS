@@ -872,6 +872,91 @@ the MPI; the message is then accepted when the sender sends it again.
 OpenMRS supports it. If it fails after the MPI has merged, the message is
 answered `AA` and `error_msg` says that OpenMRS did not follow.
 **Tests:** `tests/unit/hl7/test_a40_merge.py`.
+### DEF-022 — Confirming a duplicate does not merge it, and the reviewer is whatever the caller types  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/mpi/`
+**Files:** `routers/matching.py`, `routers/patients.py`, `static/index.html`
+**Symptom:** `POST /api/matching/candidates/{id}/resolve` with
+`confirmed_match` returned 200 and removed the pair from the review queue, but
+both records stayed active. `reviewed_by`, and `performed_by` on the merge
+route, were copied from the request body, so the audit trail could name anyone.
+**Root cause:** The route only updated the candidate's status. The docstring
+("also supply surviving_id to trigger merge") and the review page (a **Merge**
+button that called the resolve route, then the merge route) both describe a
+merge; if the second call was cancelled or refused, the pair was lost.
+**Fix:** `confirmed_match` merges the pair in the same transaction, through
+`merge_records`, the function the merge route now uses too. The caller must
+name the surviving record in `surviving_id` (400 otherwise). Reviewer and merge
+author come from the token. Because it merges, `confirmed_match` requires the
+`admin` role like the merge route; clinicians keep `confirmed_no_match`, and
+the page tells them so. Both records are locked during a merge, and the retired
+record's other pending pairs move to the survivor.
+**Not covered:** `POST /api/patients/{id}/merge` accepts the `admin` role only.
+HL7 A40 merges, sent by a service account holding `internal-sync`, are refused
+(403) until the repository owner decides whether that role may merge records.
+Pairs confirmed before this fix are still two active records; they can be
+listed with `?status=confirmed_match` and resolved again with `surviving_id`.
+**Tests:** `tests/unit/mpi/test_matching.py`, section DEF-022 (with real tokens
+for the author and the roles).
+
+---
+
+### DEF-023 — Patient search is case-sensitive, and the exact lookup returns partial matches  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/mpi/`
+**Files:** `matcher.py`, `routers/patients.py`, `routers/fhir.py`
+**Symptom:** Searching `dupont` found nobody where `Dupont` found two patients;
+`%` matched everyone. `GET /api/patients/lookup` with firstname `An` and
+lastname `Mar` returned Anna Martin.
+**Root cause:** The three routes used `LIKE '%<typed text>%'`, which is
+case-sensitive and treats `%` and `_` as wildcards, including for the lookup.
+**Fix:** One normalisation, `matcher.search_key` (case, accents, spaces,
+hyphens, apostrophes; every other character is kept as text), applied to what
+is typed and to what is stored. The search requires every typed word in the
+names or the MRN, so "dupont zoe" works; the lookup requires equal names; the
+FHIR façade follows FHIR string search (`family` and `given` start with the
+value) and accepts `name`. FHIR searches still need a birthdate, because
+`/fhir` accepts any authenticated token. The comparison runs in Python: no
+PostgreSQL extension (the `mpi` role may not be allowed to create one), no
+schema change, no backfill. It is linear: about 0.4 s for 100 000 patients.
+**Tests:** `tests/unit/mpi/test_patients.py`, `tests/unit/mpi/test_fhir_facade.py`.
+
+---
+
+### DEF-024 — Names in Arabic script are erased before comparison  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/mpi/`
+**File:** `matcher.py`
+**Symptom:** Two patients with the same name in Arabic script and the same sex
+scored 0.1; duplicates in Arabic script were never proposed.
+**Root cause:** `_norm` deleted every character outside `a-z0-9`, so the name
+became empty.
+**Fix:** The comparison key keeps the letters and digits of any script, and
+folds the Arabic spelling variants (hamza carriers, alef wasla, alef maksura,
+ta marbuta, vowel marks, tatweel, Persian yeh and keheh). The phonetic floor is
+limited to Latin names: Metaphone returns an empty code for Arabic, which would
+have made any two Arabic names 0.85 similar. Empty names never match. There is
+no transliteration between Arabic and Latin.
+**Tests:** `tests/unit/mpi/test_matcher.py`, section DEF-024; 56 pairs in Arabic
+script added to `tests/benchmarks` (floors unchanged, figures and known
+weaknesses in [mpi-matching.md](../benchmarks/mpi-matching.md)).
+
+---
+
+### DEF-025 — Events for the MRN of a merged record end in the dead-letter queue  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/mpi/`
+**File:** `bus_consumer.py`
+**Symptom:** A `patient.registered` event carrying the MRN of a merged record
+raised `UniqueViolation`; after five deliveries it was parked on
+`openhis:events:dlq` and the system ID it carried was lost.
+**Root cause:** The consumer looked for an active record only. A merged record
+keeps its MRN, so the consumer tried to create a second record with it.
+**Fix:** The consumer follows `merged_into` to the active record, through
+chained merges, applies the event to it and publishes `patient.synced` with the
+survivor's `master_id` and MRN. A chain that loops or leads nowhere raises an
+error naming the MRN, so the event is parked with a usable reason.
+**Tests:** `tests/unit/mpi/test_bus_consumer.py`, section DEF-025.
 
 ---
 
