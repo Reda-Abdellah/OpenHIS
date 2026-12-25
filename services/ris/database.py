@@ -44,9 +44,31 @@ CREATE TABLE IF NOT EXISTS reports (
     finalized_at   TEXT
 );
 
+-- Corrections to a FINAL report. The reports row itself is never rewritten.
+CREATE TABLE IF NOT EXISTS report_addenda (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id  INTEGER NOT NULL REFERENCES reports(id),
+    author     TEXT    NOT NULL,
+    text       TEXT    NOT NULL,
+    created_at TEXT    DEFAULT (datetime('now'))
+);
+
+-- Notifications owed to the integration-hub, kept until it accepts them.
+CREATE TABLE IF NOT EXISTS hub_notifications (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id    INTEGER NOT NULL REFERENCES reports(id),
+    created_at   TEXT    DEFAULT (datetime('now')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    last_error   TEXT,
+    delivered_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_patient ON orders(patient_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status  ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_reports_order  ON reports(order_id);
+CREATE INDEX IF NOT EXISTS idx_addenda_report ON report_addenda(report_id);
+CREATE INDEX IF NOT EXISTS idx_hub_notifications_pending
+    ON hub_notifications(report_id) WHERE delivered_at IS NULL;
 '''
 
 def init_db():

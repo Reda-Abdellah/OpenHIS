@@ -12,7 +12,7 @@ def fresh_db():
     # Clear cached modules (include openmrs_sync so DB_PATH is re-read)
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('ris_', 'routers'))
-                      or m in ('main', 'database', 'openmrs_sync')]
+                      or m in ('main', 'database', 'openmrs_sync', 'sa_token')]
     for mod in mods_to_remove:
         try:
             del sys.modules[mod]

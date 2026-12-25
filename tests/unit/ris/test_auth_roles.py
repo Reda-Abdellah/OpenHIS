@@ -212,3 +212,98 @@ def test_patient_write_routes_accept_clinician(ris):
     assert ris.delete(
         f"/api/patients/{pid}", headers=harness.auth_header(["admin"])
     ).status_code == 204
+
+
+# ── reports: the author is the authenticated user (DEF-028) ──────────────────
+
+ANN = {"username": "alee", "name": "Ann Lee"}
+BOB = {"username": "bmartin", "name": "Bob Martin"}
+
+
+def _mk_order(client: TestClient, mrn: str) -> int:
+    r = client.post(
+        "/api/orders",
+        json={"patient_id": _mk_patient(client, mrn)["id"], "modality": "CT"},
+        headers=harness.auth_header(["radiologist"]),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+@pytest.mark.parametrize("status", ["DRAFT", "FINAL"])
+def test_report_author_comes_from_the_token(ris, status):
+    r = ris.post(
+        "/api/reports",
+        json={"order_id": _mk_order(ris, f"AUTH-REP-{status}"), "status": status,
+              "radiologist": "Dr Someone Else"},
+        headers=harness.auth_header(["radiologist"], **ANN),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["radiologist"] == "Ann Lee (alee)"
+
+
+def test_report_is_signed_by_whoever_finalises_it(ris):
+    ann = harness.auth_header(["radiologist"], **ANN)
+    bob = harness.auth_header(["radiologist"], **BOB)
+    rid = ris.post("/api/reports", json={"order_id": _mk_order(ris, "AUTH-REP-SIGN")},
+                   headers=ann).json()["id"]
+
+    # Saving a draft neither changes the author nor lets the body choose one.
+    saved = ris.put(f"/api/reports/{rid}", headers=bob,
+                    json={"findings": "Clear.", "radiologist": "Dr Someone Else"})
+    assert saved.json()["radiologist"] == "Ann Lee (alee)"
+
+    final = ris.put(f"/api/reports/{rid}", headers=bob,
+                    json={"status": "FINAL", "radiologist": "Dr Someone Else"})
+    assert final.status_code == 200, final.text
+    assert final.json()["radiologist"] == "Bob Martin (bmartin)"
+
+    addendum = ris.post(f"/api/reports/{rid}/addendum", json={"text": "Note."}, headers=ann)
+    assert addendum.json()["addenda"][0]["author"] == "Ann Lee (alee)"
+    assert addendum.json()["radiologist"] == "Bob Martin (bmartin)"
+
+
+def test_report_author_falls_back_to_the_login(ris):
+    """`name` is absent from the token when the account has no first/last name."""
+    r = ris.post("/api/reports", json={"order_id": _mk_order(ris, "AUTH-REP-LOGIN")},
+                 headers=harness.auth_header(["radiologist"], username="alee"))
+    assert r.json()["radiologist"] == "alee"
+
+
+# ── reports: read back by the integration-hub's service account ──────────────
+
+def test_hub_service_account_can_read_a_report(ris):
+    oid = _mk_order(ris, "AUTH-REP-HUB")
+    rid = ris.post(
+        "/api/reports", json={"order_id": oid, "status": "FINAL", "impression": "Normal."},
+        headers=harness.auth_header(["radiologist"], **ANN),
+    ).json()["id"]
+    machine = harness.auth_header(["internal-sync"])
+
+    by_id = ris.get(f"/api/reports/{rid}", headers=machine)
+    assert by_id.status_code == 200, by_id.text
+    report = by_id.json()
+    assert report["mrn"] == "AUTH-REP-HUB"
+    assert (report["id"], report["order_id"], report["status"]) == (rid, oid, "FINAL")
+    assert {"impression", "findings", "technique", "recommendation", "radiologist",
+            "modality", "body_part", "accession_number", "finalized_at",
+            "patient_name", "birth_date", "sex"} <= report.keys()
+    # The route the hub calls today returns the same document.
+    by_order = ris.get(f"/api/reports/order/{oid}", headers=machine)
+    assert by_order.status_code == 200, by_order.text
+    assert by_order.json() == report
+
+
+@pytest.mark.parametrize("path", ["/api/reports/999", "/api/reports/order/999"])
+def test_report_item_read_gates(ris, path):
+    assert ris.get(path).status_code == 401
+    assert ris.get(path, headers=harness.auth_header(["patient", "nurse"])).status_code == 403
+    assert ris.get(path, headers=harness.auth_header(["clinician"])).status_code == 404
+
+
+def test_hub_service_account_cannot_write_or_list_reports(ris):
+    machine = harness.auth_header(["internal-sync"])
+    assert ris.get("/api/reports", headers=machine).status_code == 403
+    assert ris.post("/api/reports", json={"order_id": 1}, headers=machine).status_code == 403
+    assert ris.put("/api/reports/1", json={"findings": "x"}, headers=machine).status_code == 403
+    assert ris.post("/api/reports/1/addendum", json={"text": "x"}, headers=machine).status_code == 403

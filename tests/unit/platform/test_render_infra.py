@@ -378,3 +378,12 @@ def test_rendered_artifact_is_not_git_tracked(artifact):
 def test_gitignore_covers_rendered_artifact(artifact):
     gitignore = (REPO_ROOT / ".gitignore").read_text().splitlines()
     assert f"infra/{artifact}" in gitignore
+
+
+@pytest.mark.parametrize("client", ["hl7-sa", "integration-hub-sa", "orthanc-sa", "ris-sa"])
+def test_machine_clients_calling_the_hub_have_its_role(tmp_path, client):
+    """The hub answers 403 to an event sent without internal-sync."""
+    infra_render.render_templates(_context(), out_root=tmp_path)
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    user = next(u for u in realm["users"] if u["username"] == f"service-account-{client}")
+    assert "internal-sync" in user["realmRoles"]

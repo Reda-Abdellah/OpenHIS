@@ -360,6 +360,84 @@ xfail marker was removed. Status: fixed in code 2026-06-12 — pending live
 
 ---
 
+### DEF-026 — RIS: a report created as FINAL skips the finalisation steps  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `POST /api/reports` with `status=FINAL` stores a final report
+with `finalized_at=null`, leaves its order open and never notifies the
+integration hub. `PUT` with `status=FINAL` does all three.
+**Root cause:** the finalisation steps were written inline in the `PUT`
+handler only.
+**Fix:** `_finalize()` in `routers/reports.py` is the only place where a
+report becomes FINAL; both routes call it in their own transaction.
+**Tests:** `tests/unit/ris/test_reports.py::test_finalisation_has_the_same_effects_on_every_route`.
+
+---
+
+### DEF-027 — RIS: a FINAL report can be silently rewritten  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `PUT /api/reports/{id}` changes the text of a FINAL report, or
+sends it back to DRAFT, with no trace of the previous text.
+**Root cause:** no status check on update. The `ADDENDUM` status existed, but
+only as a convention of the front-end, which rewrote `impression` through the
+same `PUT` and then unlocked every field again.
+**Fix:** `PUT` answers 409 on a FINAL or ADDENDUM report; the check and the
+write share one write transaction. Corrections go through
+`POST /api/reports/{id}/addendum` `{"text": …}`, stored with author and time
+in the new `report_addenda` table (created by `init_db()` on existing
+databases). The report row is never rewritten. Reads list the addenda in
+`addenda` and append them to `impression`, in the format the front-end already
+used. `ADDENDUM` can no longer be set through `POST` or `PUT`.
+**Tests:** `tests/unit/ris/test_reports.py` (`test_final_report_cannot_be_rewritten`,
+`test_save_racing_with_a_finalisation_is_refused`, `test_addendum_*`,
+`test_existing_database_gains_the_new_tables`).
+
+---
+
+### DEF-028 — RIS: the report author is whatever the caller says  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `radiologist` is copied from the request body, so a report can be
+signed with somebody else's name.
+**Fix:** the author comes from the token on creation, and again on
+finalisation (whoever finalises signs), as `Display Name (login)`, or the
+login alone when the account has no name. `radiologist` in a body is ignored;
+the front-end field is read-only.
+**Tests:** `tests/unit/ris/test_auth_roles.py::test_report_author_*` and
+`test_report_is_signed_by_whoever_finalises_it` (real JWT validation).
+
+---
+
+### DEF-029 — RIS: notifications to the hub are lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** a report finalised while the hub is down never reaches the
+patient record, and nothing says so.
+**Root cause:** `_notify_fhir_report` made one attempt and swallowed every
+error. It also sent no token, while `POST /api/events/report-final` requires
+the `radiologist` or `admin` role since T-06: every notification was answered
+401, hub up or not.
+**Fix:** the notification is stored in the finalisation transaction (new
+`hub_notifications` table), sent with the RIS service-account token, and
+retried by the existing background loop (`POLL_INTERVAL_S`) until the hub
+answers 2xx. Addenda are notified the same way. Each failure is logged as an
+error, `/api/health` reports `hub_notifications_pending`, and the report shows
+a warning (`hub_delivery_failing`). The hub can read the report back with its
+`internal-sync` role: `GET /api/reports/{id}` was missing, and
+`/api/reports/order/{id}` refused that role.
+**Role:** `service-account-ris-sa` gets the `internal-sync` realm role, which the
+hub requires (like `orthanc-sa` and `hl7-sa`). Existing sites must add it in the
+Keycloak console: until then the hub answers 403 and notifications stay stored.
+**Tests:** `tests/unit/ris/test_reports.py` (DEF-029 section) and
+`tests/unit/ris/test_auth_roles.py::test_hub_service_account_can_read_a_report`.
+
+---
+
 ### DEF-003 — MPI unit tests require a live PostgreSQL connection
 
 **Affected tests:** `tests/unit/mpi/`  

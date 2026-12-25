@@ -629,7 +629,7 @@ window.closeReportModal=function(){
   loadWorklist();loadReports();};
 
 function renderReportForm(order,report){
-  const isFinal=report?.status==='FINAL';
+  const isFinal=report?.status==='FINAL'||report?.status==='ADDENDUM';
   const ro=isFinal?'readonly':'';
   const status=report?.status||'DRAFT';
 
@@ -653,13 +653,14 @@ function renderReportForm(order,report){
   if(isFinal){
     html+=`<div class="final-notice">✅ This report was finalized on
       ${fmtDt(report.finalized_at||'')} by <b>${esc(report.radiologist||'—')}</b>.
-      Any new text will be saved as an Addendum.</div>`;}
+      Any new text will be saved as an Addendum.
+      ${report.hub_delivery_failing?'<br>⚠ Not yet received by the patient record — retried automatically.':''}</div>`;}
 
   html+=`
     <div class="form-row">
       <div class="form-field"><label>Radiologist</label>
         <input type="text" id="rm-radiologist" value="${esc(report?.radiologist||'')}"
-          ${isFinal?'readonly':''} placeholder="Dr. Name"/></div>
+          readonly placeholder="Signed with your login"/></div>
       <div class="form-field"><label>Status</label>
         <div style="display:flex;align-items:center;gap:8px;height:32px">
           ${rBadge(status)}
@@ -706,7 +707,6 @@ function renderReportForm(order,report){
 
 async function _doSave(status){
   const payload={
-    radiologist:document.getElementById('rm-radiologist')?.value||'',
     technique   :document.getElementById('rm-technique')?.value||'',
     findings    :document.getElementById('rm-findings')?.value||'',
     impression  :document.getElementById('rm-impression')?.value||'',
@@ -737,13 +737,9 @@ window.confirmFinalize=function(){
 window.saveAddendum=async function(){
   const addendum=document.getElementById('rm-addendum')?.value||'';
   if(!addendum.trim()){alert('Please enter addendum text.');return;}
-  const existing=_currentReport?.impression||'';
-  const ts=new Date().toISOString().slice(0,10);
-  const merged=existing+`\n\n--- ADDENDUM ${ts} ---\n`+addendum;
-  const payload={impression:merged,status:'ADDENDUM'};
   try{
-    const rep=await api(`/reports/${_currentReport.id}`,{method:'PUT',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const rep=await api(`/reports/${_currentReport.id}/addendum`,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({text:addendum})});
     _currentReport=rep;
     const order=await api('/orders/'+_currentOrderId);
     document.getElementById('report-modal-body').innerHTML=renderReportForm(order,rep);
