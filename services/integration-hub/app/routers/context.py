@@ -17,7 +17,7 @@ else. A failure must never read as "nothing on record": 503 when a system could
 not be read, 409 when it is not certain who the patient is in that system.
 
 ``/counts``, for the analytics dashboard: numbers only, nothing about any one
-patient. Role ``internal-sync``. Answers 200 with ``null`` for each number it
+patient. Role ``platform-counts``. Answers 200 with ``null`` for each number it
 could not read.
 """
 import asyncio
@@ -148,7 +148,7 @@ _COUNTS = {
 }
 
 
-@router.get("/counts", dependencies=_GATE)
+@router.get("/counts", dependencies=[Depends(require_roles("platform-counts", "admin"))])
 async def get_counts() -> dict[str, int | None]:
     """One number per metric (audited hub read). ``null``: the source could not
     be read. Missing: this deployment does not run the source."""

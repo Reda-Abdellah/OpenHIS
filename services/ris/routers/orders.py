@@ -155,10 +155,10 @@ def create_order(body: OrderCreate):
     return row_to_dict(row)
 
 
-# internal-sync: the analytics collector. Numbers only, so that a machine that
+# platform-counts: the analytics collector. Numbers only, so that a machine that
 # needs no patient data gets none.
 @router.get("/orders/counts",
-            dependencies=[Depends(require_roles("clinician", "radiologist", "admin", "internal-sync"))])
+            dependencies=[Depends(require_roles("clinician", "radiologist", "admin", "platform-counts"))])
 def count_orders() -> dict:
     with get_db() as db:
         rows = db.execute("SELECT status, COUNT(*) AS n FROM orders GROUP BY status").fetchall()

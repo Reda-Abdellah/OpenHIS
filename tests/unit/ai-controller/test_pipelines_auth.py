@@ -204,7 +204,7 @@ def test_list_jobs_with_clinician_token_is_200(ai_client):
 
 def test_machine_role_reads_job_stats_and_no_job(ai_client):
     """The analytics service account needs numbers, not patient names (DEF-049)."""
-    machine = harness.auth_header(["internal-sync"])
+    machine = harness.auth_header(["platform-counts"])
     assert ai_client.get("/api/jobs/stats", headers=machine).status_code == 200
     assert ai_client.get("/api/jobs", headers=machine).status_code == 403
     assert ai_client.get("/api/jobs/some-id", headers=machine).status_code == 403
