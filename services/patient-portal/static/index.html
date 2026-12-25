@@ -236,6 +236,12 @@ async function api(path, opts){
   return r.json();
 }
 
+// A failed read is null, and is shown as such: never as an empty record.
+const orNull=p=>p.catch(()=>null);
+function notLoaded(what){
+  return`<div class="empty-state" style="color:var(--red)">Could not load your ${what}. This does not mean there are none: please try again later.</div>`;
+}
+
 // ── Auth ─────────────────────────────────────────────────────────────────────
 async function login(){
   const mrn=(document.getElementById('l-mrn').value||'').trim();
@@ -310,12 +316,12 @@ async function renderDashboard(){
     el.innerHTML=`
       <div class="summary-row">
         <div class="sum-card">
-          <div class="sum-val" style="color:var(--link)">${s.upcoming_appointments}</div>
-          <div class="sum-lbl">Upcoming Appointments</div>
+          <div class="sum-val" style="color:var(--link)">${s.upcoming_appointments??'?'}</div>
+          <div class="sum-lbl">Upcoming Appointments${s.upcoming_appointments===null?' (could not load)':''}</div>
         </div>
         <div class="sum-card">
-          <div class="sum-val" style="color:var(--orange)">${s.pending_results}</div>
-          <div class="sum-lbl">Pending Lab Results</div>
+          <div class="sum-val" style="color:var(--orange)">${s.pending_results??'?'}</div>
+          <div class="sum-lbl">Pending Lab Results${s.pending_results===null?' (could not load)':''}</div>
         </div>
         <div class="sum-card">
           <div class="sum-val" style="color:${s.total_due>0?'var(--red)':'var(--green)'}">${fmtCur(s.total_due)}</div>
@@ -352,14 +358,14 @@ async function renderAppointments(){
   const el=document.getElementById('portal-content');
   el.innerHTML='<div class="empty-state">Loading…</div>';
   try{
-    const [appts,reqs]=await Promise.all([api('api/me/appointments'),api('api/me/appointments/requests')]);
+    const [appts,reqs]=await Promise.all([orNull(api('api/me/appointments')),api('api/me/appointments/requests')]);
     el.innerHTML=`
       <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
         <button class="btn pri" onclick="openApptModal()">+ Request Appointment</button>
       </div>
       <div class="section">
         <div class="section-hdr"><span class="section-title">📅 Scheduled Appointments</span></div>
-        ${appts.length?`<table><thead><tr><th>Date</th><th>Type</th><th>Status</th></tr></thead>
+        ${!appts?notLoaded('appointments'):appts.length?`<table><thead><tr><th>Date</th><th>Type</th><th>Status</th></tr></thead>
           <tbody>${appts.map(a=>`<tr><td>${esc(fmtDate(a.date))}</td><td>${esc(a.type||'Encounter')}</td><td>${statusBadge(a.status)}</td></tr>`).join('')}</tbody></table>`
           :'<div class="empty-state">No appointments scheduled.</div>'}
       </div>
@@ -388,7 +394,7 @@ async function renderResults(){
         </tr>`).join('')}</tbody></table>`
         :'<div class="empty-state">No completed lab results yet.</div>'}
     </div>`;
-  }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
+  }catch(e){el.innerHTML=notLoaded('lab results');}
 }
 
 // ── Imaging ────────────────────────────────────────────────────────────────────
@@ -414,7 +420,7 @@ async function renderImaging(){
       }).join('')
       :'<div class="empty-state">No completed imaging studies yet.</div>'}
     </div>`;
-  }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
+  }catch(e){el.innerHTML=notLoaded('imaging studies');}
 }
 
 // ── Billing ────────────────────────────────────────────────────────────────────
@@ -458,7 +464,7 @@ async function renderProfile(){
       ['Date of Birth',p.birthdate],['Sex',p.sex],
       ['Phone',p.phone],['MRN',p.mrn],['Insurance ID',p.insuranceid],
     ];
-    const [diags,allgs]=await Promise.all([api('api/me/diagnoses'),api('api/me/allergies')]);
+    const [diags,allgs]=await Promise.all([orNull(api('api/me/diagnoses')),orNull(api('api/me/allergies'))]);
     el.innerHTML=`
       <div class="section">
         <div class="section-hdr"><span class="section-title">👤 Personal Information</span></div>
@@ -468,13 +474,13 @@ async function renderProfile(){
       </div>
       <div class="section">
         <div class="section-hdr"><span class="section-title">🩺 Active Diagnoses</span></div>
-        ${diags.length?`<table><thead><tr><th>ICD-10</th><th>Description</th><th>Since</th></tr></thead>
+        ${!diags?notLoaded('diagnoses'):diags.length?`<table><thead><tr><th>ICD-10</th><th>Description</th><th>Since</th></tr></thead>
           <tbody>${diags.map(d=>`<tr><td style="font-family:monospace;color:var(--link)">${esc(d.icd10code)}</td><td>${esc(d.description||'—')}</td><td>${esc(fmtDate(d.createdat))}</td></tr>`).join('')}</tbody></table>`
           :'<div class="empty-state">No active diagnoses.</div>'}
       </div>
       <div class="section">
         <div class="section-hdr"><span class="section-title">⚠️ Allergies</span></div>
-        ${allgs.length?`<table><thead><tr><th>Substance</th><th>Reaction</th><th>Severity</th></tr></thead>
+        ${!allgs?notLoaded('allergies'):allgs.length?`<table><thead><tr><th>Substance</th><th>Reaction</th><th>Severity</th></tr></thead>
           <tbody>${allgs.map(a=>`<tr><td style="color:var(--orange)">${esc(a.substance)}</td><td>${esc(a.reaction||'—')}</td><td>${statusBadge(a.severity)}</td></tr>`).join('')}</tbody></table>`
           :'<div class="empty-state">No allergies recorded.</div>'}
       </div>`;
