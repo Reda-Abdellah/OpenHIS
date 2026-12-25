@@ -715,6 +715,18 @@ def demo_render(out_dir: Optional[Path]):
         "  WARNING: rendering with publicly known dev-only secrets — "
         "local demo use only, NEVER in any real deployment."
     )
+    if out_dir is None:
+        # The services read their secrets from .env: a realm rendered with
+        # other values would reject every service-account login.
+        env = _read_env(ENV_FILE)
+        conflicts = sorted(k for k, v in DEV_DEFAULTS.items() if env.get(k, v) != v)
+        if conflicts:
+            click.echo(
+                f"  ERROR: {ENV_FILE} sets other values for: {', '.join(conflicts)}.\n"
+                "  Run `opm render-infra` to render from .env instead.",
+                err=True,
+            )
+            sys.exit(1)
     try:
         outputs = render_templates(DEV_DEFAULTS, out_root=out_dir)
     except InfraRenderError as exc:
