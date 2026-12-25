@@ -123,10 +123,15 @@ async def deactivate_user(
     """Disable a user. Keycloak is disabled first so all tokens are immediately rejected."""
     try:
         await keycloak_client.disable_user(user_id)
+        user = await keycloak_client.get_user(user_id)
     except Exception as e:
         raise HTTPException(503, f"Keycloak unavailable: {e}")
 
-    await provisioning.deprovision_user(user_id)
+    # Host applications know the login, not the Keycloak id.
+    if user and user.get("username"):
+        await provisioning.deprovision_user(user["username"])
+    else:
+        log.warning("User %s not found after disabling — host apps not updated", user_id)
     await _publish("identity.user-disabled", {"keycloak_id": user_id})
     audit(claims.get("preferred_username", "unknown"), "user-disabled",
           target=user_id)

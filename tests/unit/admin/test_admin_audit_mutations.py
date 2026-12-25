@@ -29,6 +29,8 @@ def mutation_guards(client, monkeypatch, tmp_path):
     monkeypatch.setattr(keycloak_client, "assign_roles", AsyncMock(return_value=None))
     monkeypatch.setattr(keycloak_client, "set_roles",    AsyncMock(return_value=None))
     monkeypatch.setattr(keycloak_client, "disable_user", AsyncMock(return_value=None))
+    monkeypatch.setattr(keycloak_client, "get_user",
+                        AsyncMock(return_value={"id": "kc-uuid-1", "username": "alice"}))
     monkeypatch.setattr(provisioning, "provision_user",   AsyncMock(return_value={}))
     monkeypatch.setattr(provisioning, "deprovision_user", AsyncMock(return_value=None))
 
