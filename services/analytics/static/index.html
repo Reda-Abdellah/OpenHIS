@@ -63,8 +63,8 @@ html,body{background:var(--bg);color:var(--text);
   <h1>📊 Analytics Dashboard</h1>
   <span class="last-upd" id="last-upd">Loading…</span>
   <button class="btn pri" onclick="refresh()">↻ Refresh Now</button>
-  <a class="btn" href="api/export/ehr" title="Download EHR metrics CSV">⬇ EHR CSV</a>
-  <a class="btn" href="api/export/orders" title="Download Orders CSV">⬇ Orders CSV</a>
+  <button class="btn" onclick="download('ehr')" title="Download EHR metrics CSV">⬇ EHR CSV</button>
+  <button class="btn" onclick="download('orders')" title="Download Orders CSV">⬇ Orders CSV</button>
 </div>
 <div class="content" id="content"><div class="unavail pulse">Collecting metrics…</div></div>
 <div class="toast" id="toast"></div>
@@ -81,7 +81,15 @@ function pct(v,decimals=0){return v==null?none(v):v.toFixed(decimals)+'%';}
 function fmtCur(v){if(v==null)return none(v);return'$'+Number(v).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
 function toast(msg,type='info'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
-async function api(path){const r=await fetch(BASE+path);if(!r.ok)throw new Error(r.status);return r.json();}
+// The portal stores the Keycloak token in this cookie at sign-in.
+function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
+async function call(path,opts){
+    const r=await fetch(BASE+path,{...opts,headers:authHeader()});
+    if(r.status===401)throw new Error('Not signed in: sign in on the portal home page, then reload.');
+    if(!r.ok)throw new Error(r.status+' '+r.statusText);
+    return r;
+}
+async function api(path,opts){return (await call(path,opts)).json();}
 
 function sparkline(pts, w=110, h=32, col='#58a6ff') {
     if (!pts || pts.length < 2) return '<span style="color:var(--mute);font-size:.72rem">No history</span>';
@@ -259,9 +267,21 @@ async function render() {
 
 async function refresh() {
     try {
-        await fetch(BASE+'api/metrics/refresh', {method:'POST'});
+        await api('api/metrics/refresh', {method:'POST'});
         toast('Collection queued — refreshing in 3 s…','info');
         setTimeout(render, 3000);
+    } catch(e) { toast(e.message,'err'); }
+}
+
+// A plain link would not send the token.
+async function download(domain) {
+    try {
+        const file = await (await call('api/export/'+domain)).blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = domain+'_metrics.csv';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch(e) { toast(e.message,'err'); }
 }
 
