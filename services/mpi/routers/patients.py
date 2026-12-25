@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db, rows_to_list, row_to_dict, new_id
+from matcher import search_key
 from jwt_auth import JWTMiddleware  # noqa: F401 — imported for side-effect
 from openhis_sdk.auth import require_roles
 import bus
@@ -66,19 +67,41 @@ class PatientUpdate(BaseModel):
     insurance_id: Optional[str] = None
 
 
+def _same_name(a: str, b: str) -> bool:
+    return search_key(a) != "" and search_key(a) == search_key(b)
+
+
+def _search_ids(db, q: str, status: Optional[str]) -> list[str]:
+    """Ids of the records whose names or MRN contain every word of `q`.
+
+    Compared here rather than in SQL so that search and matching share one
+    normalisation: PostgreSQL needs an extension to ignore accents, and none
+    covers the Arabic variants.
+    """
+    words = [k for k in map(search_key, q.split()) if k]
+    if not words:
+        return []
+    rows = db.execute(
+        "SELECT id, firstname, lastname, mrn FROM master_patients"
+        + (" WHERE status=?" if status else ""),
+        (status,) if status else ()
+    ).fetchall()
+    return [
+        r["id"] for r in rows
+        if all(any(w in search_key(r[c]) for c in ("firstname", "lastname", "mrn"))
+               for w in words)
+    ]
+
+
 @router.get("", dependencies=[Depends(require_roles("clinician", "radiologist", "lab-tech", "admin"))])
 def list_patients(q: Optional[str] = None, status: Optional[str] = "active"):
     clauses, params = [], []
     if status:
         clauses.append("m.status=?"); params.append(status)
-    if q:
-        like = f"%{q}%"
-        clauses.append(
-            "(m.firstname LIKE ? OR m.lastname LIKE ? OR m.mrn LIKE ?)"
-        )
-        params += [like, like, like]
-    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     with get_db() as db:
+        if q and q.strip():
+            clauses.append("m.id = ANY(?)"); params.append(_search_ids(db, q, status))
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         return rows_to_list(db.execute(
             f"{_MP_SQL} {where} ORDER BY m.lastname, m.firstname", params
         ).fetchall())
@@ -116,15 +139,14 @@ def lookup(
                 if row:
                     return row_to_dict(row)
 
-        # 3. Name + birthdate lookup
+        # 3. Name + birthdate lookup — whole names, whatever their case or accents
         if firstname and lastname and birthdate:
-            rows = rows_to_list(db.execute(
-                f"{_MP_SQL} WHERE m.firstname LIKE ? AND m.lastname LIKE ? "
-                "AND m.birthdate=? AND m.status='active'",
-                (f"%{firstname}%", f"%{lastname}%", birthdate)
-            ).fetchall())
-            if rows:
-                return rows[0]
+            for row in db.execute(
+                f"{_MP_SQL} WHERE m.birthdate=? AND m.status='active' "
+                "ORDER BY m.createdat, m.id", (birthdate,)
+            ).fetchall():
+                if _same_name(row["firstname"], firstname) and _same_name(row["lastname"], lastname):
+                    return row_to_dict(row)
 
     raise HTTPException(404, "No matching patient found")
 

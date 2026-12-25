@@ -10,13 +10,14 @@ Coverage matrix (one test per feature claim):
 
   GET /api/patients
     - filter by status (default 'active' excludes merged)
-    - filter by free-text q (firstname/lastname/mrn LIKE)
+    - filter by free-text q (firstname/lastname/mrn), case- and
+      accent-insensitive, `%` and `_` being ordinary characters (DEF-023)
     - empty list when no rows
 
   GET /api/patients/lookup
     - by mrn
     - by system+system_id (cross-reference)
-    - by name+birthdate
+    - by name+birthdate, exact after normalisation (DEF-023)
     - 404 when nothing matches
 
   GET /api/patients/{id}
@@ -131,7 +132,76 @@ def test_list_patients_q_filters_by_name_or_mrn(client):
     assert {r["mrn"] for r in by_mrn} == {"OTHER-3"}
 
 
+@pytest.fixture
+def people(client, db):
+    """Rows written straight to the table, as on a database that predates the fix."""
+    with db() as conn:
+        for mrn, first, last in (
+            ("P-1", "Zoé", "Dupont"),
+            ("P-2", "Marie-Claire", "Ben Ali"),
+            ("P-3", "Anna", "Martin"),
+            ("P-4", "Jean", "Lebœuf"),
+            ("P_5", "Søren", "O'Brien"),
+        ):
+            conn.execute(
+                "INSERT INTO master_patients(id,mrn,firstname,lastname,birthdate)"
+                " VALUES(?,?,?,?,'1990-05-05')", (str(uuid.uuid4()), mrn, first, last))
+    return client
+
+
+@pytest.mark.parametrize("typed,found", [
+    ("Dupont", {"P-1"}), ("dupont", {"P-1"}), ("DUPONT", {"P-1"}), ("upon", {"P-1"}),
+    ("zoe", {"P-1"}), ("ZOÉ", {"P-1"}), ("Zoe\u0301", {"P-1"}),    # decomposed accent
+    ("zoe dupont", {"P-1"}), ("Dupont  Zoé", {"P-1"}),             # full name, any order
+    ("zoe martin", set()),                                         # two different people
+    ("benali", {"P-2"}), ("ben-ali", {"P-2"}), ("marie claire", {"P-2"}),
+    ("leboeuf", {"P-4"}), ("soren", {"P_5"}), ("obrien", {"P_5"}), ("O’Brien", {"P_5"}),
+    ("p-3", {"P-3"}),
+    ("%", set()), ("_", {"P_5"}), ("D_pont", set()), ("Dup%", set()), ("p_5", {"P_5"}),
+    ("\\", set()), ("-", set()),
+    (" ", {"P-1", "P-2", "P-3", "P-4", "P_5"}),                    # nothing typed
+])
+def test_search_finds_the_name_however_it_is_typed(people, typed, found):
+    rows = people.get("/api/patients", params={"q": typed}).json()
+    assert {r["mrn"] for r in rows} == found
+
+
+def test_search_still_filters_on_status(client):
+    a = _create(client, mrn="ST-1", lastname="Dupont")
+    b = _create(client, mrn="ST-2", lastname="Dupont")
+    client.post(f"/api/patients/{a['id']}/merge", json={"merge_id": b["id"]})
+
+    def search(status):
+        rows = client.get("/api/patients", params={"q": "dupont", "status": status}).json()
+        return {r["mrn"] for r in rows}
+    assert search("active") == {"ST-1"}
+    assert search("merged") == {"ST-2"}
+    assert search("") == {"ST-1", "ST-2"}
+
+
 # ── GET /api/patients/lookup ──────────────────────────────────────────────────
+
+
+def _lookup(client, firstname, lastname, birthdate="1990-05-05"):
+    r = client.get("/api/patients/lookup", params={
+        "firstname": firstname, "lastname": lastname, "birthdate": birthdate})
+    return r.json()["mrn"] if r.status_code == 200 else r.status_code
+
+
+@pytest.mark.parametrize("first,last,expected", [
+    ("Anna", "Martin", "P-3"), ("ANNA", "martin", "P-3"),
+    ("Zoe", "dupont", "P-1"), ("marie claire", "BenAli", "P-2"),
+    # A part of a name is not the name: these returned another patient.
+    ("An", "Mar", 404), ("Anna", "Mart", 404), ("nna", "Martin", 404),
+    ("%", "%", 404), ("Ann_", "Martin", 404),
+])
+def test_lookup_by_name_is_exact_after_normalisation(people, first, last, expected):
+    assert _lookup(people, first, last) == expected
+
+
+def test_lookup_never_matches_on_an_empty_name(client):
+    _create(client, mrn="NONAME", firstname="", lastname="", birthdate="1990-05-05")
+    assert _lookup(client, "-", "-") == 404
 
 
 def test_lookup_by_mrn(client):

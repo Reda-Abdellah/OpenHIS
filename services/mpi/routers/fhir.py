@@ -5,7 +5,10 @@ Endpoints
 ---------
 GET /fhir/Patient
     Search by ``identifier=<system>|<value>`` token (bare value matches the
-    master MRN) or by ``family`` + ``given`` + ``birthdate`` demographics.
+    master MRN) or by demographics: ``birthdate`` with ``family`` + ``given``,
+    or with ``name`` (either of them). Names match when they start with the
+    value, ignoring case and accents (FHIR string search); no modifier such as
+    ``:exact`` is supported.
     Always returns a ``searchset`` Bundle — empty (total=0) on no match.
 
 GET /fhir/Patient/$ihe-pix
@@ -34,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from database import get_db, rows_to_list
+from matcher import search_key
 from openhis_sdk.auth import require_token
 
 router = APIRouter(prefix="/fhir", tags=["fhir"], dependencies=[Depends(require_token)])
@@ -216,12 +220,21 @@ def ihe_pix(
 # ── GET /fhir/Patient ─────────────────────────────────────────────────────────
 
 
+def _starts_with(value: str, prefix: Optional[str]) -> bool:
+    """FHIR string search, after normalisation. No parameter means no filter."""
+    if not prefix:
+        return True
+    key = search_key(prefix)
+    return key != "" and search_key(value).startswith(key)
+
+
 @router.get("/Patient")
 def search_patient(
     identifier: Optional[str] = None,
     family: Optional[str] = None,
     given: Optional[str] = None,
     birthdate: Optional[str] = None,
+    name: Optional[str] = None,
 ) -> Any:
     """FHIR Patient search — by identifier token or basic demographics."""
     if identifier is not None:
@@ -234,17 +247,21 @@ def search_patient(
             entries = [_entry(db, row)] if row else []
         return _bundle(entries)
 
-    if family and given and birthdate:
+    if birthdate and (name or (family and given)):
         with get_db() as db:
             rows = rows_to_list(db.execute(
-                "SELECT * FROM master_patients WHERE firstname LIKE ? "
-                "AND lastname LIKE ? AND birthdate=? AND status='active'",
-                (f"%{given}%", f"%{family}%", birthdate),
+                "SELECT * FROM master_patients WHERE birthdate=? AND status='active'",
+                (birthdate,),
             ).fetchall())
-            entries = [_entry(db, r) for r in rows]
+            entries = [
+                _entry(db, r) for r in rows
+                if _starts_with(r["lastname"], family)
+                and _starts_with(r["firstname"], given)
+                and (_starts_with(r["lastname"], name) or _starts_with(r["firstname"], name))
+            ]
         return _bundle(entries)
 
     return _outcome_response(
         400, "invalid",
-        "Provide an identifier token or family+given+birthdate search parameters",
+        "Provide an identifier token, or birthdate with family+given or name",
     )

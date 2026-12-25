@@ -21,6 +21,7 @@ Threshold for duplicate flag: 0.75 (override via MPI_MATCH_THRESHOLD).
 import os
 import re
 import unicodedata
+from functools import lru_cache
 from typing import List, Tuple
 
 import jellyfish
@@ -34,14 +35,37 @@ MATCH_THRESHOLD = float(os.environ.get("MPI_MATCH_THRESHOLD", "0.75"))
 PHONETIC_FLOOR = 0.85
 
 
-def _norm(s) -> str:
-    if not s:
-        return ""
-    # Transliterate diacritics (é→e, ñ→n) before stripping non-alphanumerics,
-    # otherwise accented letters disappear entirely from the comparison key.
-    s = unicodedata.normalize("NFKD", str(s))
+# Letters that NFKD does not decompose into a base letter and an accent.
+_LETTER_VARIANTS = str.maketrans({
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d",
+    "ð": "d", "þ": "th", "ħ": "h", "ı": "i",
+})
+
+# What people add, drop or swap inside a name: spaces, hyphens, apostrophes,
+# dots, commas and invisible formatting characters.
+_SEPARATORS = re.compile(
+    r"[\s\-\u2010-\u2015'`\u2018\u2019\u02bb\u02bc.,\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+"
+)
+
+
+def _fold(s) -> str:
+    """Lowercase `s` and transliterate its accents (é→e, ñ→n, œ→oe)."""
+    s = unicodedata.normalize("NFKD", str(s or ""))
     s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9]", "", s.lower())
+    return s.lower().translate(_LETTER_VARIANTS)
+
+
+@lru_cache(maxsize=200_000)
+def search_key(s) -> str:
+    """Form under which names and MRNs are searched: folded, no separators.
+
+    Other characters are kept, so a typed `%` or `_` only matches itself.
+    """
+    return _SEPARATORS.sub("", _fold(s))
+
+
+def _norm(s) -> str:
+    return re.sub(r"[^a-z0-9]", "", _fold(s))
 
 
 def _name_similarity(a: str, b: str) -> float:
