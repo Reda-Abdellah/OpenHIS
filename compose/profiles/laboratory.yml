@@ -104,10 +104,7 @@ services:
       - "localhost:172.28.255.80"
     entrypoint: ["/entrypoint-wrapper.sh"]
     environment:
-      # OPENELIS_PASSWORD is the same var the integration-hub uses in
-      # base.yml — one var drives every consumer of the OE admin account.
       # OPENELIS_DB_PASSWORD must match openelis-db's DB_PASSWORD above.
-      DEFAULT_PW: "${OPENELIS_PASSWORD:-adminADMIN!}"
       OE_DB_PASSWORD: "${OPENELIS_DB_PASSWORD:-clinlims}"
       CATALINA_OPTS: >-
         -Ddatasource.url=jdbc:postgresql://openelis-db:5432/clinlims
@@ -137,3 +134,20 @@ services:
       timeout: 10s
       retries: 20
       start_period: 180s
+
+  # One-shot: the image always creates admin/adminADMIN!. Gives that account
+  # OPENELIS_PASSWORD, the one the integration-hub signs in with (base.yml).
+  # Does nothing once the password is no longer the image's.
+  openelis-init:
+    image: itechuw/openelis-global-2-database:latest@sha256:7258bc09709356e35c67308e65d9cb78a8983a19841565c958bea3e8b4a1bad6
+    depends_on:
+      openelis:
+        condition: service_healthy
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "openelis-db", "-U", "postgres", "-d", "clinlims", "-f", "/init/10-admin-password.sql"]
+    environment:
+      PGPASSWORD: ${OPENELIS_PG_PASSWORD:-postgres}
+      OPENELIS_PASSWORD: ${OPENELIS_PASSWORD:-adminADMIN!}
+    volumes:
+      - ../infra/openelis/init:/init:ro
+    networks: [openhis-net]
+    restart: "no"

@@ -25,6 +25,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - OpenMRS no longer creates 50 fictitious patients on the first boot, and its health check allows 30 minutes
 - Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
 - CI: the unit job no longer fails on the MPI bus tests; the smoke and e2e jobs follow the quickstart path and can be run on demand
+- DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
 
 ---
 

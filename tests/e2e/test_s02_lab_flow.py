@@ -115,7 +115,7 @@ class TestS2_KnownDefects:
         )
 
     def test_s2_6_openelis_to_openmrs_diagnostic_report(
-            self, hub_api, auth_hdrs, hub_client_secret):
+            self, hub_api, auth_hdrs, stack_secret):
         """
         The hub polls OpenELIS's FHIR store for final reports and pushes
         them to OpenMRS (bearer machine token — DEF-011 fixed).
@@ -138,7 +138,9 @@ class TestS2_KnownDefects:
         tok_r = httpx.post(
             "http://localhost/keycloak/realms/openhis/protocol/openid-connect/token",
             data={"grant_type": "client_credentials",
-                  "client_id": "integration-hub-sa", "client_secret": hub_client_secret},
+                  "client_id": "integration-hub-sa",
+                  "client_secret": stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET",
+                                                "integration-hub-sa-secret")},
             timeout=10,
         )
         if tok_r.status_code != 200:

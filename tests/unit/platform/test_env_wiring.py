@@ -157,3 +157,14 @@ def test_third_party_images_cannot_change_by_themselves():
             if not any(c.isdigit() for c in tag):
                 moving.append(f"{path.name}: {name} -> {image}")
     assert moving == []
+
+
+def test_openelis_admin_gets_the_password_the_hub_uses():
+    """The image ignores DEFAULT_PW: the public password stayed, and the hub got 401."""
+    services = yaml.safe_load((REPO_ROOT / "compose/profiles/laboratory.yml").read_text())["services"]
+    init = services["openelis-init"]
+    assert init["environment"]["OPENELIS_PASSWORD"] == (
+        _base_service("integration-hub")["environment"]["OPENELIS_PASSWORD"])
+    assert init["image"] == services["openelis-db"]["image"]
+    sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
+    assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
