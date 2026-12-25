@@ -31,6 +31,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - integration-hub: new audit event `poll_error` when a source system cannot be read, once per outage; the poll skips modules absent from `OPENHIS_PROFILES`
 - hl7: inbound messages of an unsupported type (for example ADT^A11), without a PID-3 identifier, or holding several patients are now refused with `AR`; they used to be answered `AA` and ignored
 - hl7: `POST /api/messages/inbound` answers after handling the message; `status` is `error` when handling failed
+- MPI: confirming a duplicate (`POST /api/matching/candidates/{id}/resolve` with `confirmed_match`) now merges the two records. It requires `surviving_id` and the `admin` role; clinicians can still dismiss a pair (`confirmed_no_match`). `reviewed_by` and `performed_by` sent in a request body are ignored: the author is the authenticated caller (DEF-022)
+- MPI: `GET /api/patients/lookup` by name matches whole names only, and `GET /fhir/Patient` matches `family` and `given` from their first letter (FHIR string search) instead of anywhere in the name; `name` is accepted with `birthdate` (DEF-023)
 
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
@@ -58,6 +60,10 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-018: hl7 stores every inbound message and acknowledges what really happened (`AA` handled, `AE` failed, `AR` refused); ORU^R01 observations are no longer dropped; a message sent again is handled once
 - DEF-019: hl7 reads the character set given in MSH-18, falls back to UTF-8 then Windows-1252 without it, and no longer loses messages sent back to back without the optional CR
 - DEF-021: hl7 sends ADT^A40 merges to the route the MPI really has, and a merge that fails is now visible (message in error, `AE`). Merges stay refused by the MPI (403) until the owner decides whether the hl7 service account may merge
+- DEF-022: a duplicate confirmed in the MPI review queue stayed as two active records, and the audit trail recorded whatever reviewer name the caller typed. Pending pairs of a merged record now move to the surviving one
+- DEF-023: MPI search ignores case, accents, spaces, hyphens and apostrophes, finds a full name typed in any order, and treats `%` and `_` as text
+- DEF-024: names in Arabic and other non-Latin scripts are compared instead of being erased; Arabic spelling variants (hamza, alef maksura, ta marbuta, vowel marks, tatweel) count as the same letter. Letters such as ø, œ, ß and ł are transliterated
+- DEF-025: a `patient.registered` event carrying the MRN of a merged record is applied to the surviving record instead of ending in the dead-letter queue
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
