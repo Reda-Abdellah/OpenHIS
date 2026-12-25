@@ -402,6 +402,7 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 |---|---|---|---|
 | `patient.synced` | integration-hub | mpi, analytics | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed` | integration-hub | analytics | `omrs_id`, `oe_id` |
+| `imaging_order.routed` | integration-hub | ris, analytics | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
 | `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
 | `observation.synced` | integration-hub | analytics | `message_id`, `omrs_id` |

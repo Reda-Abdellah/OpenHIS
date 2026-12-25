@@ -88,6 +88,7 @@ This replaces direct service-to-service calls for asynchronous flows (lab result
 |---|---|
 | `patient.synced` | A patient record has been created or updated across systems |
 | `lab.order.routed` | A lab order has been forwarded to OpenELIS |
+| `imaging_order.routed` | An imaging order of OpenMRS has been sent to the RIS |
 | `lab.result.ready` | A lab result from OpenELIS is available |
 | `dicom.stored` | A DICOM study has been stored in Orthanc |
 | `radiology.report.ready` | A radiologist has finalized a report in RIS |

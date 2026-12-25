@@ -986,24 +986,152 @@ mark demonstration results so that the hub refuses them.
 of the HL7 gateway and the RIS with a 302 to its login page.
 **Root cause:** OpenMRS accepts a service token only if a user named
 `service-account-<client>` exists. Only `integration-hub-sa` had one (DEF-011).
-**Fix:** `openmrs-init` creates `patient-portal-sa`, `hl7-sa` and `ris-sa`, without a
-password, each with a role holding only the privileges its FHIR calls need.
-**Still broken for the RIS:** its query is refused for another reason, see DEF-051.
+**Fix:** `openmrs-init` creates `patient-portal-sa` and `hl7-sa`, without a password,
+each with a role holding only the privileges its FHIR calls need. The RIS no longer
+calls OpenMRS (DEF-051).
 
 ---
 
-### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(OPEN)*
+### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
 
-**Affected:** `services/ris/openmrs_sync.py`
+**Affected:** `services/ris/`, `services/integration-hub/`,
+`compose/profiles/imaging.yml`, `infra/openmrs/init/10-service-accounts.sql`
 **Symptom:** an imaging order placed in OpenMRS never appears in the RIS worklist.
 The RIS logs `OpenMRS FHIR query failed` every minute.
 **Root cause:** the query filters on `ServiceRequest?category=363679005`. OpenMRS
 answers 400: it supports neither `category` nor `status` on ServiceRequest.
-**Why it is not fixed yet:** without that filter, laboratory and imaging orders come
-back together, both as "Test Order", so another way to tell them apart is needed (the
-class of the ordered concept, for example). The read should also move to the hub,
-which today sends every one of these orders to OpenELIS.
-**Workaround:** create the order in the RIS.
+**Fix:**
+- The hub reads the orders (DEF-052). Those that OpenMRS classes as
+  `Radiology/Imaging Procedure` are published as `imaging_order.routed`, after
+  checking that the order is still active.
+- The RIS takes them from the bus. `openmrs_order_id` is unique, so an event
+  delivered twice makes one order.
+- OpenMRS knows neither the modality, the body part nor the accession number: they
+  stay empty. The worklist shows the name of the exam (new column `exam`) and the
+  report form what the clinician wrote.
+- The RIS no longer calls OpenMRS: `openmrs_sync.py`, `OPENMRS_URL` and the
+  OpenMRS account of `ris-sa` are removed. `REDIS_URL` is required at start-up.
+
+**Existing sites:** the user `service-account-ris-sa` stays in an OpenMRS database
+that is already initialised. Nothing uses it any more; retire it by hand.
+
+**Limits:**
+- An order stopped in OpenMRS after it was sent stays PENDING in the RIS. An order
+  revised in OpenMRS is a new one there, so the exam is then listed twice.
+- The page of the RIS has no field to fill in the modality or the body part of an
+  existing order, and its API none for the accession number.
+
+**Tests:** `tests/unit/ris/test_bus_consumer.py`,
+`tests/unit/integration-hub/test_order_routing.py`,
+`tests/unit/platform/test_bus_wiring.py`; e2e S3.8.
+
+---
+
+### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation; OpenELIS still makes no order of its own from them)*
+
+**Affected:** `services/integration-hub/app/worker.py`,
+`app/services/openmrs.py`, `app/services/openelis.py`
+**Symptom:** a laboratory order placed in OpenMRS goes nowhere. The hub audits
+`poll_error` for the orders.
+**Root cause:** the hub asked for `ServiceRequest?status=active`, which OpenMRS
+refuses with 400. Had it answered, every order, imaging included, would have been
+sent to `/OpenELIS-Global/fhir/ServiceRequest`, which OpenELIS does not serve (404).
+**Fix:**
+- The hub reads the orders by date (`_lastUpdated`), all pages. The time of the
+  latest order is kept in Redis (`hub:cursor:orders`), and each cycle starts 10
+  minutes before it. The first cycle looks back 7 days.
+- The class of the ordered concept, read through the REST API, gives the
+  department: `Test` and `LabSet` for the laboratory, `Radiology/Imaging Procedure`
+  for the RIS (DEF-051). An order of any other class is not sent, and audited once
+  as `order_not_routed`.
+- A laboratory order without a LOINC code is not sent either, and audited the same
+  way: OpenELIS knows its tests by that code, and OpenMRS also classes as `Test`
+  what no laboratory does, such as an ECG.
+- The order goes to the FHIR store of OpenELIS, under its OpenMRS id (sending it
+  twice makes one order) and for the OpenELIS patient linked to the OpenMRS one. A
+  patient not linked yet is sent first, and the order follows at the next attempt.
+  An order that is no longer active is not sent.
+
+**Not solved: the order does not appear in the screens of OpenELIS.** It is stored
+and can be read back, but the laboratory must still enter it by hand. According to
+its code (read, not tried), OpenELIS imports an order when it finds a FHIR `Task`:
+- status `requested`, `basedOn` the ServiceRequest, `for` the Patient, and an owner
+  listed in `org.openelisglobal.remote.source.identifier`;
+- on a server listed in `org.openelisglobal.remote.source.uri`, read every 2 minutes;
+- with the site setting "external orders" on;
+- for a test or panel that has the LOINC code of the order, and a patient with a
+  birth date, a gender and an identifier.
+
+Here the hub writes no Task, `infra/openelis/extra.properties.j2` has neither
+setting, "external orders" is off, 36 of the 180 active tests of the shipped
+catalogue have a LOINC code and no panel has one.
+
+**Other limits:**
+- Many tests of the shipped OpenMRS dictionary have no LOINC code, serum potassium
+  and serum electrolytes among them. Their orders are refused until the site maps
+  them.
+- An order stopped in OpenMRS after it was sent stays active in the store.
+- The FHIR store of the `laboratory` profile is in memory: a restart loses the
+  orders, and the hub does not send them again.
+- Orders of a module that is not deployed are skipped. When it is enabled later,
+  only those of the last 10 minutes before the latest order are sent.
+
+**Tests:** `tests/unit/integration-hub/test_order_routing.py`; e2e S2.5, which was
+an `xfail`.
+
+---
+
+### DEF-054 — A laboratory result is filed under nobody in OpenMRS  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `app/services/openelis.py`
+**Symptom:** the audit log says that a result of OpenELIS was sent to OpenMRS, and
+the patient's record does not have it.
+**Root cause:** the report was sent as it came, with the patient id of OpenELIS.
+OpenMRS answers 201 to a report about a patient it does not have, and files it
+without a patient.
+**Fix:** the hub finds the OpenMRS patient through the link it writes in OpenELIS
+("ST Number", DEF-043). It checks that this link leads back to the same OpenELIS
+patient, and that OpenMRS has the patient. No link, several, a link shared by two
+records or an inactive record is a failure: audited as `result_route_failed` and
+retried, never guessed.
+**To know:**
+- Results of patients whom the laboratory entered by hand are now failures. They
+  used to be audited "ok" and lost.
+- Reports already filed without a patient stay so in OpenMRS.
+- `lab_result.ready` still carries the ids of OpenELIS, `subject` included: its
+  subscribers read the report back there.
+- OpenMRS keeps the name, status and date of the report, not its values: it drops
+  the references to Observations that are in another server.
+- OpenMRS refuses (422) a report whose code is not in its dictionary.
+
+**Tests:** `tests/unit/integration-hub/test_result_routing.py`; e2e S2.6, now
+seeded with the patient id of OpenELIS.
+
+---
+
+### DEF-055 — Patients registered in OpenMRS never reach the MPI  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected:** `services/integration-hub/app/worker.py`,
+`app/services/__init__.py`, `app/services/odoo.py`, `app/services/openelis.py`
+**Symptom:** a patient registered in OpenMRS is not in the MPI, and an HL7 A40 merge
+does not find it.
+**Root cause:** the hub looked for an identifier with type code `MR`, `MRN` or none.
+OpenMRS gives the uuid of the type instead, so `patient.registered` carried an empty
+MRN, and the MPI skips those. The Odoo and OpenELIS adapters took the first
+identifier, whichever it was.
+**Fix:** one function for all (`mrn_identifier`): the "Legacy ID", which holds the
+MRN of the hospital for a patient registered from HL7, otherwise the preferred
+identifier (the "OpenMRS ID").
+**Existing sites:** the patients already announced without an MRN are not announced
+again. Delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once.
+The poll reads the latest 100 patients; an older one is announced when it is next
+modified in OpenMRS.
+**Limit:** a patient who gets a Legacy ID after being announced keeps the first MRN
+in the MPI.
+**Tests:** `tests/unit/integration-hub/test_patient_mrn.py`; e2e S1.8.
+
+---
+
 ### DEF-045 — Keycloak loses its users when its container is recreated  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
 
 **Affected:** `compose/base.yml`
