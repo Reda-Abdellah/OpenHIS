@@ -94,13 +94,16 @@ services:
       # An empty file prevents the entrypoint from loading the real module.
       - ../infra/openmrs/modules/authentication-2.2.0.omod.disabled:/openmrs/distribution/openmrs_modules/authentication-2.2.0.omod:ro
       - ../infra/openmrs/oauth2.properties:/openmrs/data/oauth2.properties:ro
+      # No fictitious patients in a real medical record.
+      - ../infra/openmrs/globalproperties-no-demo-patients.xml:/openmrs/distribution/openmrs_config/globalproperties/referenceapplication-showcase/globalproperties-showcase.xml:ro
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8080/openmrs/health/started"]
       interval: 30s
       timeout: 10s
-      retries: 20
+      # The first boot takes 10 minutes on a fast machine: allow 30.
+      retries: 54
       start_period: 180s
 
   openmrs-frontend:

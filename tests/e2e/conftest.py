@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import Iterator
 
 import httpx
@@ -46,9 +47,22 @@ import pytest
 
 # ── Configuration ───────────────────────────────────────────────────────────
 
+
+def env_secret(name: str, default: str, key: str | None = None) -> str:
+    """Environment variable, else the repo's .env (written by `opm init`), else default."""
+    if name in os.environ:
+        return os.environ[name]
+    env_file = Path(__file__).parents[2] / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if line.startswith(f"{key or name}="):
+                return line.partition("=")[2].strip() or default
+    return default
+
+
 PORTAL          = os.getenv("OPENHIS_PORTAL_URL",   "http://localhost")
 KEYCLOAK_ADMIN  = os.getenv("KEYCLOAK_MASTER_USER", "admin")
-KEYCLOAK_PASS   = os.getenv("KEYCLOAK_MASTER_PASS", "admin")
+KEYCLOAK_PASS   = env_secret("KEYCLOAK_MASTER_PASS", "admin", key="KEYCLOAK_ADMIN_PASSWORD")
 REALM           = os.getenv("KEYCLOAK_REALM",       "openhis")
 E2E_MRN_PREFIX  = "E2E-"
 E2E_SA_CLIENT   = "e2e-test-sa"
@@ -227,7 +241,7 @@ def admin_token() -> str:
     """
     Service-account JWT with every clinical role + admin. Created on first run
     and reused across sessions. Requires the Keycloak master admin password
-    (default `admin/admin` in dev; override via KEYCLOAK_MASTER_PASS env var).
+    (from .env, else `admin`; override via KEYCLOAK_MASTER_PASS env var).
     """
     try:
         master = _master_admin_token()
@@ -444,6 +458,11 @@ def latest_event_id(admin_client: httpx.Client) -> str:
 
 
 # ── Docker availability (Scenario 6) ────────────────────────────────────────
+
+@pytest.fixture(scope="session")
+def hub_client_secret() -> str:
+    return env_secret("INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
+
 
 @pytest.fixture(scope="session")
 def docker_available() -> bool:
