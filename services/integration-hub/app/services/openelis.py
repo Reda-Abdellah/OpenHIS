@@ -183,6 +183,35 @@ async def get_diagnostic_report(oe_id: str) -> Optional[dict]:
         return r.json()
 
 
+async def get_patient_reports(openmrs_id: str) -> list[dict]:
+    """Final and preliminary lab reports of an OpenMRS patient, the 200 newest.
+
+    OpenELIS dates the results and not the report: `issued` is then the date of
+    the latest result.
+    Raises LookupError when it is not certain who the patient is in OpenELIS.
+    """
+    patient = await _find_linked_patient(openmrs_id)
+    # OpenELIS deactivates a record that it merged into another one, or deleted.
+    if patient is None or patient.get("active") is False:
+        raise LookupError("no active OpenELIS patient is linked to this OpenMRS patient")
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/DiagnosticReport",
+                        params={"patient": patient["id"], "status": "final,preliminary",
+                                "_include": "DiagnosticReport:result",
+                                "_count": 200, "_sort": "-_lastUpdated"},
+                        headers=_FRESH)
+        r.raise_for_status()
+    found   = [e["resource"] for e in r.json().get("entry", [])]
+    reports = [f for f in found if f["resourceType"] == "DiagnosticReport"]
+    issued  = {f["id"]: f.get("issued") for f in found if f["resourceType"] == "Observation"}
+    for dr in reports:
+        if not dr["subject"]["reference"].endswith(f"Patient/{patient['id']}"):
+            raise LookupError("the FHIR store answered with the report of another patient")
+        dates = (issued.get(ref["reference"].split("/")[-1]) for ref in dr.get("result", []))
+        dr.setdefault("issued", max(filter(None, dates), default=None))
+    return reports
+
+
 async def get_completed_reports(count: int = 50) -> list[dict]:
     """Fetch the latest final DiagnosticReports from OpenELIS's FHIR store.
 

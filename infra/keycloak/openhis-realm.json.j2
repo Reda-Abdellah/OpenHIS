@@ -141,6 +141,15 @@
         "attributes": {}
       },
       {
+        "id": "c03ed369-ef3a-44c4-b47d-464f81a9b296",
+        "name": "patient-context",
+        "description": "Read one patient's lab reports and imaging through the integration hub (patient portal service account only)",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "f9167cbc-24f3-46ba-a73c-b33d63b6ec05",
+        "attributes": {}
+      },
+      {
         "id": "93ff418a-3dfc-45c6-8c27-7c1125f6c93b",
         "name": "radiologist",
         "description": "Radiology staff",
@@ -672,7 +681,8 @@
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "realmRoles": [
-        "default-roles-openhis"
+        "default-roles-openhis",
+        "patient-context"
       ],
       "notBefore": 0,
       "groups": []
@@ -1795,7 +1805,7 @@
       "id": "00bcaf44-b944-4185-b440-e5ba03a790b8",
       "clientId": "patient-portal-sa",
       "name": "Patient Portal (service account)",
-      "description": "Service account for Patient Portal — backend FHIR calls to OpenMRS/OpenELIS",
+      "description": "Service account for Patient Portal — backend FHIR calls to OpenMRS, patient reads through the integration hub",
       "surrogateAuthRequired": false,
       "enabled": true,
       "alwaysDisplayInConsole": false,

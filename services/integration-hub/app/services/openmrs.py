@@ -160,3 +160,20 @@ async def find_concepts(source: str, code: str) -> list[dict]:
                         headers=hdrs)
         r.raise_for_status()
         return r.json()["results"]
+
+
+async def get_patient_identifiers(patient_uuid: str) -> list[str]:
+    """Return the distinct identifier values of a patient.
+
+    Raises LookupError unless each of them leads back to this patient alone:
+    another system files its records under one of these values.
+    """
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/Patient/{patient_uuid}", headers=hdrs)
+        r.raise_for_status()
+        values = {i["value"]: None for i in r.json().get("identifier", []) if i.get("value")}
+    for value in values:
+        if await find_patient_uuid(value) != patient_uuid:
+            raise LookupError("an identifier of this patient leads to another one, or to nobody")
+    return list(values)
