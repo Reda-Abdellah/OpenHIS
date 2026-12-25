@@ -16,6 +16,8 @@ from app.token import get_service_token
 
 log = logging.getLogger("hub.openmrs")
 
+CONCLUSION_MAX = 1024   # characters OpenMRS keeps of a DiagnosticReport conclusion
+
 _FHIR = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
 _REST = f"{OPENMRS_URL}/openmrs/ws/rest/v1"
 _HDR  = {"Accept": "application/fhir+json", "Content-Type": "application/fhir+json"}
@@ -96,6 +98,15 @@ async def update_resource(resource: dict) -> bool:
             log.warning(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}: {r.text[:200]}")
         r.raise_for_status()
         return True
+
+
+async def delete_resource(rtype: str, resource_id: str) -> None:
+    """Void a FHIR resource in OpenMRS; one that is already gone is not an error."""
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.delete(f"{_FHIR}/{rtype}/{resource_id}", headers=hdrs)
+        if r.status_code not in (404, 410):
+            r.raise_for_status()
 
 
 async def find_same_reports(report: dict) -> list[str]:

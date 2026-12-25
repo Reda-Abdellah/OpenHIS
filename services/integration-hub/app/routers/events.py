@@ -25,7 +25,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from openhis_sdk.auth import require_roles
 from app.services import openmrs
 from app.token import get_service_token
-from app.translators.diagnostic_report import to_fhir_diagnostic_report_radiology
+from app.translators.diagnostic_report import (
+    shorten_conclusion, to_fhir_conclusion_text, to_fhir_diagnostic_report_radiology)
 from app.translators.imaging_study import to_fhir_imaging_study
 from app.translators.observation import to_fhir_observations_from_ai
 from app import bus, delivery
@@ -102,6 +103,9 @@ async def _push_report(payload: dict) -> str:
         dr = to_fhir_diagnostic_report_radiology(report, patient_uuid)
 
         ris_id = str(report["id"])
+        if len(dr["conclusion"] or "") > openmrs.CONCLUSION_MAX:
+            dr = shorten_conclusion(dr, openmrs.CONCLUSION_MAX,
+                                    await _file_conclusion_text(ris_id, dr))
         known = await report_ids.get(ris_id)
         if not known:
             for found in await openmrs.find_same_reports(dr):
@@ -111,6 +115,18 @@ async def _push_report(payload: dict) -> str:
             known = await openmrs.post_resource(dr)
         await report_ids.put(ris_id, known)
     return patient_uuid
+
+
+async def _file_conclusion_text(ris_id: str, dr: dict) -> str:
+    """File a conclusion too long for an OpenMRS report as an Observation, in
+    place of the one of a previous version. Returns its OpenMRS id."""
+    key = f"{ris_id}/text"
+    previous = await report_ids.get(key)
+    text_id = await openmrs.post_resource(to_fhir_conclusion_text(dr))
+    if previous:
+        await openmrs.delete_resource("Observation", previous)
+    await report_ids.put(key, text_id)
+    return text_id
 
 
 async def _report_delivered(_id: str, payload: dict, patient_ref: str) -> None:
