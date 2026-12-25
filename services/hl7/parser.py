@@ -118,6 +118,7 @@ def parse(raw: str) -> dict:
     sending_app = _field(msh, 3)
     recv_app    = _field(msh, 5)
     msg_dt      = _field(msh, 7)
+    charset     = _rep(_field(msh, 18), 0)
 
     # PID
     pid3        = _field(pid, 3)          # patient identifier list
@@ -161,6 +162,7 @@ def parse(raw: str) -> dict:
         "sending_app":  sending_app,
         "receiving_app": recv_app,
         "msg_datetime": msg_dt,
+        "charset":      charset,
         "mrn":          mrn,
         "patient_name": patient_name,
         "firstname":    firstname,
