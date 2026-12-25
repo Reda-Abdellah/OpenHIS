@@ -469,7 +469,7 @@ class TestInboundAPI:
         r = client.post("/api/messages/inbound", json={"raw": ADT_A01})
         assert r.status_code == 202
 
-    def test_inbound_response_has_ack(self, client):
+    def test_inbound_response_has_ack(self, client, openmrs):
         r = client.post("/api/messages/inbound", json={"raw": ADT_A01})
         j = r.json()
         assert "ack"      in j

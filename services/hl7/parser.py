@@ -1,8 +1,19 @@
 """
 HL7 v2 pipe-delimited message parser.
 Handles segment separator \r (spec) with \n fallback.
-Returns a flat dict of the most-used fields.
+Returns a flat dict of the most-used fields, plus the results of an ORU
+grouped by order (``orders``).
 """
+import re
+
+# A line break starts a new segment in front of `XXX|` (or, for the standard
+# \r, in front of a segment name alone). Anywhere else it belongs to a field
+# value: multi-line result text must not be cut.
+_SEGMENT_BREAK = re.compile(
+    r'[\r\n]+(?=[A-Za-z][A-Za-z0-9]{2}\|)'
+    r'|\r\n?(?=[A-Z][A-Z0-9]{2}(?:[\r\n]|$))')
+
+_ESCAPES = {'F': '|', 'S': '^', 'T': '&', 'R': '~', 'E': '\\'}
 
 
 def _field(seg: list, idx: int, default: str = '') -> str:
@@ -29,13 +40,52 @@ def _rep(field: str, idx: int, default: str = '') -> str:
         return default
 
 
+def _unescape(text: str) -> str:
+    """Resolve HL7 delimiter escapes: 10\\S\\3/uL → 10^3/uL."""
+    return re.sub(r'\\([FSTRE])\\', lambda m: _ESCAPES[m.group(1)], text)
+
+
+def _order(obr: list) -> dict:
+    code = _field(obr, 4)
+    return {
+        "order_id":        _unescape(_comp(_field(obr, 2), 0)),
+        "filler_order_id": _unescape(_comp(_field(obr, 3), 0)),
+        "code":            _unescape(_comp(code, 0)),
+        "name":            _unescape(_comp(code, 1)),
+        "system":          _unescape(_comp(code, 2)),
+        "observed_at":     _field(obr, 7),
+        "status":          _field(obr, 25),
+        "observations":    [],
+    }
+
+
+def _observation(obx: list) -> dict:
+    code  = _field(obx, 3)
+    value = _field(obx, 5)
+    return {
+        "code":            _unescape(_comp(code, 0)),
+        "name":            _unescape(_comp(code, 1)),
+        "system":          _unescape(_comp(code, 2)),
+        "sub_id":          _field(obx, 4),
+        "value_type":      _field(obx, 2),
+        # Coded, structured or repeated values stay HL7-encoded: resolving the
+        # escapes would mix them up with the ^ and ~ separators.
+        "value":           value if re.search(r'[\^~]', value) else _unescape(value),
+        "unit":            _unescape(_comp(_field(obx, 6), 0)),
+        "reference_range": _unescape(_field(obx, 7)),
+        "abnormal_flag":   _field(obx, 8),
+        "status":          _field(obx, 11),
+        "observed_at":     _field(obx, 14),
+    }
+
+
 def parse(raw: str) -> dict:
     """Parse a raw HL7 v2 message string into a flat dict."""
-    # Normalise segment separator
-    text = raw.replace('\r\n', '\r').replace('\n', '\r').strip()
-    lines = [l for l in text.split('\r') if l.strip()]
+    lines = [l for l in _SEGMENT_BREAK.split(raw.strip()) if l.strip()]
 
     segments: dict[str, list] = {}
+    names: list[str] = []
+    orders: list[dict] = []
     for line in lines:
         name = line[:3].upper()
         if name == 'MSH':
@@ -43,9 +93,16 @@ def parse(raw: str) -> dict:
             fields = ['MSH', line[3]] + line[4:].split('|')
         else:
             fields = line.split('|')
+        names.append(name)
         # Keep only first occurrence of each segment type
         if name not in segments:
             segments[name] = fields
+        if name == 'OBR':
+            orders.append(_order(fields))
+        elif name == 'OBX':
+            if not orders:          # result without its order segment
+                orders.append(_order([]))
+            orders[-1]["observations"].append(_observation(fields))
 
     msh = segments.get('MSH', [])
     pid = segments.get('PID', [])
@@ -55,7 +112,8 @@ def parse(raw: str) -> dict:
     mrg = segments.get('MRG', [])
 
     # MSH
-    msg_type    = _field(msh, 9)
+    # ADT^A01^ADT_A01 → ADT^A01: the third part only names the structure
+    msg_type    = '^'.join(_field(msh, 9).split('^')[:2])
     control_id  = _field(msh, 10)
     sending_app = _field(msh, 3)
     recv_app    = _field(msh, 5)
@@ -63,8 +121,8 @@ def parse(raw: str) -> dict:
 
     # PID
     pid3        = _field(pid, 3)          # patient identifier list
-    mrn         = _comp(pid3, 0)          # first component = MRN
-    name_raw    = _field(pid, 5)
+    mrn         = _comp(_rep(pid3, 0), 0) # first component = MRN
+    name_raw    = _rep(_field(pid, 5), 0)
     lastname    = _comp(name_raw, 0)
     firstname   = _comp(name_raw, 1)
     birthdate   = _field(pid, 7)
@@ -93,7 +151,7 @@ def parse(raw: str) -> dict:
     order_id    = _field(obr, 2)
 
     # MRG (A40 patient merge — deprecated/retired patient identifiers)
-    mrg_mrn     = _comp(_field(mrg, 1), 0)
+    mrg_mrn     = _comp(_rep(_field(mrg, 1), 0), 0)
 
     patient_name = f"{firstname} {lastname}".strip() or None
 
@@ -124,5 +182,6 @@ def parse(raw: str) -> dict:
         "ack_text":     ack_text,
         "order_id":     order_id,
         "mrg_mrn":      mrg_mrn,
-        "_segments":    list(segments.keys()),
+        "orders":       orders,
+        "_segments":    names,
     }

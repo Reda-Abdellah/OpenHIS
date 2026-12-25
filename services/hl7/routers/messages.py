@@ -1,28 +1,9 @@
 import datetime
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException
 from typing import Optional
 from database import get_db, row_to_dict, rows_to_list
-from parser  import parse as hl7_parse
-from builder import build_ack
 
 router = APIRouter(prefix="/api/messages", tags=["messages"])
-
-
-def _log(raw: str, direction: str, parsed: dict) -> int:
-    with get_db() as db:
-        cur = db.execute(
-            "INSERT INTO messages"
-            "(direction,msg_type,control_id,sending_app,patient_id,patient_name,raw) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (direction,
-             parsed.get("msg_type", "UNKNOWN"),
-             parsed.get("control_id"),
-             parsed.get("sending_app"),
-             parsed.get("mrn"),
-             parsed.get("patient_name"),
-             raw)
-        )
-        return cur.lastrowid
 
 
 @router.get("")
@@ -81,26 +62,23 @@ def get_message(mid: int):
 
 
 @router.post("/inbound", status_code=202)
-async def receive_inbound(body: dict, bg: BackgroundTasks):
-    """Accept a raw HL7 message via REST (non-MLLP path)."""
+async def receive_inbound(body: dict):
+    """Accept a raw HL7 message via REST (non-MLLP path).
+
+    202 means stored: `status` and `ack` tell whether it was handled.
+    """
     raw = body.get("raw") or body.get("message", "")
-    if not raw:
+    if not raw or not isinstance(raw, str):
         raise HTTPException(400, "'raw' field required")
-    try:
-        parsed = hl7_parse(raw)
-    except Exception as e:
-        raise HTTPException(422, f"HL7 parse error: {e}")
 
-    msg_id = _log(raw, "inbound", parsed)
-    ack    = build_ack(parsed.get("control_id", ""), "AA",
-                       f"{parsed.get('msg_type','?')} accepted")
-
-    from handlers import dispatch_and_update
-    bg.add_task(dispatch_and_update, raw, msg_id)
+    from handlers import receive
+    receipt = await receive(raw)
+    if receipt.msg_id is None:
+        raise HTTPException(503, "Message could not be stored")
 
     return {
-        "status":   "accepted",
-        "msg_type": parsed.get("msg_type"),
-        "msg_id":   msg_id,
-        "ack":      ack,
+        "status":   "accepted" if receipt.code == "AA" else "error",
+        "msg_type": receipt.msg_type,
+        "msg_id":   receipt.msg_id,
+        "ack":      receipt.ack,
     }

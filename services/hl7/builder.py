@@ -78,6 +78,8 @@ def build_ack(control_id: str, ack_code: str = 'AA',
               text: str = 'Message accepted',
               sending_app: str = SENDING_APP) -> str:
     """Build an ACK message. ack_code: AA | AE | AR"""
+    # The text can quote an error: keep it inside MSA-3 (80 characters).
+    text = ' '.join(text.replace('|', ' ').split())[:80]
     segs = [
         _msh('ACK', sending_app),
         f"MSA|{ack_code}|{control_id}|{text}",
