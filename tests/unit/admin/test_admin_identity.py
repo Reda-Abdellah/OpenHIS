@@ -146,7 +146,7 @@ class TestDeactivateUser:
         assert resp.status_code == 200
         assert resp.json()["status"] == "disabled"
         mock_kc.disable_user.assert_awaited_once_with("kc-uuid-1")
-        mock_provisioning.deprovision_user.assert_awaited_once_with("kc-uuid-1")
+        mock_provisioning.deprovision_user.assert_awaited_once_with("alice")
 
 
 # ── GET /api/identity/users/{id} ────────────────────────────────────────────
