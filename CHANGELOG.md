@@ -26,6 +26,13 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
 - CI: the unit job no longer fails on the MPI bus tests
 - DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
+- DEF-035: users can be managed from the admin dashboard
+- DEF-036: deactivating one user no longer archives every Odoo user
+- CI: the unit job no longer fails on the MPI bus tests; the smoke and e2e jobs follow the quickstart path and can be run on demand
+
+### Security
+- DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
+- DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
 
 ---
 

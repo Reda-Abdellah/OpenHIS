@@ -81,6 +81,10 @@
 | DEF-038 | OpenELIS never starts on a fresh install | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 | DEF-039 | Services started before Redis never receive events | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 | DEF-048 | OpenELIS keeps the public admin password, and refuses the hub | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-033 | Same realm administrator password (`admin`) on every site | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-034 | `openhis-admin-spa` accepts any redirect address | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-035 | User management always refused by Keycloak | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-realm-hardening |
+| DEF-036 | Deactivating one user archives every Odoo user | `FIXED 2026-12-25 — unit tests` | fix/keycloak-realm-hardening |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

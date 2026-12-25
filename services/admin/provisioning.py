@@ -154,9 +154,9 @@ async def provision_user(keycloak_id: str, body, service_token: str) -> dict:
     return results
 
 
-async def deprovision_user(user_id: str) -> None:
+async def deprovision_user(username: str) -> None:
     """
-    Disable the user in host applications.
+    Disable the user in host applications (matched on their login).
     Does not hard-delete — preserves audit trail.
     Keycloak must already be disabled before calling this.
     """
@@ -170,7 +170,8 @@ async def deprovision_user(user_id: str) -> None:
             existing = models.execute_kw(
                 ODOO_DB, uid, ODOO_ADMIN_PASS,
                 "res.users", "search",
-                [[["active", "in", [True, False]]]]  # search archived too
+                [[["login", "=", username],
+                  ["active", "in", [True, False]]]]  # search archived too
             )
             if existing:
                 models.execute_kw(
@@ -179,4 +180,4 @@ async def deprovision_user(user_id: str) -> None:
                     [existing, {"active": False}]
                 )
     except Exception as e:
-        log.warning("Odoo deprovision failed for keycloak_id=%r: %s", user_id, e)
+        log.warning("Odoo deprovision failed for user %r: %s", username, e)

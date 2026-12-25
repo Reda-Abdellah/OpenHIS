@@ -541,11 +541,9 @@
       "totp": false,
       "credentials": [
         {
-          "id": "cd1fec0c-a921-49b0-945e-78d6d5a1b0cf",
           "type": "password",
-          "createdDate": 1774956420297,
-          "secretData": "{\"value\":\"F1sxNVkqzrr6ziqCAELPT5RvSTgGEqMLfrDuN/dm4NfK1A9AJvwO24QNq0wNkKqjFo5TSDeDcxdG+SMInO8CQw==\",\"salt\":\"vj4CwkhD+va7xZ6kIkHS1Q==\",\"additionalParameters\":{}}",
-          "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}"
+          "value": {{ ADMIN_PASS | tojson }},
+          "temporary": false
         }
       ],
       "disableableCredentialTypes": [],
@@ -564,43 +562,6 @@
           "manage-realm"
         ]
       },
-      "notBefore": 0,
-      "groups": []
-    },
-    {
-      "id": "bf05348d-42b7-4caa-827a-6bc1f9eb878f",
-      "username": "rekm",
-      "email": "rekm@openhis.local",
-      "emailVerified": true,
-      "createdTimestamp": 1774956446475,
-      "enabled": true,
-      "totp": false,
-      "credentials": [
-        {
-          "id": "d5d4a662-8dbd-479e-a96e-67e1ed405536",
-          "type": "password",
-          "userLabel": "My password",
-          "createdDate": 1774957005825,
-          "secretData": "{\"value\":\"kBx3r352WeFhLVZMxlLErLGi3kx+SohK0GOx944z8Tn33YiY7lhtHNwbpOxoZD/az8IQfPAA+3AL3OFiCc5blg==\",\"salt\":\"ubLucqiVnODv1Bz3CxGmdw==\",\"additionalParameters\":{}}",
-          "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}"
-        }
-      ],
-      "disableableCredentialTypes": [],
-      "requiredActions": [
-        "UPDATE_PASSWORD"
-      ],
-      "realmRoles": [
-        "uma_authorization",
-        "admin",
-        "lab-tech",
-        "offline_access",
-        "patient",
-        "pharmacist",
-        "clinician",
-        "default-roles-openhis",
-        "internal-sync",
-        "radiologist"
-      ],
       "notBefore": 0,
       "groups": []
     },
@@ -671,6 +632,13 @@
       "realmRoles": [
         "default-roles-openhis"
       ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "view-realm"
+        ]
+      },
       "notBefore": 0,
       "groups": []
     },
@@ -1432,7 +1400,7 @@
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
-        "*"
+        "http://localhost/*"
       ],
       "webOrigins": [
         "+"
