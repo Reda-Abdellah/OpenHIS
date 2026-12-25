@@ -192,6 +192,15 @@ async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
     state.orders_synced += 1
 
 
+async def _send_result(dr: dict) -> bool:
+    openmrs_id = await openelis.get_openmrs_id(dr)
+    # OpenMRS accepts a report about a patient it does not have, and files it
+    # under nobody.
+    await openmrs.get_resource("Patient", openmrs_id)
+    return await openmrs.post_diagnostic_report(
+        {**dr, "subject": {"reference": f"Patient/{openmrs_id}"}})
+
+
 async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
     await _mark_delivered("reports", rid)
     await bus.publish("lab_result.ready", {
@@ -218,7 +227,7 @@ delivery.ROUTES.update({
         _send_imaging_order, _order_in_ris),
     "reports": Route(
         "DiagnosticReport", "oe→omrs", "result_routed", "result_route_failed",
-        lambda dr: openmrs.post_diagnostic_report(dr), _result_in_openmrs),
+        _send_result, _result_in_openmrs),
 })
 
 

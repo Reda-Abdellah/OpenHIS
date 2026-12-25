@@ -63,8 +63,12 @@ def keycloak():
 
 PATIENT = {"resourceType": "Patient", "id": "PAT-1", "identifier": [{"value": "MRN-1"}],
            "name": [{"family": "A", "given": ["B"]}]}
+LINK    = "http://openelis-global.org/pat_stNumber"
+# As OpenELIS writes it: `subject` is its own id of the patient.
 RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
-           "subject": {"reference": "Patient/PAT-1"}}
+           "code": {"coding": [{"system": "http://loinc.org", "code": "718-7"}]},
+           "subject": {"reference": "Patient/oe-9"},
+           "result": [{"reference": "Observation/obs-1"}]}
 
 
 class World:
@@ -75,8 +79,11 @@ class World:
         self.writes: list[str] = []
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
-        self.oe_patients: list[dict] = []      # what OpenELIS copies to its store
+        # What OpenELIS copies to its store. RESULT is about this one, PAT-9.
+        self.oe_patients: list[dict] = [
+            {"resourceType": "Patient", "id": "oe-9", "identifier": [{"system": LINK, "value": "PAT-9"}]}]
         self.stored: dict[str, dict] = {}      # orders put in this store
+        self.reports: list[dict] = []          # DiagnosticReports created in OpenMRS
         self.status = 503
         self.body = None        # JSON that comes with the status above
         self.now = 1_800_000_000.0
@@ -141,19 +148,21 @@ class World:
     def _openmrs(self, req):
         *_, parent, kind = req.url.path.split("/")
         if req.method == "GET":
-            if not self.up["openmrs_read"]:
+            if not self.up["openmrs_read"] and parent == "R4":     # the searches
                 return httpx.Response(503)
             if kind == "Patient":
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
             if kind in ("ServiceRequest", "R4"):
                 return self._search_orders(req)
-            one = {"Patient": {self.patient["id"]: self.patient},
+            one = {"Patient": {self.patient["id"]: self.patient, "PAT-9": {"id": "PAT-9"}},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
                    "order": self.order_details}[parent].get(kind)
             return httpx.Response(200, json=one) if one else httpx.Response(404)
         if not self.up["openmrs_write"]:
             return httpx.Response(self.status, json=self.body)
         self.writes.append(f"openmrs:{kind}")
+        if kind == "DiagnosticReport":
+            self.reports.append(json.loads(req.content))
         return httpx.Response(201, json={})
 
     def _openelis(self, req):
@@ -165,7 +174,7 @@ class World:
         if kind != "Patient":
             return httpx.Response(404)     # its FHIR servlet takes nothing else
         self.writes.append(f"openelis:{kind}")
-        patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients) + 1}"}
+        patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients)}"}
         self.oe_patients.append(patient)
         return httpx.Response(201, json=patient)
 
@@ -175,6 +184,9 @@ class World:
             self.writes.append(f"openelis:{parent}")
             self.stored[kind] = json.loads(req.content)
             return httpx.Response(201, json=self.stored[kind])
+        if parent == "Patient":
+            one = [p for p in self.oe_patients if p["id"] == kind]
+            return httpx.Response(200, json=one[0]) if one else httpx.Response(404)
         if kind == "Patient":
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in self.oe_patients

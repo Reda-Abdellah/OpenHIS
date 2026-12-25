@@ -12,9 +12,12 @@ Covers:
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
 """
 import time
+import uuid
 
 import httpx
 import pytest
+
+from tests.e2e.conftest import PORTAL
 
 
 pytestmark = pytest.mark.e2e
@@ -131,64 +134,51 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         wait_for_audit(hub_api, ecg, event_type="order_not_routed")
         assert httpx.get(f"{openelis_store}/ServiceRequest/{ecg}", timeout=15).status_code == 404
 
-    def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, openmrs_patient, openelis_store):
+    def test_s2_6_openelis_to_openmrs_diagnostic_report(
+            self, hub_api, openmrs_patient, openelis_store):
+        """DEF-054: a result is filed under the patient it is about.
+
+        The seed is what OpenELIS writes to its store when a result is validated:
+        its own patient id, a LOINC code, and the value in an Observation.
         """
-        The hub polls OpenELIS's FHIR store for final reports and pushes
-        them to OpenMRS (bearer machine token — DEF-011 fixed).
-
-        Self-sufficient: seeds a final DiagnosticReport into the store
-        (OpenELIS's own FHIR servlet doesn't handle DiagnosticReport —
-        the LIS writes results to the store, so seeding there is exactly
-        what a completed OE result looks like to the hub), triggers a
-        poll cycle, then waits for the `oe→omrs` audit row. The seeded
-        code must be a concept OpenMRS's dictionary knows (CIEL CBC),
-        otherwise the fhir2 push is rejected with 422.
-        """
-        import httpx, time
-
-        # The push target validates both the code (must map to a dictionary
-        # concept) and the subject (must be a real OpenMRS patient).
-        subject_uuid = openmrs_patient["uuid"]
-
-        cbc_uuid = "1019AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"  # CIEL: Complete blood count
-        marker = f"e2e-s26-{int(time.time())}"
-        dr = {
-            "resourceType": "DiagnosticReport",
-            "status": "final",
-            "code": {"coding": [{"code": cbc_uuid}], "text": marker},
-            "subject": {"reference": f"Patient/{subject_uuid}"},
-        }
-        r = httpx.post(
-            f"{openelis_store}/DiagnosticReport",
-            json=dr, headers={"Content-Type": "application/fhir+json"},
-            timeout=15,
-        )
-        assert r.status_code == 201, f"store seed failed: {r.status_code} {r.text[:200]}"
-        seeded_id = r.json()["id"]
-
-        # Kick sync cycles instead of waiting for the 60 s poll timer. A
-        # first push attempt can fail transiently (e.g. OpenMRS bearer
-        # warm-up) and land on the hub retry queue (base backoff 15 s,
-        # drained on each cycle) — so keep triggering and allow 90 s.
-        # Success surfaces as either the direct `result_routed` row or a
-        # `retry_ok` row; both carry the same resource/direction/status.
+        self.store = openelis_store
         deadline = time.monotonic() + 90
-        last_trigger = 0.0
-        while time.monotonic() < deadline:
-            if time.monotonic() - last_trigger > 10:
-                hub_api.post("/atomfeed/trigger")
-                last_trigger = time.monotonic()
-            r = hub_api.get("/audit", params={"limit": 100})
-            events = r.json().get("events", [])
-            if any(
-                e["resource_type"] == "DiagnosticReport"
-                and e.get("resource_id") == seeded_id
-                and e["direction"] == "oe→omrs"
-                and e["status"] == "ok"
-                for e in events
-            ):
-                return
-            time.sleep(2)
-        pytest.fail(
-            f"no oe→omrs ok audit row for seeded DiagnosticReport {seeded_id} within 90s"
-        )
+        found: list[dict] = []
+        while not found and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            found = self._search("Patient", identifier="http://openelis-global.org/pat_stNumber|"
+                                                       + openmrs_patient["uuid"])
+        assert len(found) == 1, f"OpenELIS records of this OpenMRS patient: {found}"
+
+        about = {"status": "final", "subject": {"reference": f"Patient/{found[0]['id']}"},
+                 "code": {"coding": [{"system": "http://loinc.org", "code": "718-7",
+                                      "display": "Hemoglobin"}]}}
+        value = self._put({**about, "resourceType": "Observation",
+                           "valueQuantity": {"value": 13.2, "unit": "g/dL"}})
+        seeded = self._put({**about, "resourceType": "DiagnosticReport",
+                            "result": [{"reference": f"Observation/{value}"}]})
+        wait_for_audit(hub_api, seeded, resource_type="DiagnosticReport",
+                       direction="oe→omrs", status="ok")
+
+        r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/DiagnosticReport", timeout=30,
+                      params={"patient": openmrs_patient["uuid"]},
+                      headers=openmrs_patient["headers"])
+        assert r.status_code == 200, r.text[:200]
+        [report] = [e["resource"] for e in r.json().get("entry", [])]
+        assert "718-7" in [c["code"] for c in report["code"]["coding"]]
+        assert report["status"] == "final"
+
+    def _search(self, rtype: str, **params) -> list[dict]:
+        r = httpx.get(f"{self.store}/{rtype}", params=params, timeout=15,
+                      headers={"Cache-Control": "no-cache"})
+        r.raise_for_status()
+        return [e["resource"] for e in r.json().get("entry", [])]
+
+    def _put(self, resource: dict) -> str:
+        rid = str(uuid.uuid4())
+        r = httpx.put(f"{self.store}/{resource['resourceType']}/{rid}",
+                      json={**resource, "id": rid}, timeout=15,
+                      headers={"Content-Type": "application/fhir+json"})
+        assert r.status_code == 201, f"store seed failed: {r.status_code} {r.text[:200]}"
+        return rid
