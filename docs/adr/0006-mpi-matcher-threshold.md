@@ -94,8 +94,9 @@ through the `threshold` parameter of `find_candidates`.
   Metaphone-equal pairs at ≥ 0.85 name-similarity.
 - Known residual weaknesses, documented in the benchmark's Limitations
   section: twin siblings are structurally indistinguishable to the current
-  weights, and letters with **no NFKD decomposition** (ø, æ, ß, Ł) are still
-  dropped by `_norm` rather than transliterated.
+  weights. Letters with **no NFKD decomposition** (ø, æ, ß, Ł) were dropped by
+  `_norm`; they are transliterated since DEF-023, and names in non-Latin
+  scripts are compared since DEF-024 (2026-12-25).
 
 ## Verification
 

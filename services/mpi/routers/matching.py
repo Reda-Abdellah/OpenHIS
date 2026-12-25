@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from database import get_db, rows_to_list, row_to_dict
 from matcher import MATCH_THRESHOLD, find_candidates
 from openhis_sdk.auth import require_roles
+from routers.patients import merge_records, publish_patient_synced
 
 router = APIRouter(prefix="/api/matching", tags=["matching"])
 
@@ -49,25 +50,49 @@ def run_matching():
     return {"candidates_created": created, "patients_scanned": len(patients)}
 
 
-@router.post("/candidates/{cid}/resolve", dependencies=[Depends(require_roles("clinician", "admin"))])
-def resolve_candidate(cid: int, body: dict):
+@router.post("/candidates/{cid}/resolve")
+def resolve_candidate(
+    cid: int, body: dict,
+    claims: dict = Depends(require_roles("clinician", "admin")),
+):
     """
     Resolve a match candidate.
     body.decision: 'confirmed_match' | 'confirmed_no_match'
-    body.reviewed_by: str
-    For 'confirmed_match', also supply surviving_id to trigger merge.
+    body.surviving_id: required for 'confirmed_match' — the record of the pair
+    that is kept; the other one is merged into it. Merging is irreversible and
+    needs the admin role, as on POST /api/patients/{id}/merge.
+    The reviewer is the authenticated caller.
     """
     decision    = body.get("decision")
-    reviewed_by = body.get("reviewed_by", "reviewer")
+    reviewed_by = claims.get("preferred_username", "unknown")
     if decision not in ("confirmed_match", "confirmed_no_match"):
         raise HTTPException(400, "decision must be 'confirmed_match' or 'confirmed_no_match'")
+    if decision == "confirmed_match" and "admin" not in claims.get("roles", []):
+        raise HTTPException(403, "Merging patient records requires the admin role")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    surviving = None
     with get_db() as db:
         row = db.execute("SELECT * FROM match_candidates WHERE id=?", (cid,)).fetchone()
         if not row:
             raise HTTPException(404, "Candidate not found")
-        db.execute(
-            "UPDATE match_candidates SET status=?, reviewed_by=?, reviewedat=? WHERE id=?",
-            (decision, reviewed_by, now, cid)
-        )
+        pair = (row["master_id_a"], row["master_id_b"])
+        if decision == "confirmed_match":
+            if body.get("surviving_id") not in pair:
+                raise HTTPException(
+                    400, "surviving_id is required: the id of the record of this pair to keep")
+            survivor_id, merge_id = pair if body["surviving_id"] == pair[0] else pair[::-1]
+            surviving = merge_records(db, survivor_id, merge_id, reviewed_by)
+        else:
+            if db.execute(
+                "SELECT 1 FROM master_patients WHERE id IN (?,?) AND merged_into IN (?,?)",
+                (*pair, *pair)
+            ).fetchone():
+                raise HTTPException(409, "These records are already merged")
+            db.execute(
+                "UPDATE match_candidates SET status=?, reviewed_by=?, reviewedat=? WHERE id=?",
+                (decision, reviewed_by, now, cid)
+            )
+    if surviving:
+        # Transaction committed on `with` exit — surviving record is the master.
+        publish_patient_synced(surviving["id"], surviving["mrn"])
     return {"id": cid, "decision": decision, "reviewed_by": reviewed_by}

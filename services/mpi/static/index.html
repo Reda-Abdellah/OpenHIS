@@ -179,6 +179,8 @@ async function tryRestore(){
   _token=tok;_username=usr;
   try{await api('api/health');showShell(usr);}catch(_){_token=null;showLoginPage();}
 }
+// The API refuses a merge without the admin role; the page only avoids offering it.
+function isAdmin(){try{return (JSON.parse(atob(_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).roles||[]).includes('admin');}catch(_){return false;}}
 function statusBadge(s){const m={active:'b-active',merged:'b-merged',pending:'b-pending',confirmed_match:'b-confirmed_match',confirmed_no_match:'b-confirmed_no_match'};return`<span class="badge ${m[s]||'b-pending'}">${esc(s)}</span>`;}
 function xrefChips(xrefs){if(!xrefs)return'';return xrefs.split(',').map(x=>`<span class="xref-chip">${esc(x)}</span>`).join('');}
 function scoreBar(score){const w=Math.round(score*80);const col=score>=0.9?'#f85149':score>=0.75?'#ffa657':'#e3b341';return`<span class="score-bar" style="width:${w}px;background:${col}"></span>${(score*100).toFixed(1)}%`;}
@@ -273,7 +275,9 @@ async function renderMatching(){
   el.innerHTML='<div class="empty">Loading…</div>';
   try{
     const cands=await api('api/matching/candidates?status=pending');
+    const admin=isAdmin();
     el.innerHTML=cands.length===0?'<div class="empty">No pending match candidates. <button class="btn sm" onclick="runMatching().then(renderMatching)">Run scan</button></div>':`
+      ${admin?'':'<div class="card">Merging two records needs the admin role. You can mark a pair as not the same patient; ask an administrator to merge the others.</div>'}
       <div class="tbl-wrap"><table>
         <thead><tr><th>Patient A</th><th>Patient B</th><th>Score</th><th>Flagged</th><th>Actions</th></tr></thead>
         <tbody>${cands.map(c=>`<tr>
@@ -282,7 +286,8 @@ async function renderMatching(){
           <td>${scoreBar(c.score)}</td>
           <td style="font-size:.72rem;color:var(--mute)">${fmtDate(c.createdat)}</td>
           <td style="display:flex;gap:4px">
-            <button class="btn sm danger" onclick="resolveCandidate(${c.id},'confirmed_match','${esc(c.master_id_a)}','${esc(c.master_id_b)}')">Merge</button>
+            ${admin?`<button class="btn sm danger" onclick="mergeCandidate(${c.id},'${esc(c.master_id_a)}','A','B')">Merge, keep A</button>
+            <button class="btn sm danger" onclick="mergeCandidate(${c.id},'${esc(c.master_id_b)}','B','A')">Merge, keep B</button>`:''}
             <button class="btn sm" onclick="resolveCandidate(${c.id},'confirmed_no_match')">Not Same</button>
           </td>
         </tr>`).join('')}</tbody>
@@ -290,20 +295,15 @@ async function renderMatching(){
   }catch(e){el.innerHTML=`<div class="empty" style="color:var(--red)">${esc(e.message)}</div>`;}
 }
 
-async function resolveCandidate(id,decision,aidRaw,bidRaw){
-  const reviewer=prompt('Reviewer name:','Admin');if(!reviewer)return;
+function mergeCandidate(id,survivingId,kept,retired){
+  if(confirm(`Keep patient ${kept} and merge patient ${retired} into it? This cannot be undone.`))
+    resolveCandidate(id,'confirmed_match',survivingId);
+}
+async function resolveCandidate(id,decision,survivingId){
   try{
-    await api(`api/matching/candidates/${id}/resolve`,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({decision,reviewed_by:reviewer})});
-    if(decision==='confirmed_match'){
-      const surviving=prompt('Surviving record ID (paste master_id_a or b):',aidRaw||'');
-      const merged=surviving===aidRaw?bidRaw:aidRaw;
-      if(surviving&&merged){
-        await api(`api/patients/${surviving}/merge`,{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({merge_id:merged,performed_by:reviewer})});
-        toast('Records merged','ok');
-      }
-    } else {toast('Marked as not same','info');}
+    await api(`api/matching/candidates/${id}/resolve`,{method:'POST',
+      body:JSON.stringify({decision,surviving_id:survivingId})});
+    toast(survivingId?'Records merged':'Marked as not same',survivingId?'ok':'info');
     renderMatching();
   }catch(e){toast(e.message,'err');}
 }
