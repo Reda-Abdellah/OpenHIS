@@ -12,16 +12,19 @@ Covers:
   ✅ S7.6 — MLLP socket accepts a connection on port 2575 (if reachable)
   ✅ S7.7 — outbound message history captures patient_id / patient_name
             (DEF-008 fixed — outbound store path now uses the shared PID parser)
+  ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
 """
 import socket
 from contextlib import closing
 
+import httpx
 import pytest
 
 
 pytestmark = pytest.mark.e2e
 
 
+PORTAL       = "http://localhost"
 MLLP_HOST    = "localhost"
 MLLP_PORT    = 2575
 MLLP_START   = b"\x0b"
@@ -90,6 +93,10 @@ class TestS7_HL7_HTTP:
         assert body["outbound"] >= 2
         types = {row["msg_type"] for row in body["by_type"]}
         assert {"ADT^A04", "ORU^R01"}.issubset(types)
+
+    def test_s7_8_api_requires_a_token(self):
+        r = httpx.get(f"{PORTAL}/hl7/api/messages", timeout=5)
+        assert r.status_code == 401
 
 
 class TestS7_HL7_UI:
