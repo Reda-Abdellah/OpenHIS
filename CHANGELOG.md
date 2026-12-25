@@ -21,6 +21,9 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - RIS: `/api/health` reports `hub_notifications_pending`
 - hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order
 - integration-hub: event `observation.synced`, published for each HL7 result filed in OpenMRS
+- integration-hub: `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`, audited reads of one patient's record for the patient portal, with the new `patient-context` realm role (DEF-043)
+- RIS: `GET /api/orders` takes an exact `mrn` filter; the `internal-sync` machine role can use the route with this filter only (DEF-043)
+- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order. No service consumes it yet
 
 ### Changed
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
@@ -34,6 +37,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - hl7: `POST /api/messages/inbound` answers after handling the message; `status` is `error` when handling failed
 - MPI: confirming a duplicate (`POST /api/matching/candidates/{id}/resolve` with `confirmed_match`) now merges the two records. It requires `surviving_id` and the `admin` role; clinicians can still dismiss a pair (`confirmed_no_match`). `reviewed_by` and `performed_by` sent in a request body are ignored: the author is the authenticated caller (DEF-022)
 - MPI: `GET /api/patients/lookup` by name matches whole names only, and `GET /fhir/Patient` matches `family` and `given` from their first letter (FHIR string search) instead of anywhere in the name; `name` is accepted with `birthdate` (DEF-023)
+- patient-portal: `INTEGRATION_HUB_URL` replaces `RIS_URL` and `OPENELIS_URL` (DEF-043)
+- integration-hub: a patient sent to OpenELIS carries its OpenMRS id as "ST Number", and one that is already there is no longer overwritten. A patient that OpenELIS refuses, for example for a name in Arabic script with its default settings, is audited as failed and retried; it used to be audited "ok" (DEF-043)
 
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
@@ -71,6 +76,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-042: OpenMRS accepts the patient portal, the HL7 gateway and the RIS, each with its own least-privilege account
 - DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
 - DEF-046: Keycloak starts with `compose/overrides/production.yml`
+- DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only

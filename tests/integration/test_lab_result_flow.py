@@ -12,9 +12,7 @@ import respx
 import httpx
 
 OMRS = "http://openmrs-int-test:9997"
-OE   = "http://openelis-int-test:9997"
 OMRS_FHIR = f"{OMRS}/openmrs/ws/fhir2/R4"
-OE_FHIR   = f"{OE}/OpenELIS-Global/fhir"
 
 
 def _mock_keycloak_token(mock):
@@ -80,20 +78,17 @@ class TestHubLabOrderRouting:
         import asyncio, sys
         existing_patient = {
             "resourceType": "Patient", "id": "oe-existing",
-            "identifier": [{"value": "INT001"}],
+            "identifier": [{"system": "http://openelis-global.org/pat_stNumber",
+                            "value": "omrs-uuid-001"}],
         }
 
         with respx.mock:
-            _mock_keycloak_token(respx)
-            respx.get(f"{OE_FHIR}/Patient").mock(
+            from app.services import openelis
+            respx.get(f"{openelis._STORE}/Patient").mock(
                 return_value=httpx.Response(200, json={
                     "entry": [{"resource": existing_patient}]
                 })
             )
-            respx.put(f"{OE_FHIR}/Patient/oe-existing").mock(
-                return_value=httpx.Response(200, json=existing_patient)
-            )
-            from app.services import openelis
             result = asyncio.get_event_loop().run_until_complete(
                 openelis.upsert_patient({
                     "id": "omrs-uuid-001",

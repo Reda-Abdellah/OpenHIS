@@ -5,6 +5,8 @@ Boots the RIS app via tests/auth/harness.py (DEV_MODE=false, in-memory JWKS)
 and asserts per-route 401 (no token) / 403 (wrong role) / success (granted
 role) for the orders and patients routers:
 
+  GET    /api/orders             clinician | radiologist | admin
+                                 | internal-sync (with ?mrn= only)
   GET    /api/orders/{id}        clinician | radiologist | admin
   PUT    /api/orders/{id}        radiologist | admin
   DELETE /api/orders/{id}        admin
@@ -307,3 +309,27 @@ def test_hub_service_account_cannot_write_or_list_reports(ris):
     assert ris.post("/api/reports", json={"order_id": 1}, headers=machine).status_code == 403
     assert ris.put("/api/reports/1", json={"findings": "x"}, headers=machine).status_code == 403
     assert ris.post("/api/reports/1/addendum", json={"text": "x"}, headers=machine).status_code == 403
+
+
+# ── orders: one patient's, for the integration-hub (DEF-043) ─────────────────
+
+def test_hub_service_account_lists_one_patient_only(ris):
+    oid = _mk_order(ris, "AUTH-HUB-A")
+    _mk_order(ris, "AUTH-HUB-B")
+    machine = harness.auth_header(["internal-sync"])
+
+    r = ris.get("/api/orders", params={"mrn": "AUTH-HUB-A"}, headers=machine)
+    assert r.status_code == 200, r.text
+    assert [(o["id"], o["mrn"]) for o in r.json()] == [(oid, "AUTH-HUB-A")]
+
+    for path in ("/api/orders", "/api/orders?status=COMPLETED", "/api/worklist",
+                 "/api/worklist?mrn=AUTH-HUB-A", f"/api/orders/{oid}"):
+        assert ris.get(path, headers=machine).status_code == 403, path
+
+
+def test_order_list_gates(ris):
+    path = "/api/orders?mrn=AUTH-HUB-A"
+    assert ris.get(path).status_code == 401
+    assert ris.get(path, headers=harness.auth_header(["patient", "nurse"])).status_code == 403
+    for role in ("clinician", "radiologist", "admin"):
+        assert ris.get("/api/orders", headers=harness.auth_header([role])).status_code == 200

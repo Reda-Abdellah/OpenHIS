@@ -15,6 +15,8 @@ Walks every layer the operator and the patient touch when they click the
   ✅ S9.7 — /api/auth/validate with no Bearer token → 401
   ✅ S9.8 — /api/auth/logout is idempotent (200 with empty / unknown token)
   ✅ S9.10 — repeated wrong birth dates on one MRN → 429 + Retry-After
+  ✅ S9.11 — a patient reads their lab results and corrected imaging report,
+            and nobody else's
   ❌ S9.9 — Full session flow (login → /me → logout) — needs an OpenMRS-
             resident patient; currently the OpenMRS demo dataset isn't
             seeded by the integration-hub, so no MRN/DOB pair authenticates.
@@ -26,9 +28,13 @@ HTML, the SPA shell, the health probe, or any of the auth surfaces
 silently regress, every patient session breaks at once. This scenario is
 the regression net for that path.
 """
+import time
 import uuid
 
+import httpx
 import pytest
+
+from tests.e2e.conftest import PORTAL
 
 
 pytestmark = pytest.mark.e2e
@@ -129,32 +135,145 @@ class TestS9_PatientPortalAuthSurface:
         assert int(answers[-1].headers["retry-after"]) > 0
 
 
-class TestS9_PatientPortalKnownGaps:
+class TestS9_PatientPortalRecord:
+    """DEF-043 — lab results and imaging, read through the integration-hub.
 
-    @pytest.mark.xfail(
-        reason="Full happy-path session flow (login → /me → logout) requires "
-               "an OpenMRS-resident patient with a known MRN + birthdate. "
-               "The integration-hub does not seed demo patients into OpenMRS "
-               "yet (DEF-006 redirect loop is resolved; OpenMRS write-back "
-               "is a separate gap). This test will auto-promote once a "
-               "deterministic demo identity is provisioned during stack "
-               "bootstrap.",
-        strict=False,
-    )
-    def test_s9_9_full_session_flow(self, portal_api):
-        # Demo MRNs are not deterministic across stack rebuilds, so this is
-        # gated on a future fixture that creates a real OpenMRS resident.
+    A 503 here on a site installed before this fix usually means that the
+    account service-account-patient-portal-sa lacks the realm role
+    patient-context (see the defect report).
+    """
+
+    STORE = f"{PORTAL}/oe-fhir-store/fhir"
+    BIRTH = "1985-05-05"
+
+    def _new_patient(self, hub_client_secret: str) -> tuple[str, str]:
+        """Create a patient in OpenMRS as S2.6 does. Returns (OpenMRS id, MRN)."""
+        tok = httpx.post(
+            f"{PORTAL}/keycloak/realms/openhis/protocol/openid-connect/token",
+            data={"grant_type": "client_credentials",
+                  "client_id": "integration-hub-sa", "client_secret": hub_client_secret},
+            timeout=10,
+        )
+        if tok.status_code != 200:
+            pytest.skip("cannot mint integration-hub-sa token (non-dev secret?)")
+        alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"      # LuhnMod30 check digit
+        base = "E2" + "".join(alpha[b % 30] for b in uuid.uuid4().bytes[:8])
+        total = 0
+        for i, ch in enumerate(reversed(base)):
+            v = alpha.index(ch) * (2 if i % 2 == 0 else 1)
+            total += v // 30 + v % 30
+        mrn = base + alpha[-total % 30]
+        r = httpx.post(
+            f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
+            headers={"Authorization": f"Bearer {tok.json()['access_token']}",
+                     "Content-Type": "application/fhir+json"},
+            json={"resourceType": "Patient", "gender": "female", "birthDate": self.BIRTH,
+                  "name": [{"family": "Probe", "given": ["Portal"]}],     # OpenELIS: no digit
+                  "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"},
+                                  "value": mrn}]},
+            timeout=60,
+        )
+        assert r.status_code == 201, f"OpenMRS patient seed failed: {r.status_code} {r.text[:200]}"
+        return r.json()["id"], mrn
+
+    def _openelis_id(self, hub_api, openmrs_id: str) -> str:
+        """Wait until the hub has sent the patient to OpenELIS with the link."""
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            r = httpx.get(
+                f"{self.STORE}/Patient", timeout=15, headers={"Cache-Control": "no-cache"},
+                params={"identifier": f"http://openelis-global.org/pat_stNumber|{openmrs_id}"})
+            found = [e["resource"]["id"] for e in r.json().get("entry", [])]
+            if found:
+                assert len(found) == 1, f"several OpenELIS records for one patient: {found}"
+                return found[0]
+        pytest.fail(f"OpenMRS patient {openmrs_id} did not reach OpenELIS within 90s")
+
+    def _put(self, resource: dict) -> None:
+        r = httpx.put(f"{self.STORE}/{resource['resourceType']}/{resource['id']}",
+                      json=resource, headers={"Content-Type": "application/fhir+json"}, timeout=15)
+        assert r.status_code in (200, 201), f"store seed failed: {r.status_code} {r.text[:200]}"
+
+    def test_s9_11_patient_reads_own_results_and_imaging(
+            self, portal_api, hub_api, ris_api, stack_secret):
+        secret = stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
+        owner, other = (self._new_patient(secret) for _ in range(2))
+        oe_id = self._openelis_id(hub_api, owner[0])
+        self._openelis_id(hub_api, other[0])
+
+        def read(patient: tuple[str, str], what: str) -> list:
+            login = portal_api.post("/auth/login",
+                                    json={"mrn": patient[1], "birthdate": self.BIRTH})
+            assert login.status_code == 200, login.text
+            r = portal_api.get(f"/me/{what}", timeout=60, headers={
+                "Authorization": f"Bearer {login.json()['token']}"})
+            assert r.status_code == 200, f"/me/{what}: {r.status_code} {r.text[:200]}"
+            return r.json()
+
+        assert read(owner, "results") == [] and read(owner, "imaging") == []
+
+        # What OpenELIS writes to the store once a result is validated.
+        subject = {"reference": f"Patient/{oe_id}"}
+        code = {"coding": [{"system": "http://loinc.org", "code": "718-7",
+                            "display": "Hemoglobin"}]}
+        obs_id, dr_id = str(uuid.uuid4()), str(uuid.uuid4())
+        self._put({"resourceType": "Observation", "id": obs_id, "status": "final",
+                   "code": code, "subject": subject, "issued": "2026-01-15T10:00:00Z"})
+        self._put({"resourceType": "DiagnosticReport", "id": dr_id, "status": "final",
+                   "code": code, "subject": subject,
+                   "result": [{"reference": f"Observation/{obs_id}"}]})
+        try:
+            [result] = read(owner, "results")
+            assert (result["id"], result["code"], result["status"]) == (
+                dr_id, "Hemoglobin", "final")
+            assert result["issued"].startswith("2026-01-15")
+            assert read(other, "results") == []
+        finally:
+            httpx.delete(f"{self.STORE}/DiagnosticReport/{dr_id}", timeout=15)
+
+        def created(path: str, body: dict) -> dict:
+            r = ris_api.post(path, json=body)
+            assert r.status_code == 201, f"RIS {path}: {r.status_code} {r.text[:200]}"
+            return r.json()
+
+        ris_patient = created("/patients", {"mrn": owner[1], "patient_name": "Portal Probe"})
+        order = created("/orders", {"patient_id": ris_patient["id"], "modality": "CT"})
+        report = created("/reports", {"order_id": order["id"], "status": "FINAL",
+                                      "impression": "No fracture."})
+        ris_api.post(f"/reports/{report['id']}/addendum",
+                     json={"text": "Small fracture."}).raise_for_status()
+
+        [study] = read(owner, "imaging")
+        assert (study["id"], study["report"]["status"]) == (order["id"], "ADDENDUM")
+        assert "No fracture." in study["report"]["impression"]
+        assert "Small fracture." in study["report"]["impression"]
+        assert read(other, "imaging") == []
+
+        events = hub_api.get("/audit", params={"limit": 200}).json()["events"]
+        assert {e["direction"] for e in events
+                if (e["event_type"], e["resource_id"]) == ("context_read", owner[0])
+                } == {"oe→hub", "ris→hub"}
+
+
+class TestS9_PatientSession:
+
+    def test_s9_9_full_session_flow(self, portal_api, openmrs_patient):
         login = portal_api.post("/auth/login", json={
-            "mrn":       "100GEJ",          # OpenMRS demo Adam Everyman
-            "birthdate": "1925-04-08",
-        })
+            "mrn": openmrs_patient["mrn"], "birthdate": "1985-05-05"})
         assert login.status_code == 200, login.text
         token = login.json()["token"]
         hdrs = {"Authorization": f"Bearer {token}"}
 
         me = portal_api.get("/me", headers=hdrs)
-        assert me.status_code == 200
-        assert me.json().get("mrn") == "100GEJ"
+        assert me.status_code == 200, me.text
+        assert me.json()["mrn"] == openmrs_patient["mrn"]
+        # Every section answers: a 503 would mean OpenMRS refuses the portal (DEF-042).
+        for section in ("appointments", "diagnoses", "allergies"):
+            r = portal_api.get(f"/me/{section}", headers=hdrs)
+            assert r.status_code == 200, (section, r.text)
 
         out = portal_api.post("/auth/logout", headers=hdrs, json={"token": token})
         assert out.status_code == 200
+        assert portal_api.get("/me", headers=hdrs).status_code == 401

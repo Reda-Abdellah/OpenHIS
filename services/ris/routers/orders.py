@@ -90,9 +90,17 @@ def get_worklist(status: str = "", priority: str = "", modality: str = ""):
     return rows_to_list(rows)
 
 
-@router.get("/orders", dependencies=[Depends(require_roles("clinician", "radiologist", "admin"))])
-def list_orders(status: str = "", modality: str = ""):
+_STAFF = ("clinician", "radiologist", "admin")
+
+
+@router.get("/orders")
+def list_orders(status: str = "", modality: str = "", mrn: Optional[str] = None,
+                claims: dict = Depends(require_roles(*_STAFF, "internal-sync"))):
+    # internal-sync: the integration-hub reads one patient's orders, not the list.
+    if mrn is None and not set(_STAFF) & set(claims["roles"]):
+        raise HTTPException(403, "Insufficient role: an MRN is required")
     clauses, params = [], []
+    if mrn is not None: clauses.append("p.mrn = ?"); params.append(mrn)
     if status:   clauses.append("o.status = ?");   params.append(status)
     if modality: clauses.append("o.modality = ?"); params.append(modality)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""

@@ -310,6 +310,8 @@ def test_protocol_mapper_ids_are_unique(dev_realm):
     # orthanc plugin posts dicom-stored to the hub (require_roles internal-sync)
     ("service-account-orthanc-sa", "internal-sync"),
     ("service-account-integration-hub-sa", "internal-sync"),
+    # patient-portal reads one patient's results and imaging through the hub
+    ("service-account-patient-portal-sa", "patient-context"),
 ])
 def test_service_account_realm_role_grants(dev_realm, username, role):
     users = [u for u in dev_realm["users"] if u["username"] == username]
@@ -317,6 +319,16 @@ def test_service_account_realm_role_grants(dev_realm, username, role):
     assert role in users[0]["realmRoles"], (
         f"{username} lacks realm role {role!r}: {users[0]['realmRoles']}"
     )
+
+
+def test_patient_context_role_is_for_the_portal_only(dev_realm):
+    """Least privilege (DEF-043): the portal gets this role and no wider one."""
+    assert [r["composite"] for r in dev_realm["roles"]["realm"]
+            if r["name"] == "patient-context"] == [False]
+    holders = {u["username"]: u["realmRoles"] for u in dev_realm["users"]
+               if "patient-context" in u.get("realmRoles", [])}
+    assert holders == {"service-account-patient-portal-sa":
+                       ["default-roles-openhis", "patient-context"]}
 
 
 def test_platform_admin_password_comes_from_env(tmp_path):

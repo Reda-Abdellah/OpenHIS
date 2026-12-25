@@ -1,7 +1,7 @@
 """
 Patient Portal Tests
 Covers: health, auth (login/logout/validate), session management,
-        all /api/me/* endpoints (OpenMRS/OpenELIS FHIR mocked via respx),
+        all /api/me/* endpoints (OpenMRS FHIR and the hub mocked via respx),
         appointment requests.
 """
 import datetime
@@ -12,7 +12,7 @@ import httpx
 # ── FHIR mock data ────────────────────────────────────────────────────────────
 
 _OMRS = "http://openmrs-test:9999/openmrs/ws/fhir2/R4"
-_OE   = "http://openelis-test:9999/fhir/R4"
+_HUB  = "http://hub-test:9999/api/context/patients/P-001"
 
 FHIR_PATIENT_BUNDLE = {
     "resourceType": "Bundle",
@@ -41,18 +41,9 @@ FHIR_ENCOUNTER_BUNDLE = {
     }]
 }
 
-FHIR_DR_BUNDLE = {
-    "resourceType": "Bundle",
-    "total": 1,
-    "entry": [{
-        "resource": {
-            "id": "dr-001", "status": "final",
-            "issued": "2026-03-01T10:00:00",
-            "code": {"text": "CBC"},
-            "conclusion": "Normal",
-        }
-    }]
-}
+LAB_REPORTS = {"pending": 2, "reports": [
+    {"id": "dr-001", "status": "final", "issued": "2026-03-01T10:00:00Z",
+     "code": "CBC", "conclusion": "Normal"}]}
 
 FHIR_CONDITION_BUNDLE = {
     "resourceType": "Bundle",
@@ -80,17 +71,17 @@ FHIR_ALLERGY_BUNDLE = {
     }]
 }
 
-MOCK_RIS_ORDERS = [
-    {"id": 1, "modality": "CT", "body_part": "CHEST", "mrn": "MRN-001",
+IMAGING = [
+    {"id": 1, "modality": "CT", "body_part": "CHEST",
      "status": "COMPLETED", "accession_number": "ACC-001",
-     "created_at": "2026-03-10T08:00:00", "updated_at": "2026-03-10T12:00:00"},
+     "created_at": "2026-03-10 08:00:00", "updated_at": "2026-03-10 12:00:00",
+     "report": {"status": "ADDENDUM", "recommendation": "Follow-up in 12 months.",
+                "impression": "No acute findings.\n\n--- ADDENDUM 2026-03-11 - A ---\nFracture.",
+                "finalized_at": "2026-03-10 14:00:00"}},
+    {"id": 2, "modality": "US", "body_part": "ABDOMEN",
+     "status": "COMPLETED", "accession_number": "ACC-002",
+     "created_at": "2026-03-12 08:00:00", "updated_at": "2026-03-12 12:00:00"},
 ]
-MOCK_RIS_REPORT = {
-    "id": 1, "order_id": 1, "status": "FINAL",
-    "impression": "No acute findings.",
-    "recommendation": "Follow-up in 12 months.",
-    "finalized_at": "2026-03-10T14:00:00",
-}
 
 
 def _fhir_side_effect(url, params=None):
@@ -101,8 +92,6 @@ def _fhir_side_effect(url, params=None):
         return FHIR_PATIENT
     if "/Encounter" in url:
         return FHIR_ENCOUNTER_BUNDLE
-    if "/DiagnosticReport" in url:
-        return FHIR_DR_BUNDLE
     if "/Condition" in url:
         return FHIR_CONDITION_BUNDLE
     if "/AllergyIntolerance" in url:
@@ -111,11 +100,11 @@ def _fhir_side_effect(url, params=None):
 
 
 def _fhir_summary_side_effect(url, params=None):
-    """Summary endpoint needs planned encounters and count-only DR bundle."""
+    """Summary endpoint needs planned encounters and the pending lab reports."""
     if "/Encounter" in url:
         return FHIR_ENCOUNTER_BUNDLE
-    if "/DiagnosticReport" in url:
-        return {"resourceType": "Bundle", "total": 2, "entry": []}
+    if url == f"{_HUB}/lab-reports":
+        return LAB_REPORTS
     return {}
 
 
@@ -265,25 +254,20 @@ class TestMeEndpoints:
         assert r.status_code == 200
         assert len(r.json()) >= 1
 
-    def test_get_lab_results_all_final(self, client, auth_headers):
-        """Results endpoint queries status=final — all returned entries are final."""
-        mock = AsyncMock(side_effect=_fhir_side_effect)
-        with patch('routers.me._fhir_get', mock):
-            r = client.get("/api/me/results", headers=auth_headers)
-        results = r.json()
-        assert len(results) == 1
-        assert results[0]["status"] == "final"
+    @respx.mock     # any call to another host, such as the RIS, fails the test
+    def test_get_lab_results(self, client, auth_headers):
+        """Read through the hub, with the portal's own token (DEF-043)."""
+        hub = respx.get(f"{_HUB}/lab-reports").respond(json=LAB_REPORTS)
+        r = client.get("/api/me/results", headers=auth_headers)
+        assert (r.status_code, r.json()) == (200, LAB_REPORTS["reports"])
+        assert hub.calls[0].request.headers["authorization"] == "Bearer test-service-token"
 
-    def test_get_imaging_with_report(self, client, auth_headers):
-        ris_mock = AsyncMock(side_effect=lambda url: (
-            MOCK_RIS_ORDERS if "/orders" in url and "/reports" not in url
-            else MOCK_RIS_REPORT
-        ))
-        with patch('routers.me.proxy.get', ris_mock):
-            r = client.get("/api/me/imaging", headers=auth_headers)
-        items = r.json()
-        assert len(items) == 1
-        assert items[0]["report"]["impression"] == "No acute findings."
+    @respx.mock
+    def test_get_imaging_with_corrected_and_pending_reports(self, client, auth_headers):
+        hub = respx.get(f"{_HUB}/imaging").respond(json=IMAGING)
+        r = client.get("/api/me/imaging", headers=auth_headers)
+        assert (r.status_code, r.json()) == (200, IMAGING)
+        assert hub.calls[0].request.headers["authorization"] == "Bearer test-service-token"
 
     def test_get_diagnoses(self, client, auth_headers):
         mock = AsyncMock(side_effect=_fhir_side_effect)
