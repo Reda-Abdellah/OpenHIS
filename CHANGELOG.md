@@ -30,6 +30,9 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 ### Changed
 - analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
 - analytics: `OPENMRS_URL` and `OPENELIS_URL` are no longer read; new optional `INTEGRATION_HUB_URL` and `OPENHIS_PROFILES`
+- integration-hub: event `imaging_order.routed`, published for each imaging order of OpenMRS and consumed by the RIS (DEF-051)
+- RIS: imaging orders come from the event bus, no longer from OpenMRS. `REDIS_URL` is required at start-up and `OPENMRS_URL` is gone. Orders have two new fields, `exam` and `openmrs_order_id` (DEF-051)
+- integration-hub: new audit event `order_not_routed`, once for each OpenMRS order that no department takes, or that has no LOINC code for the laboratory (DEF-052)
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
 - RIS: `PUT /api/reports/{id}` answers 409 once the report is FINAL or ADDENDUM, and the `ADDENDUM` status can no longer be set through `POST` or `PUT`
 - RIS: `radiologist` in a request body is ignored; the author comes from the token
@@ -80,7 +83,11 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-024: names in Arabic and other non-Latin scripts are compared instead of being erased; Arabic spelling variants (hamza, alef maksura, ta marbuta, vowel marks, tatweel) count as the same letter. Letters such as ø, œ, ß and ł are transliterated
 - DEF-025: a `patient.registered` event carrying the MRN of a merged record is applied to the surviving record instead of ending in the dead-letter queue
 - DEF-040: an AI result that does not say whether it is normal is shown as "Undetermined" instead of "Normal"
-- DEF-042: OpenMRS accepts the patient portal, the HL7 gateway and the RIS, each with its own least-privilege account
+- DEF-042: OpenMRS accepts the patient portal and the HL7 gateway, each with its own least-privilege account
+- DEF-051: imaging orders placed in OpenMRS appear in the RIS worklist, with the name of the exam and the clinician's notes
+- DEF-052: laboratory orders placed in OpenMRS are stored for OpenELIS, under the right patient. OpenELIS does not turn them into orders of its own yet: the laboratory still enters them by hand
+- DEF-054: a laboratory result is filed in OpenMRS under the patient it is about. When that patient is not certain, it is audited as failed and retried; it used to be filed under nobody and audited "ok"
+- DEF-055: patients registered in OpenMRS reach the MPI, under the MRN of the hospital when they have one. **Existing sites** must delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once to announce the patients already registered
 - DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
 - DEF-046: Keycloak starts with `compose/overrides/production.yml`
 - DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered

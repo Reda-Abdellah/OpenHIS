@@ -73,6 +73,7 @@ After a successful sync, the worker publishes to the bus. Payloads must be flat 
 |---------------------|------------------------|
 | `patient.synced`    | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed`  | `omrs_id`, `oe_id` |
+| `imaging_order.routed` | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `lab_result.ready`  | `oe_id`, `subject` |
 | `imaging.completed` | `study_uid`, `patient_id` |
 
