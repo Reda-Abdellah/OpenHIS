@@ -39,7 +39,7 @@ services:
   #
   # OE addresses it through nginx (http://localhost/oe-fhir-store/fhir)
   # because its JVM resolves only `localhost` (jdk.net.hosts.file →
-  # host-gateway); the nginx route is subnet-restricted.
+  # nginx); the nginx route is subnet-restricted.
   #
   # In-memory H2: the store holds FHIR *projections* of clinlims data —
   # the OpenELIS Postgres remains the system of record. For deployments
@@ -63,12 +63,7 @@ services:
       hapi.fhir.allow_multiple_delete: "true"
     networks: [openhis-net]
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/fhir/metadata >/dev/null || exit 1"]
-      interval: 20s
-      timeout: 5s
-      retries: 10
-      start_period: 60s
+    # No healthcheck: the image has no shell, wget or curl to run one with.
 
   openelis-db:
     image: itechuw/openelis-global-2-database:latest
@@ -103,9 +98,10 @@ services:
         condition: service_healthy
       # FHIR hooks register against the backing store at context init.
       oe-fhir-store:
-        condition: service_healthy
+        condition: service_started   # ready in ~25 s, OpenELIS boots in minutes
     extra_hosts:
-      - "localhost:host-gateway"
+      # nginx itself, not the host: a host firewall drops container-to-host traffic.
+      - "localhost:172.28.255.80"
     entrypoint: ["/entrypoint-wrapper.sh"]
     environment:
       # OPENELIS_PASSWORD is the same var the integration-hub uses in
