@@ -165,10 +165,24 @@ let _refreshTimer = null;
 let _pipelines = [];
 
 // ── utilities ────────────────────────────────────────────────────────────────
-async function api(path, opts){
-  const r = await fetch(BASE+path, opts);
+// The portal stores the Keycloak token in this cookie at sign-in.
+function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
+async function call(path, opts={}){
+  const r = await fetch(BASE+path, {...opts, headers:{...opts.headers, ...authHeader()}});
+  if(r.status===401) throw new Error('Not signed in: sign in on the portal home page, then reload.');
   if(!r.ok){ const t=await r.text(); throw new Error(`${r.status}: ${t}`); }
-  return r.json();
+  return r;
+}
+async function api(path, opts){ return (await call(path, opts)).json(); }
+async function download(id){
+  try{
+    const r = await call(`/api/artifacts/${id}/download`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = /filename="?([^";]+)/.exec(r.headers.get('content-disposition')||'')?.[1] || 'artifact';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }catch(e){ toast(e.message,'err'); }
 }
 function toast(msg, type='info'){
   const t=document.getElementById('toast');
@@ -641,6 +655,11 @@ async function openJob(id){
     } else {
       overviewRows.push(['Event Source', `<code style="font-size:.78rem">${esc(job.event_source_id)||'—'}</code>`]);
     }
+    // The shipped poc-* pipelines draw their findings at random.
+    const isDemo=job.pipeline_id.startsWith('poc-');
+    const demoHTML=isDemo?`<div class="card" style="margin-bottom:10px;border-color:var(--red);color:var(--red);font-weight:600">
+      ⚠ Demonstration pipeline: these findings are random. Do not use them for care.</div>`:'';
+
     const overviewHTML=`
 <div class="card" style="margin-bottom:10px">
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;font-size:.8rem">
@@ -663,8 +682,7 @@ ${summary.impression?`<div class="card" style="margin-bottom:10px">
       const resultArt=outputs.find(a=>a.filename==='result.json');
       if(resultArt){
         try{
-          const rd=await fetch(`${BASE}/api/artifacts/${resultArt.id}/download`);
-          const rj=await rd.json();
+          const rj=await api(`/api/artifacts/${resultArt.id}/download`);
           const rows=rj.findings.map(f=>`<div class="finding-row">
             <span class="sev-${f.severity}" style="width:22px;text-align:center">
               ${f.severity==='high'?'🔴':f.severity==='moderate'||f.severity==='mild'?'🟡':'🟢'}
@@ -688,8 +706,8 @@ ${summary.impression?`<div class="card" style="margin-bottom:10px">
           <div class="art-name">${esc(a.filename)}</div>
           <div class="art-meta">${esc(a.artifact_type)} · ${humanBytes(a.size_bytes)}</div>
         </div>
-        <a class="btn sm" href="${BASE}/api/artifacts/${a.id}/download" target="_blank">⬇ Download</a>
-        ${showSaveback&&a.filename.endsWith('.dcm')?
+        <button class="btn sm" onclick="download('${a.id}')">⬇ Download</button>
+        ${showSaveback&&!isDemo&&a.filename.endsWith('.dcm')?
           `<button class="btn sm success" onclick="doSaveback('${job.id}',${a.id},this)">↑ Save to PACS</button>`:''}
       </div>`).join('');
     }
@@ -710,7 +728,7 @@ ${summary.impression?`<div class="card" style="margin-bottom:10px">
   <div class="tab"         onclick="switchTab(2)">Output (${outputs.length})</div>
   <div class="tab"         onclick="switchTab(3)">Logs</div>
 </div>
-<div class="tab-pane active">${overviewHTML}${findingsHTML}</div>
+<div class="tab-pane active">${demoHTML}${overviewHTML}${findingsHTML}</div>
 <div class="tab-pane">${artList(inputs,false)}</div>
 <div class="tab-pane">${artList(outputs,true)}${savebackLog}</div>
 <div class="tab-pane">${job.container_logs?`<pre class="logs">${esc(job.container_logs)}</pre>`:'<div class="empty">No logs available</div>'}</div>`;

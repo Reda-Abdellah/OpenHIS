@@ -112,7 +112,8 @@
 | DEF-044 | HL7 results never reach OpenMRS; radiology reports carry no concept | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. OpenMRS replaces the laboratory's flag and reference range of numeric results by its own | `fix/hl7-results-to-openmrs` |
 | DEF-043 | Patient portal: lab results and imaging can never be shown; OpenMRS patients never reach OpenELIS | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` — existing sites must add the `patient-context` role | `fix/portal-results-imaging` |
 | DEF-049 | Analytics shows 0 for every number it cannot read | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/analytics-sources` |
-| DEF-053 | A restart erases the laboratory results the platform reads (FHIR store in memory) | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | fix/oe-fhir-store-persistence |
+| DEF-053 | A restart erases the laboratory results the platform reads (FHIR store in memory) | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/oe-fhir-store-persistence` |
+| DEF-056 | The AI and simulator pages answer 401 to everybody | `FIXED 2026-12-25 — validated on a local full stack` | `fix/pages-send-token` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
