@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 def fresh_db():
     """Setup fresh patient-portal database for each test"""
     portal_path = str(Path(__file__).parent.parent.parent.parent / "services" / "patient-portal")
-    test_db = "/tmp/test_portal.db"
+    # Per-process path: parallel pytest runs must not share a database.
+    test_db = f"/tmp/test_portal_{os.getpid()}.db"
 
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('portal_', 'routers', 'proxy', 'auth'))

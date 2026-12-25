@@ -114,7 +114,8 @@ class TestS2_KnownDefects:
             for e in events
         )
 
-    def test_s2_6_openelis_to_openmrs_diagnostic_report(self, hub_api, auth_hdrs):
+    def test_s2_6_openelis_to_openmrs_diagnostic_report(
+            self, hub_api, auth_hdrs, stack_secret):
         """
         The hub polls OpenELIS's FHIR store for final reports and pushes
         them to OpenMRS (bearer machine token — DEF-011 fixed).
@@ -127,19 +128,19 @@ class TestS2_KnownDefects:
         code must be a concept OpenMRS's dictionary knows (CIEL CBC),
         otherwise the fhir2 push is rejected with 422.
         """
-        import httpx, os, time
+        import httpx, time
 
         # The push target validates both the code (must map to a dictionary
         # concept) and the subject (must be a real OpenMRS patient), so the
         # seed needs an OpenMRS-resident patient. Create one with the hub's
         # own machine identity (bearer path provisioned by openmrs-init);
-        # skip when the deployment doesn't use the dev-default secret.
-        secret = os.environ.get(
-            "INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
+        # skip when its secret is neither in .env nor the dev default.
         tok_r = httpx.post(
             "http://localhost/keycloak/realms/openhis/protocol/openid-connect/token",
             data={"grant_type": "client_credentials",
-                  "client_id": "integration-hub-sa", "client_secret": secret},
+                  "client_id": "integration-hub-sa",
+                  "client_secret": stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET",
+                                                "integration-hub-sa-secret")},
             timeout=10,
         )
         if tok_r.status_code != 200:

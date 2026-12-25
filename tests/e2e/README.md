@@ -31,9 +31,9 @@ make e2e                              # Makefile target (see root Makefile)
 Pre-requisites:
 
 1. The stack must be up and healthy: `make up && make health`.
-2. Keycloak master admin credentials default to `admin/admin`. Override via
-   `KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS` if your stack was
-   initialised differently.
+2. The Keycloak master admin password is read from `.env`
+   (`KEYCLOAK_ADMIN_PASSWORD`), else `admin`. Override it with
+   `KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS`.
 3. Scenario 6 (resilience) requires `docker ps` without sudo — add your
    user to the `docker` group or run the suite as root. When docker is
    not reachable, the affected steps cleanly skip with a clear message.

@@ -124,7 +124,7 @@ class TestS1_PatientIdentity:
 
     # ── Known-defect xfails (flip to PASS when fixed) ────────────────────────
 
-    def test_s1_6_openelis_roundtrip(self, hub_api, request):
+    def test_s1_6_openelis_roundtrip(self, hub_api, request, stack_secret):
         """Patient created in MPI reaches OpenELIS via the hub (DEF-010).
 
         The hub's patient.synced consumer resolves the MPI record (+
@@ -138,7 +138,7 @@ class TestS1_PatientIdentity:
         """
         pid = request.config.cache.get("s1/patient_id", None)
         assert pid
-        import httpx, os, time
+        import httpx, time
         deadline = time.time() + 25
         synced = False
         while time.time() < deadline and not synced:
@@ -165,8 +165,8 @@ class TestS1_PatientIdentity:
             "http://localhost/OpenELIS-Global/fhir/Patient",
             params={"family": "Durand"},
             auth=(
-                os.environ.get("OPENELIS_USER", "admin"),
-                os.environ.get("OPENELIS_PASSWORD", "adminADMIN!"),
+                stack_secret("OPENELIS_USER", "admin"),
+                stack_secret("OPENELIS_PASSWORD", "adminADMIN!"),
             ),
             timeout=10, follow_redirects=False,
         )

@@ -1,0 +1,11 @@
+<!-- Replaces the file of the same purpose in the OpenMRS image, which creates 50
+     fictitious patients on the first boot. For a demo, set this property to the
+     number you want in the OpenMRS administration, then restart OpenMRS. -->
+<config>
+    <globalProperties>
+        <globalProperty>
+            <property>referencedemodata.createDemoPatientsOnNextStartup</property>
+            <value>0</value>
+        </globalProperty>
+    </globalProperties>
+</config>

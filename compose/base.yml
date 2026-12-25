@@ -55,13 +55,15 @@ services:
       POSTGRES_DB: orthanc
       POSTGRES_USER: ${POSTGRES_USER:-orthanc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orthanc}
+      # Read by init-databases.sh to create the role the mpi service uses.
+      MPI_DB_PASS: ${MPI_DB_PASS:-mpi}
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ../infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc} -d orthanc"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -259,5 +261,9 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
-    networks: [openhis-net]
+    networks:
+      openhis-net:
+        # Fixed, outside the range Docker hands out first: OpenELIS reaches
+        # http://localhost/keycloak here (compose/profiles/laboratory.yml).
+        ipv4_address: 172.28.255.80
     restart: unless-stopped

@@ -33,7 +33,7 @@ services:
 
   # Orthanc DICOM server backed by shared PostgreSQL.
   orthanc:
-    image: orthancteam/orthanc
+    image: orthancteam/orthanc:26.12.0
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,7 +72,7 @@ services:
 
   # OHIF Medical Imaging Viewer (DICOMweb client).
   ohif:
-    image: ohif/app:latest
+    image: ohif/app:v3.14.0
     volumes:
       - ../infra/ohif/app-config.js:/usr/share/nginx/html/app-config.js:ro
     networks: [openhis-net]
@@ -116,7 +116,7 @@ services:
   # socket is mounted read-only here and ONLY here — no service mounts
   # /var/run/docker.sock directly anymore.
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:latest@sha256:2cfd6b651b35e7721f16a1c7920e2892ba1d24f534c66395881e3777b6335774
     environment:
       CONTAINERS: 1
       POST: 1

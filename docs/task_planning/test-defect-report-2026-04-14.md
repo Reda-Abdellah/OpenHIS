@@ -390,6 +390,120 @@ on a developer machine without Postgres now reports `23 passed, 71 skipped,
 
 ---
 
+### DEF-030 — The secrets written by `opm init` never reach the containers  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** every deployment started with `make up`, `opm up` or
+`docker compose -f compose/base.yml …`
+**Symptom:** the stack runs on the public default passwords whatever `.env`
+says. On a stack set up with `opm init`, the client secrets in the Keycloak
+realm differ from the ones the services hold, so service-account logins fail.
+**Root cause:** Compose resolves `.env` in the project directory, which is the
+folder of the first `-f` file (`compose/`), not the working directory. Checked
+with Compose 2.20.3, 2.38.2 and 5.8.1.
+**Fix:** `compose/.env` is a link to `../.env`. `opm demo-render` now refuses to
+render a realm that contradicts an existing `.env`.
+**Upgrade:** see the note in `CHANGELOG.md`: volumes created before the fix
+hold the default passwords.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-031 — Shared Postgres cannot initialise with the generated `.env`  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/postgres/init-databases.sh`
+**Symptom:** with `POSTGRES_USER=openhis` (the value `opm init` writes) the
+container exits with `database "openhis" does not exist`; the `mpi` service
+cannot log in when `MPI_DB_PASS` is set. Hidden until now by DEF-030.
+**Root cause:** no `--dbname`, grants to a hardcoded `orthanc` role, and the
+`mpi` password hardcoded to `mpi`.
+**Fix:** connect to `POSTGRES_DB`, drop the redundant grants (the user owns
+those databases), take the password from `MPI_DB_PASS`.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-032 — nginx exits when one of its upstreams does not exist  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/nginx`, `platform/nginx_gen.py`
+**Symptom:** `host not found in upstream "openmrs:8080"`, in a loop: for good on
+a partial profile, and for several minutes on each first boot, while OpenELIS
+needs nginx to start. `opm enable`/`disable` never loaded the new routes.
+**Root cause:** nginx resolved upstream names once, at startup. The reload
+targeted a container named `nginx`; Compose names it `openhis-nginx-1`.
+**Fix:** `zone` + `resolve` on every upstream (nginx 1.28), reload through
+`docker compose exec`. A missing service gives 502 on its own routes only, and
+a recreated service is followed to its new address.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-037 — OpenMRS exits at startup with the current image  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `emr` profile
+**Symptom:** `Error: /openmrs/data/modules is, or contains, a mount point`, then
+`mv: inter-device move failed … openmrs-runtime.properties`.
+**Root cause:** the `nightly` image now rebuilds `data/modules` and rewrites
+`openmrs-runtime.properties` at each start; both were bind-mounted.
+**Fix:** mount the `oauth2login` module in `/openmrs/distribution/openmrs_modules`
+and let OpenMRS create its own runtime properties. The mounted file also gave
+every site the same, public `encryption.key`.
+**Also fixed:** the image moved to `authentication` 2.6.0 while only 2.2.0 was
+masked. That module conflicts with `oauth2login`: every sign-in, of users and of
+services, was refused (302 to the login page).
+**Also fixed:** the image created 50 fictitious patients on the first boot, which
+took it past the health limit (`make up` failed after 13 minutes). None are
+created now, and the limit is 30 minutes.
+Third-party images are pinned to the versions tested here: `nightly` and
+`latest` changed under an unchanged repository, which is what broke the profile.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-038 — OpenELIS never starts on a fresh install  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `laboratory` profile
+**Symptom:** the container stays in `Created`, or waits for OIDC discovery and
+then boots without SSO.
+**Root cause:** it waited for `oe-fhir-store` to be healthy, but the HAPI image
+has no shell or `wget` to run the probe. It also reached nginx through the
+Docker host, which a host firewall (ufw) blocks.
+**Fix:** wait for `service_started` and remove the probe; nginx has a fixed
+address on `openhis-net` that OpenELIS uses directly.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-039 — Services started before Redis never receive events  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** every subscriber of the event bus (`hl7` and `integration-hub` seen live)
+**Symptom:** after a first `make up`, a patient registered in the MPI never
+reaches OpenELIS, until the service is restarted. Nothing in the logs.
+**Root cause:** the SDK consumer created its group once, before its retry loop;
+one failed connection ended the task. The same happened after a flush or a
+restore of Redis.
+**Fix:** the group is created again inside the retried loop.
+**Also fixed:** `analytics` had no `REDIS_URL` and counted no event; Redis could
+evict the whole event stream when its memory was full (`allkeys-lru`), it now
+refuses writes instead (`noeviction`).
+**Known gap:** `ai-controller` still has no `REDIS_URL`, see DEF-041.
+**Tests:** `tests/unit/sdk/test_bus.py`, `tests/unit/platform/test_bus_wiring.py`,
+e2e S1.6 and S1.7
+
+---
+
+### DEF-048 — OpenELIS keeps the public admin password, and refuses the hub  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `laboratory` profile set up with `opm init`
+**Symptom:** patients registered in the MPI never reach OpenELIS (401), while
+`admin` / `adminADMIN!` opens OpenELIS on every site.
+**Root cause:** `OPENELIS_PASSWORD` was passed as `DEFAULT_PW`, which the image ignores.
+Hidden until now by DEF-030.
+**Fix:** one-shot `openelis-init` replaces the password, only while it is still
+the public one.
+**Tests:** `tests/unit/platform/test_env_wiring.py`, e2e S1.6
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

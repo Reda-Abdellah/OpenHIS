@@ -5,7 +5,8 @@ from pathlib import Path
 def fresh_db():
     """Setup fresh analytics database for each test"""
     analytics_path = str(Path(__file__).parent.parent.parent.parent / "services" / "analytics")
-    test_db = "/tmp/test_analytics.db"
+    # Per-process path: parallel pytest runs must not share a database.
+    test_db = f"/tmp/test_analytics_{os.getpid()}.db"
 
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('analytics_', 'routers', 'scheduler', 'collector'))

@@ -13,6 +13,8 @@ repomix*
 **/*.log
 **/.DS_Store
 **/.env
+# Link to the repo-root .env: compose looks for it next to compose/base.yml
+!compose/.env
 **/.venv
 **/env/
 **/venv/

@@ -74,6 +74,13 @@
 | DEF-010 | Hub has no `patient.synced` consumer → MPI patients not pushed to OpenELIS | `CLOSED 2026-07-10` — validated live, e2e S1.6 asserts the full chain | D-02 |
 | DEF-011 | hub↔OpenMRS FHIR sync rejected under oauth2login SSO (302 → login for bearer AND Basic) | `CLOSED 2026-07-10` — SA user provisioned by `openmrs-init`; bearer path validated live | D-01 |
 | DEF-012 | OpenELIS FHIR façade 500s on every search/write without a backing FHIR store | `CLOSED 2026-07-10` — `oe-fhir-store` HAPI shipped in the laboratory profile | D-02 |
+| DEF-030 | Root `.env` ignored by Compose: stacks run on public default secrets | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-031 | Shared Postgres cannot initialise with the generated `.env` | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-032 | nginx exits when an upstream is absent; `opm enable` never reloads it | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-037 | OpenMRS exits at startup with the current image | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-038 | OpenELIS never starts on a fresh install | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-039 | Services started before Redis never receive events | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
+| DEF-048 | OpenELIS keeps the public admin password, and refuses the hub | `FIXED 2026-12-25 — validated on a local full stack` | fix/ci-green |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

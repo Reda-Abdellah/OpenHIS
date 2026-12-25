@@ -7,7 +7,25 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
-_Nothing yet._
+**Upgrading an existing stack:** `.env` is now really applied (DEF-030). Volumes
+created before this release were initialised with the default passwords, so
+either put those values in `.env` (`POSTGRES_USER=orthanc`,
+`POSTGRES_PASSWORD=orthanc`, `MPI_DB_PASS=mpi`, …) or change them in each
+database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
+to keep reading values it encrypted, copy the old `encryption.key` and
+`encryption.vector` into the file in the `openmrs-data` volume.
+
+### Fixed
+- DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
+- DEF-031: the shared Postgres initialises with any `POSTGRES_USER` and uses `MPI_DB_PASS`
+- DEF-032: nginx starts when a service is absent or still booting (502 on its routes only), follows recreated services, and is reloaded by `opm enable`/`disable`; image moved to nginx 1.28
+- DEF-037: the `emr` profile starts with the current OpenMRS image; each site gets its own OpenMRS encryption key
+- DEF-038: OpenELIS starts on a fresh install, including on hosts with a firewall
+- DEF-039: services started before Redis receive events; analytics is connected to the bus; Redis no longer evicts the event stream when its memory is full
+- OpenMRS no longer creates 50 fictitious patients on the first boot, and its health check allows 30 minutes
+- Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
+- CI: the unit job no longer fails on the MPI bus tests
+- DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
 
 ---
 

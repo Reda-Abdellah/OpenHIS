@@ -1,0 +1,170 @@
+"""
+The secrets written by `opm init` must reach the containers.
+
+- Compose resolves `.env` next to the FIRST -f file (compose/base.yml), not in
+  the working directory: compose/.env is a link to the repo-root .env.
+- The shared Postgres init script must work for any POSTGRES_USER and give the
+  mpi role the password the mpi service connects with.
+- `opm demo-render` must not render a realm that contradicts an existing .env.
+"""
+import os
+from pathlib import Path
+
+import yaml
+from click.testing import CliRunner
+
+import infra_render
+import opm
+
+REPO_ROOT = Path(__file__).parents[3]
+INIT_SH = REPO_ROOT / "infra" / "postgres" / "init-databases.sh"
+
+
+def _base_service(name: str) -> dict:
+    return yaml.safe_load((REPO_ROOT / "compose" / "base.yml").read_text())["services"][name]
+
+
+def test_compose_reads_the_repo_root_env_file():
+    link = REPO_ROOT / "compose" / ".env"
+    assert link.is_symlink(), "compose/.env must be a link, never a copy holding secrets"
+    assert os.readlink(link) == "../.env"
+
+
+def test_mpi_role_gets_the_password_the_mpi_service_uses():
+    default = "${MPI_DB_PASS:-mpi}"
+    assert f"mpi:{default}@postgres" in _base_service("mpi")["environment"]["MPI_DATABASE_URL"]
+    assert _base_service("postgres")["environment"]["MPI_DB_PASS"] == default
+    script = INIT_SH.read_text()
+    assert "$MPI_DB_PASS" in script
+    assert "PASSWORD 'mpi'" not in script
+
+
+def test_init_script_does_not_assume_a_postgres_user_name():
+    script = INIT_SH.read_text()
+    assert "TO orthanc" not in script
+    # psql defaults to a database named after the user, which does not exist
+    # when POSTGRES_USER differs from POSTGRES_DB.
+    assert script.count("psql -v ON_ERROR_STOP=1") == script.count("--dbname")
+
+
+def test_demo_render_refuses_to_contradict_an_existing_env(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("RIS_KC_CLIENT_SECRET=a-secret-from-opm-init\n")
+    monkeypatch.setattr(opm, "ENV_FILE", env_file)
+    rendered = []
+    monkeypatch.setattr(opm, "render_templates", lambda *a, **k: rendered.append(a) or [])
+
+    result = CliRunner().invoke(opm.cli, ["demo-render"])
+
+    assert result.exit_code == 1
+    assert rendered == []
+    assert "RIS_KC_CLIENT_SECRET" in result.output
+    assert "a-secret-from-opm-init" not in result.output
+
+
+def test_demo_render_accepts_an_env_with_the_demo_values(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "OPENHIS_PROFILES=emr\n"
+        f"RIS_KC_CLIENT_SECRET={infra_render.DEV_DEFAULTS['RIS_KC_CLIENT_SECRET']}\n"
+    )
+    monkeypatch.setattr(opm, "ENV_FILE", env_file)
+    monkeypatch.setattr(opm, "render_templates", lambda *a, **k: [])
+
+    assert CliRunner().invoke(opm.cli, ["demo-render"]).exit_code == 0
+
+
+def test_reload_nginx_targets_the_compose_service(monkeypatch):
+    """Compose names the container openhis-nginx-1; `docker exec nginx` fails."""
+    import subprocess
+    import nginx_gen
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(nginx_gen.subprocess, "run", fake_run)
+    assert nginx_gen.reload_nginx() is True
+    cmd, kwargs = calls[0]
+    assert cmd == ["docker", "compose", "-f", "compose/base.yml",
+                   "exec", "-T", "nginx", "nginx", "-s", "reload"]
+    assert kwargs["cwd"] == str(REPO_ROOT)
+
+
+def _profile_service(profile: str, name: str) -> dict:
+    path = REPO_ROOT / "compose" / "profiles" / f"{profile}.yml"
+    return yaml.safe_load(path.read_text())["services"][name]
+
+
+def test_openmrs_mounts_nothing_its_startup_rewrites():
+    """The image rebuilds data/{modules,owa,configuration,frontend} and
+    rewrites openmrs-runtime.properties on every start; a mount there stops it."""
+    targets = [v.split(":")[1] for v in _profile_service("emr", "openmrs")["volumes"]]
+    assert "/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod" in targets
+    for target in targets:
+        assert not target.startswith((
+            "/openmrs/data/modules", "/openmrs/data/owa", "/openmrs/data/configuration",
+            "/openmrs/data/frontend", "/openmrs/data/openmrs-runtime.properties",
+        )), target
+
+
+def test_openelis_does_not_wait_for_a_probe_that_cannot_run():
+    """The HAPI image has no shell or HTTP client: a healthcheck always fails."""
+    assert "healthcheck" not in _profile_service("laboratory", "oe-fhir-store")
+    waits = _profile_service("laboratory", "openelis")["depends_on"]
+    assert waits["oe-fhir-store"]["condition"] == "service_started"
+
+
+def test_nginx_starts_without_its_upstreams(tmp_path):
+    """A plain `server host:port;` makes nginx exit when the host is unknown."""
+    import nginx_gen
+    conf = nginx_gen.render(["emr", "laboratory", "erp", "imaging", "analytics"],
+                            output=tmp_path / "nginx.conf")
+    upstreams = [line for line in conf.splitlines() if line.strip().startswith("upstream ")]
+    assert len(upstreams) == 17
+    for line in upstreams:
+        assert " resolve;" in line and "{ zone " in line, line
+    # `resolve` in open-source nginx needs 1.27.3 or later.
+    image = (REPO_ROOT / "infra" / "nginx" / "Dockerfile").read_text().split("FROM nginx:")[1]
+    assert tuple(int(n) for n in image.split("-")[0].split(".")) >= (1, 28)
+
+
+def test_openelis_reaches_nginx_without_leaving_the_docker_network():
+    """Through the host gateway, a host firewall (ufw) blocks OIDC discovery."""
+    nginx_ip = _base_service("nginx")["networks"]["openhis-net"]["ipv4_address"]
+    assert _profile_service("laboratory", "openelis")["extra_hosts"] == [f"localhost:{nginx_ip}"]
+
+
+def test_openmrs_starts_without_fictitious_patients():
+    """The image creates 50 of them on the first boot, in a real medical record."""
+    source = "infra/openmrs/globalproperties-no-demo-patients.xml"
+    assert "<value>0</value>" in (REPO_ROOT / source).read_text()
+    emr = yaml.safe_load((REPO_ROOT / "compose/profiles/emr.yml").read_text())
+    mounts = emr["services"]["openmrs"]["volumes"]
+    assert any(m.startswith(f"../{source}:/openmrs/distribution/openmrs_config/") for m in mounts)
+
+
+def test_third_party_images_cannot_change_by_themselves():
+    """A moving tag (nightly, latest) broke OpenMRS and OpenELIS without any commit here."""
+    moving = []
+    for path in sorted((REPO_ROOT / "compose").rglob("*.yml")):
+        for name, service in ((yaml.safe_load(path.read_text()) or {}).get("services") or {}).items():
+            image = (service or {}).get("image", "")
+            if not image or image.startswith("openhis/") or "@sha256:" in image:
+                continue
+            tag = image.rpartition("/")[2].partition(":")[2]
+            if not any(c.isdigit() for c in tag):
+                moving.append(f"{path.name}: {name} -> {image}")
+    assert moving == []
+
+
+def test_openelis_admin_gets_the_password_the_hub_uses():
+    """The image ignores DEFAULT_PW: the public password stayed, and the hub got 401."""
+    services = yaml.safe_load((REPO_ROOT / "compose/profiles/laboratory.yml").read_text())["services"]
+    init = services["openelis-init"]
+    assert init["environment"]["OPENELIS_PASSWORD"] == (
+        _base_service("integration-hub")["environment"]["OPENELIS_PASSWORD"])
+    assert init["image"] == services["openelis-db"]["image"]
+    sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
+    assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
