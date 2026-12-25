@@ -94,6 +94,10 @@
 | DEF-029 | RIS: report notifications to the hub are unauthenticated and lost on error | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation; also needs a role for `ris-sa` that the hub accepts | `fix/ris-report-lifecycle` |
 | DEF-016 | Hub: items that could not be delivered are lost, some audited "ok" | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/hub-delivery` |
 | DEF-017 | Hub: radiology reports are filed empty, under an unknown patient | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation; needs DEF-029, a role for `ris-sa` and an OpenMRS concept for the report code | `fix/hub-delivery` |
+| DEF-018 | HL7 inbound: `AA` without storing or handling, ORU values lost | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. Results are published as `observation.received`, not consumed yet | `fix/hl7-inbound` |
+| DEF-019 | HL7 inbound: Latin-1 names corrupted, messages lost by the MLLP framing | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/hl7-inbound` |
+| DEF-020 | HL7 HTTP API open without a token (`KEYCLOAK_URL` missing) | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation | `fix/hl7-inbound` |
+| DEF-021 | ADT^A40 merges sent to an MPI route that does not exist | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. Failures are visible; merges stay refused (403) pending the owner's decision on the role | `fix/hl7-inbound` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

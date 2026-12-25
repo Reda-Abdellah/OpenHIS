@@ -373,7 +373,7 @@ All services are accessed through nginx on **port 80**.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/messages` | Message log |
-| POST | `/messages/inbound` | Submit HL7 v2 without MLLP |
+| POST | `/messages/inbound` | Submit HL7 v2 without MLLP — 202 means stored, read `status` and `ack` for the outcome |
 | POST | `/messages/outbound/adt` | Build + send outbound ADT |
 | POST | `/messages/outbound/oru` | Build + send outbound ORU |
 
@@ -390,6 +390,8 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 | `patient.synced` | integration-hub | mpi, analytics | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed` | integration-hub | analytics | `omrs_id`, `oe_id` |
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
+| `observation.received` | hl7 | analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
+| `patient.merged` | hl7 | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |
 
 ### Delivery semantics & dead-letter queue
 
