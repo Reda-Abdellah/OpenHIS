@@ -175,3 +175,11 @@ def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():
     env = _profile_service("analytics", "patient-portal")["environment"]
     assert env["INTEGRATION_HUB_URL"] == "http://integration-hub:8012"
     assert not {"OPENELIS_URL", "RIS_URL"} & env.keys()
+
+
+def test_analytics_reads_the_clinical_systems_through_the_hub_only():
+    env = _profile_service("analytics", "analytics")["environment"]
+    assert env["INTEGRATION_HUB_URL"] == "http://integration-hub:8012"
+    assert not {"OPENMRS_URL", "OPENELIS_URL"} & env.keys()
+    # Both must agree on which modules this deployment runs.
+    assert env["OPENHIS_PROFILES"] == _base_service("integration-hub")["environment"]["OPENHIS_PROFILES"]

@@ -16,6 +16,7 @@ html,body{background:var(--bg);color:var(--text);
 .kpi-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:20px}
 .kpi{background:var(--card);border:1px solid var(--border);border-radius:7px;padding:14px 16px}
 .kpi-val{font-size:1.6rem;font-weight:700;margin-bottom:3px;line-height:1}
+.kpi-val.none{font-size:1.1rem;color:var(--mute)}
 .kpi-label{font-size:.68rem;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .kpi-sub{font-size:.72rem;color:var(--mute);margin-top:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
@@ -73,8 +74,11 @@ html,body{background:var(--bg);color:var(--text);
 const BASE = '/analytics/';
 let _autoTimer = null;
 function esc(s){const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;}
-function fmt(v,decimals=0){if(v==null)return'—';return typeof v==='number'?v.toFixed(decimals):String(v);}
-function fmtCur(v){if(v==null)return'—';return'$'+Number(v).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});}
+// A metric is null when its source could not be read, missing when it has no value.
+function none(v){return v===null?'Unavailable':'—';}
+function fmt(v,decimals=0){if(v==null)return none(v);return typeof v==='number'?v.toFixed(decimals):String(v);}
+function pct(v,decimals=0){return v==null?none(v):v.toFixed(decimals)+'%';}
+function fmtCur(v){if(v==null)return none(v);return'$'+Number(v).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
 function toast(msg,type='info'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
 async function api(path){const r=await fetch(BASE+path);if(!r.ok)throw new Error(r.status);return r.json();}
@@ -108,10 +112,10 @@ function barChart(items, maxVal, col='#58a6ff') {
 }
 
 function metricRows(rows) {
-    return rows.map(({l,v,c}) => `
+    return rows.map(({l,v,c,f=fmt}) => `
         <div class="metric-row">
             <span class="metric-name">${esc(l)}</span>
-            <span class="metric-val" style="${c?'color:'+c:''}">${esc(String(v??'—'))}</span>
+            <span class="metric-val" style="color:${v==null?'var(--mute)':c||'inherit'}">${esc(v==null?none(v):f(v))}</span>
         </div>`).join('');
 }
 
@@ -120,7 +124,7 @@ async function render() {
         const [summary, tPts, tEnc, tLab, tAI] = await Promise.all([
             api('api/metrics/summary'),
             api('api/metrics/trends?domain=ehr&metric=total_patients&limit=20'),
-            api('api/metrics/trends?domain=ehr&metric=active_encounters&limit=20'),
+            api('api/metrics/trends?domain=ehr&metric=active_visits&limit=20'),
             api('api/metrics/trends?domain=orders&metric=lab_pending&limit=20'),
             api('api/metrics/trends?domain=ai&metric=success_rate&limit=20'),
         ]);
@@ -137,12 +141,12 @@ async function render() {
         // ── KPI row ───────────────────────────────────────────────────────────
         const matchColor = mpi.pending_matches > 0 ? 'var(--orange)' : 'var(--green)';
         const kpis = [
-            {v: fmt(ehr.total_patients),      l:'Master Patients',  c:'var(--link)',   s: `${fmt(ehr.new_patients_today||0)} new today`},
-            {v: fmt(ehr.active_encounters),   l:'Active Encounters',c:'var(--green)',  s: `Across ${Object.keys(ehr.ward_breakdown||{}).length} wards`},
-            {v: fmt(ord.lab_pending),         l:'Lab Pending',      c:'var(--yellow)', s: `${fmt(ord.lab_completed)} completed`},
-            {v: fmt(ord.imaging_pending),     l:'Imaging Pending',  c:'var(--orange)', s: `${fmt(ord.imaging_completed)} completed`},
-            {v: fmt(bill.collection_rate)+'%',l:'Collection Rate',  c: bill.collection_rate>=80?'var(--green)':'var(--orange)', s: `${fmtCur(bill.paid_amount)} paid`},
-            {v: fmt(mpi.pending_matches),     l:'Duplicate Matches',c: matchColor,     s: `${fmt(mpi.master_patients)} master records`},
+            {v: ehr.total_patients,      l:'OpenMRS Patients', c:'var(--link)',   s: `Updated today: ${fmt(ehr.patients_updated_today)}`},
+            {v: ehr.active_visits,       l:'Active Visits',    c:'var(--green)',  s: 'Not ended in OpenMRS'},
+            {v: ord.lab_pending,         l:'Lab Pending',      c:'var(--yellow)', s: `Completed: ${fmt(ord.lab_completed)}`},
+            {v: ord.imaging_pending,     l:'Imaging Pending',  c:'var(--orange)', s: `Completed: ${fmt(ord.imaging_completed)}`},
+            {v: bill.collection_rate,    l:'Collection Rate',  c: bill.collection_rate>=80?'var(--green)':'var(--orange)', s: `Paid: ${fmtCur(bill.paid_amount)}`, f: pct},
+            {v: mpi.pending_matches,     l:'Duplicate Matches',c: matchColor,     s: `Master records: ${fmt(mpi.master_patients)}`},
         ];
 
         // ── TAT colour ────────────────────────────────────────────────────────
@@ -150,11 +154,6 @@ async function render() {
         const imgTAT  = ord.imaging_tat_hours;
         const labTATc = labTAT == null ? '' : labTAT<=2?'var(--green)':labTAT<=6?'var(--yellow)':'var(--red)';
         const imgTATc = imgTAT == null ? '' : imgTAT<=4?'var(--green)':imgTAT<=8?'var(--yellow)':'var(--red)';
-
-        // ── Ward occupancy bars ────────────────────────────────────────────────
-        const wards = ehr.ward_breakdown || {};
-        const wardMax = Math.max(...Object.values(wards), 1);
-        const wardItems = Object.entries(wards).map(([l,v]) => ({l,v,c:'#58a6ff'}));
 
         // ── AI status bars ────────────────────────────────────────────────────
         const aiStatus = ai.by_status || {};
@@ -172,7 +171,7 @@ async function render() {
           <!-- KPI Cards -->
           <div class="kpi-row">
             ${kpis.map(k=>`<div class="kpi">
-              <div class="kpi-val" style="color:${k.c}">${esc(k.v)}</div>
+              <div class="kpi-val${k.v==null?' none':''}"${k.v==null?'':` style="color:${k.c}"`}>${esc((k.f||fmt)(k.v))}</div>
               <div class="kpi-label">${esc(k.l)}</div>
               <div class="kpi-sub">${esc(k.s)}</div>
             </div>`).join('')}
@@ -183,56 +182,51 @@ async function render() {
             <div class="card">
               <div class="card-title">Orders & Turnaround Time</div>
               ${metricRows([
-                {l:'Lab TAT (avg)',     v: labTAT != null ? labTAT+'h' : '—',  c: labTATc},
-                {l:'Imaging TAT (avg)', v: imgTAT != null ? imgTAT+'h' : '—',  c: imgTATc},
-                {l:'Lab Pending',       v: fmt(ord.lab_pending),       c:'var(--yellow)'},
-                {l:'Lab Completed',     v: fmt(ord.lab_completed),     c:'var(--green)'},
-                {l:'Imaging Pending',   v: fmt(ord.imaging_pending),   c:'var(--yellow)'},
-                {l:'Imaging Completed', v: fmt(ord.imaging_completed), c:'var(--green)'},
+                {l:'Lab TAT (avg)',     v: labTAT, f: v => v+'h',  c: labTATc},
+                {l:'Imaging TAT (avg)', v: imgTAT, f: v => v+'h',  c: imgTATc},
+                {l:'Lab Pending',       v: ord.lab_pending,       c:'var(--yellow)'},
+                {l:'Lab Completed',     v: ord.lab_completed,     c:'var(--green)'},
+                {l:'Imaging Pending',   v: ord.imaging_pending,   c:'var(--yellow)'},
+                {l:'Imaging Completed', v: ord.imaging_completed, c:'var(--green)'},
               ])}
             </div>
             <div class="card">
               <div class="card-title">Billing Summary</div>
               ${metricRows([
-                {l:'Total Billed',      v: fmtCur(bill.total_amount)},
-                {l:'Paid',              v: fmtCur(bill.paid_amount),    c:'var(--green)'},
-                {l:'Partial',           v: fmtCur(bill.partial_amount), c:'var(--orange)'},
-                {l:'Pending',           v: fmtCur(bill.pending_amount), c:'var(--red)'},
-                {l:'Unpaid Records',    v: fmt(bill.unpaid_count)},
-                {l:'Collection Rate',   v: fmt(bill.collection_rate,1)+'%', c: bill.collection_rate>=80?'var(--green)':'var(--orange)'},
+                {l:'Total Billed',      v: bill.total_amount,   f: fmtCur},
+                {l:'Paid',              v: bill.paid_amount,    f: fmtCur, c:'var(--green)'},
+                {l:'Partial',           v: bill.partial_amount, f: fmtCur, c:'var(--orange)'},
+                {l:'Pending',           v: bill.pending_amount, f: fmtCur, c:'var(--red)'},
+                {l:'Unpaid Records',    v: bill.unpaid_count},
+                {l:'Collection Rate',   v: bill.collection_rate, f: v => pct(v,1), c: bill.collection_rate>=80?'var(--green)':'var(--orange)'},
               ])}
-              <div class="rate-bar" style="margin-top:10px">
-                <div class="rate-fill" style="width:${Math.min(100,bill.collection_rate||0)}%"></div>
-              </div>
-              <div style="font-size:.7rem;color:var(--mute);margin-top:4px">Collection rate: ${fmt(bill.collection_rate,1)||0}%</div>
+              ${bill.collection_rate == null ? '' : `<div class="rate-bar" style="margin-top:10px">
+                <div class="rate-fill" style="width:${Math.min(100,bill.collection_rate)}%"></div>
+              </div>`}
               ${billItems.length ? '<div style="margin-top:10px">'+barChart(billItems, billMax)+'</div>' : ''}
             </div>
           </div>
 
-          <!-- Row 2: AI Pipeline + MPI + Wards -->
+          <!-- Row 2: AI Pipeline + MPI -->
           <div class="grid2">
             <div class="card">
               <div class="card-title">AI Pipeline</div>
               ${metricRows([
-                {l:'Total Jobs',     v: fmt(ai.total)},
-                {l:'Success Rate',   v: fmt(ai.success_rate,1)+'%', c: ai.success_rate>=90?'var(--green)':ai.success_rate>=70?'var(--yellow)':'var(--red)'},
-                {l:'Currently Running', v: fmt(ai.running), c: ai.running?'var(--link)':null},
-                {l:'Failed',         v: fmt(ai.failed),  c: ai.failed?'var(--red)':null},
-                {l:'Avg Duration',   v: ai.avg_duration_ms ? (ai.avg_duration_ms/1000).toFixed(1)+'s' : '—'},
+                {l:'Total Jobs',     v: ai.total},
+                {l:'Success Rate',   v: ai.success_rate, f: v => pct(v,1), c: ai.success_rate>=90?'var(--green)':ai.success_rate>=70?'var(--yellow)':'var(--red)'},
+                {l:'Currently Running', v: ai.running, c: ai.running?'var(--link)':null},
+                {l:'Failed',         v: ai.failed,  c: ai.failed?'var(--red)':null},
+                {l:'Avg Duration',   v: ai.avg_duration_ms, f: v => (v/1000).toFixed(1)+'s'},
               ])}
               ${aiItems.length ? '<div style="margin-top:10px">'+barChart(aiItems, aiMax)+'</div>' : ''}
             </div>
             <div class="card">
               <div class="card-title">MPI — Patient Identity</div>
               ${metricRows([
-                {l:'Master Records',   v: fmt(mpi.master_patients),  c:'var(--link)'},
-                {l:'Cross-References', v: fmt(mpi.cross_references)},
-                {l:'Pending Matches',  v: fmt(mpi.pending_matches),  c: mpi.pending_matches>0?'var(--orange)':'var(--green)'},
+                {l:'Master Records',   v: mpi.master_patients,  c:'var(--link)'},
+                {l:'Cross-References', v: mpi.cross_references},
+                {l:'Pending Matches',  v: mpi.pending_matches,  c: mpi.pending_matches>0?'var(--orange)':'var(--green)'},
               ])}
-              ${Object.keys(wards).length
-                ? `<div style="margin-top:14px"><div class="card-title">Ward Occupancy</div>
-                   ${barChart(wardItems, wardMax, '#58a6ff')}</div>`
-                : ''}
             </div>
           </div>
 
@@ -241,9 +235,9 @@ async function render() {
             <div class="card-title" style="margin-bottom:10px">Metric Trends (last 20 collections)</div>
             <div class="trend-grid">
               ${[
-                {title:'Total Patients',     pts: tPts.series,  col:'#58a6ff'},
-                {title:'Active Encounters',  pts: tEnc.series,  col:'#3fb950'},
-                {title:'Lab Orders Pending', pts: tLab.series,  col:'#e3b341'},
+                {title:'OpenMRS Patients',   pts: tPts.series,  col:'#58a6ff'},
+                {title:'Active Visits',      pts: tEnc.series,  col:'#3fb950'},
+                {title:'Lab Pending',        pts: tLab.series,  col:'#e3b341'},
                 {title:'AI Success Rate (%)',pts: tAI.series,   col:'#d2a8ff'},
               ].map(t=>`<div class="trend-card">
                 <div class="trend-title">${esc(t.title)}</div>
