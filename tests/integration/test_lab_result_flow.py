@@ -3,7 +3,7 @@ Integration: lab order + result cross-service flow (new architecture).
 
 Flow:
   1. OpenMRS has a ServiceRequest (lab order)
-     → Hub polls OpenMRS → creates it in OpenELIS
+     → Hub polls OpenMRS → stores it in the FHIR store of OpenELIS
   2. OpenELIS finalises a DiagnosticReport
      → Hub polls OpenELIS → posts it back to OpenMRS
 """
@@ -144,18 +144,19 @@ class TestHubLabResultRouting:
         assert reports[0]["id"] == "dr-001"
         assert reports[0]["status"] == "final"
 
-    def test_hub_omrs_get_active_service_requests(self, hub_client):
-        """OpenMRS service layer fetches active ServiceRequests."""
+    def test_hub_omrs_get_service_requests(self, hub_client):
+        """OpenMRS service layer fetches the orders recorded since a date."""
         import asyncio
 
         with respx.mock:
             _mock_keycloak_token(respx)
-            respx.get(f"{OMRS_FHIR}/ServiceRequest").mock(
+            respx.get(f"{OMRS_FHIR}/ServiceRequest", params={
+                "_lastUpdated": "ge2026-03-25T10:00:00Z", "_count": "100"}).mock(
                 return_value=httpx.Response(200, json=FHIR_SR_BUNDLE)
             )
             from app.services import openmrs
             orders = asyncio.get_event_loop().run_until_complete(
-                openmrs.get_active_service_requests()
+                openmrs.get_service_requests(1774432800)
             )
 
         assert len(orders) == 1
