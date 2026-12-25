@@ -94,6 +94,11 @@ async def _create_patient(patient: dict) -> str:
         r = await c.post(f"{_FHIR}/Patient", json=patient, headers=await _auth_headers())
         r.raise_for_status()
         oe_id = created_id(r, "Patient")
+        if oe_id == "created":
+            # OpenELIS answers 201 even when it refuses the patient; the reason
+            # is in its own log only.
+            raise RuntimeError("OpenELIS refused the patient, maybe for a name "
+                               "with characters it is not set up to accept")
         log.info(f"OpenELIS Patient/{oe_id} created")
         return oe_id
 

@@ -28,12 +28,15 @@ class OpenELIS:
         self.methods: list[str] = []
         router.route(host="openelis-hub-test").mock(side_effect=self._servlet)
         self.search = router.get(f"{STORE}/Patient").mock(side_effect=self._search)
+        self.refuses = False
 
     def _servlet(self, req):
         if req.method == "GET":
             return httpx.Response(200, json={"resourceType": "Bundle"})
         self.methods.append(req.method)
         self.written.append(json.loads(req.content))
+        if self.refuses:
+            return httpx.Response(201)
         return httpx.Response(201, json={"resourceType": "Patient", "id": "oe-new"})
 
     def _search(self, req):
@@ -94,6 +97,17 @@ def test_nothing_is_created_when_the_link_could_not_be_looked_up(oe):
     with pytest.raises(httpx.HTTPStatusError):
         upsert(POLLED)
     assert oe.methods == []
+
+
+@pytest.mark.parametrize("patient", [
+    POLLED, {"identifier": [{"system": "urn:openhis:mrn", "value": "M-1"}]}],
+    ids=["from-openmrs", "from-the-mpi"])
+def test_patient_refused_by_openelis_is_a_failure(oe, patient):
+    """It answers 201 whatever happens, and gives an id only if it created the
+    patient. It refuses, among others, names with a digit or in Arabic script."""
+    oe.refuses = True
+    with pytest.raises(RuntimeError):
+        upsert(patient)
 
 
 def test_two_records_for_one_patient_are_reported(oe):
