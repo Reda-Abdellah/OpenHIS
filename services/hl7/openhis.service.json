@@ -6,7 +6,10 @@
   "nginx_path": "/hl7/",
   "health_path": "/api/health",
   "bus": {
-    "publishes": [],
+    "publishes": [
+      "observation.received",
+      "patient.merged"
+    ],
     "subscribes": [
       "lab_result.ready"
     ]
@@ -19,6 +22,7 @@
       "KEYCLOAK_CLIENT_SECRET"
     ],
     "optional": [
+      "REDIS_URL",
       "INTEGRATION_HUB_URL",
       "ORU_MLLP_HOST",
       "ORU_MLLP_PORT"
