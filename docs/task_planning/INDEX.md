@@ -106,6 +106,9 @@
 | DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
 | DEF-042 | OpenMRS refuses the tokens of the patient portal, the HL7 gateway and the RIS | `FIXED 2026-12-25 — validated on a local full stack` | fix/openmrs-machine-accounts |
 | DEF-051 | Imaging orders placed in OpenMRS never reach the RIS (query refused by OpenMRS) | `OPEN` | — |
+| DEF-045 | Keycloak loses its users when its container is recreated | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
+| DEF-046 | Keycloak does not start with the production override | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
+| DEF-047 | Sign-in only works from a browser on the server itself (`http://localhost` hardcoded) | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
