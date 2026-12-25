@@ -72,3 +72,35 @@ def test_demo_render_accepts_an_env_with_the_demo_values(tmp_path, monkeypatch):
     monkeypatch.setattr(opm, "render_templates", lambda *a, **k: [])
 
     assert CliRunner().invoke(opm.cli, ["demo-render"]).exit_code == 0
+
+
+def test_reload_nginx_targets_the_compose_service(monkeypatch):
+    """Compose names the container openhis-nginx-1; `docker exec nginx` fails."""
+    import subprocess
+    import nginx_gen
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(nginx_gen.subprocess, "run", fake_run)
+    assert nginx_gen.reload_nginx() is True
+    cmd, kwargs = calls[0]
+    assert cmd == ["docker", "compose", "-f", "compose/base.yml",
+                   "exec", "-T", "nginx", "nginx", "-s", "reload"]
+    assert kwargs["cwd"] == str(REPO_ROOT)
+
+
+def test_nginx_starts_without_its_upstreams(tmp_path):
+    """A plain `server host:port;` makes nginx exit when the host is unknown."""
+    import nginx_gen
+    conf = nginx_gen.render(["emr", "laboratory", "erp", "imaging", "analytics"],
+                            output=tmp_path / "nginx.conf")
+    upstreams = [line for line in conf.splitlines() if line.strip().startswith("upstream ")]
+    assert len(upstreams) == 17
+    for line in upstreams:
+        assert " resolve;" in line and "{ zone " in line, line
+    # `resolve` in open-source nginx needs 1.27.3 or later.
+    image = (REPO_ROOT / "infra" / "nginx" / "Dockerfile").read_text().split("FROM nginx:")[1]
+    assert tuple(int(n) for n in image.split("-")[0].split(".")) >= (1, 28)
