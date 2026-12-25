@@ -377,6 +377,19 @@ All services are accessed through nginx on **port 80**.
 | POST | `/messages/outbound/adt` | Build + send outbound ADT |
 | POST | `/messages/outbound/oru` | Build + send outbound ORU |
 
+What an inbound message does (`AA` applied, `AE` failed, `AR` refused; when only a
+part was applied, the text of the `AA` says which):
+
+| Message | Effect |
+|---|---|
+| ADT^A01 | Registers an unknown patient in OpenMRS and opens a visit, unless one is open |
+| ADT^A04 | Registers an unknown patient in OpenMRS |
+| ADT^A08 | Updates name, birth date and sex in OpenMRS, or registers an unknown patient. An empty field changes nothing; `""` (delete) is not applied |
+| ADT^A03 | Closes the open visit in OpenMRS. `AR` when none is open |
+| ADT^A02 | Registers an unknown patient. The transfer is stored with the message only: OpenHIS keeps no ward, so OpenMRS does not show it |
+| ADT^A40 | Merges two patients in the MPI, then in OpenMRS. Refused by the MPI today (DEF-021) |
+| ORU^R01 | Publishes the results as `observation.received` |
+
 ---
 
 ## Event Bus

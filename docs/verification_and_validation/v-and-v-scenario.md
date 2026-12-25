@@ -246,7 +246,7 @@ restarts.
 **Purpose:** Verify the HL7 gateway builds and stores ADT / ORU messages
 via HTTP, keeps a searchable history, aggregates stats correctly,
 accepts an MLLP TCP connection on port 2575, and that received results
-reach OpenMRS.
+and admissions reach OpenMRS.
 
 **Covers:** HL7 Gateway SPA + `/api/send/adt`, `/api/send/oru`,
 `/api/messages`, `/api/messages/stats`, MLLP socket
@@ -264,6 +264,8 @@ reach OpenMRS.
 | S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | 200 (fail-open — **critical**) |
 | S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | A value is missing, changed or duplicated |
+| S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and potassium in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 4.1 mmol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | A value is missing, changed or duplicated |
+| S7.10 | `POST /hl7/api/messages/inbound` with, for a patient unknown to OpenMRS: ADT^A04, ADT^A01 twice, ADT^A08 (new family name and birth date, empty sex), ADT^A03 twice | Read back from OpenMRS after each message: the patient exists; one open visit; the new name and birth date, the same sex; the visit is closed. All `AA`, except the last A03: `AR`, no visit is open (DEF-050 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | `AE`, or an `AA` that OpenMRS does not reflect |
 
 ---
 
