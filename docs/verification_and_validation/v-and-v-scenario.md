@@ -157,7 +157,7 @@ Controller → back to hub → OpenMRS Observation
 | S3.2 | `GET /ai-controller/api/pipelines` | Includes `poc-xray` | Missing |
 | S3.3 | `POST /simulator/api/generate` (CR / Chest / PA) | 200 + `instance_ids` | Non-200 |
 | S3.4 | Orthanc `/statistics` increments by 1 within ~3 s; instance fetchable | `CountInstances` ↑ 1 | No store |
-| S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy fhir_pushed ok` | Both rows present | Webhook / FHIR push broken |
+| S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy` with status `ok`, or `not_supported` (the OpenMRS of the `emr` profile has no ImagingStudy resource; the study stays in Orthanc) | Both rows present | Webhook / FHIR push broken |
 | S3.6 | AI Controller `/api/jobs` gains a `poc-xray` CR job within 12 s | 1 job appears | Not auto-triggered |
 | S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
 

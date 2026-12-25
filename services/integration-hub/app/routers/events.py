@@ -171,8 +171,13 @@ async def _instance_resolved(_id: str, _payload: dict, resolved: tuple[str, dict
 
 async def _push_imaging_study(payload: dict) -> str:
     series, mrn = await _load_series(payload["series_id"])
-    return await openmrs.post_resource(
-        to_fhir_imaging_study(series, await _patient_ref(mrn)))
+    study = to_fhir_imaging_study(series, await _patient_ref(mrn))
+    try:
+        return await openmrs.post_resource(study)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404 and "Unknown resource type" in exc.response.text:
+            raise delivery.NotSupported("this OpenMRS has no ImagingStudy resource") from exc
+        raise
 
 
 @router.post("/ai-job-completed",
