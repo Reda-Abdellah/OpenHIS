@@ -9,7 +9,7 @@ Two tiers:
        carry the master MRN entry plus one entry per cross-reference
      - identifier=urn:openhis:openmrs|<system_id> resolves via cross_references
      - unknown identifier → HTTP 200 with an empty (total=0) Bundle
-     - family+given+birthdate demographic search
+     - family+given+birthdate or name+birthdate demographic search
      - GET /fhir/Patient/$ihe-pix → Parameters with targetIdentifier entries
        (queried identifier excluded) + a targetId reference
      - unknown sourceIdentifier → 404 OperationOutcome (PIXm requirement)
@@ -162,6 +162,40 @@ def test_search_by_demographics(client):
     bundle = r.json()
     assert bundle["total"] == 1
     assert bundle["entry"][0]["resource"]["id"] == p["id"]
+
+
+@pytest.mark.parametrize("params,found", [
+    ({"family": "brennan", "given": "OLIVIA"}, True),
+    ({"family": "Brennán", "given": "olivia"}, True),
+    ({"family": "Bren", "given": "Oli"}, True),       # starts with (FHIR default)
+    ({"family": "ennan", "given": "Olivia"}, False),  # not "contains"
+    ({"family": "Brennan", "given": "livia"}, False),
+    ({"family": "Olivia", "given": "Brennan"}, False),
+    ({"family": "%", "given": "%"}, False),
+    ({"family": "Br_nnan", "given": "Olivia"}, False),
+    ({"family": "-", "given": "-"}, False),
+    ({"name": "bren"}, True),                         # name: family or given
+    ({"name": "OLIV"}, True),
+    ({"name": "ennan"}, False),
+    ({"name": "Olivia", "family": "Sega"}, False),    # parameters are ANDed
+])
+def test_demographic_search_follows_fhir_string_semantics(client, params, found):
+    _create(client, mrn="FHIR-STR", firstname="Olivia", lastname="Brennan",
+            birthdate="1975-03-22")
+    r = client.get("/fhir/Patient", params={**params, "birthdate": "1975-03-22"})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == int(found)
+    other_day = client.get("/fhir/Patient", params={**params, "birthdate": "1975-03-23"})
+    assert other_day.json()["total"] == 0
+
+
+@pytest.mark.parametrize("params", [
+    {"name": "Brennan"}, {"family": "Brennan", "given": "Olivia"},
+    {"family": "Brennan", "birthdate": "1975-03-22"},
+])
+def test_demographic_search_still_needs_a_birthdate_and_a_full_name(client, params):
+    """/fhir accepts any authenticated token: names alone must not list patients."""
+    assert client.get("/fhir/Patient", params=params).status_code == 400
 
 
 def test_search_without_usable_params_returns_400_operation_outcome(client):
