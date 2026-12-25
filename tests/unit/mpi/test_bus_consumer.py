@@ -13,7 +13,8 @@ Bus topology under test (from openhis.service.json + bus_consumer.py):
                                        publish patient.synced
 
 All tests run with REDIS_URL='' (set in conftest) so no real Redis connection is
-attempted; publish_event is patched on a per-test basis.
+attempted; publish_event is patched on a per-test basis. The client passed to it
+is stubbed for the whole module: redis-py rejects an empty URL.
 """
 import asyncio
 import json
@@ -21,6 +22,13 @@ import uuid
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def stub_redis_client(fresh_db, monkeypatch):
+    """_get_redis() is evaluated before the patched publish_event is called."""
+    import bus_consumer
+    monkeypatch.setattr(bus_consumer, "_get_redis", lambda: None)
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
