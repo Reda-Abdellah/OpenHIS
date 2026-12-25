@@ -32,9 +32,9 @@ JOIN orders   o ON o.id = r.order_id
 JOIN patients p ON p.id = o.patient_id
 """
 
+# No `radiologist` field: the author is the authenticated user (_signature).
 class ReportCreate(BaseModel):
     order_id       : int
-    radiologist    : Optional[str] = None
     technique      : Optional[str] = None
     findings       : Optional[str] = None
     impression     : Optional[str] = None
@@ -42,7 +42,6 @@ class ReportCreate(BaseModel):
     status         : Optional[str] = "DRAFT"
 
 class ReportUpdate(BaseModel):
-    radiologist    : Optional[str] = None
     technique      : Optional[str] = None
     findings       : Optional[str] = None
     impression     : Optional[str] = None
@@ -78,12 +77,12 @@ def _full_report(db, where: str, value: int) -> Optional[dict]:
     return report
 
 
-def _finalize(db, report_id: int, order_id: int) -> None:
+def _finalize(db, report_id: int, order_id: int, signature: str) -> None:
     """The one place where a report becomes FINAL, whichever route asked for it."""
     db.execute(
-        """UPDATE reports SET status='FINAL', finalized_at=datetime('now'),
-           updated_at=datetime('now') WHERE id=?""",
-        (report_id,),
+        """UPDATE reports SET status='FINAL', radiologist=?,
+           finalized_at=datetime('now'), updated_at=datetime('now') WHERE id=?""",
+        (signature, report_id),
     )
     db.execute(
         """UPDATE orders SET status='COMPLETED',
@@ -111,8 +110,9 @@ def get_by_order(order_id: int):
     return report
 
 
-@router.post("", status_code=201, dependencies=[Depends(require_roles("radiologist"))])
-def create_report(body: ReportCreate, bg: BackgroundTasks):
+@router.post("", status_code=201)
+def create_report(body: ReportCreate, bg: BackgroundTasks,
+                  claims: dict = Depends(require_roles("radiologist"))):
     if body.status and body.status not in VALID_STATUSES:
         raise HTTPException(422, f"Invalid status. Use: {VALID_STATUSES}")
     with get_db() as db:
@@ -128,19 +128,20 @@ def create_report(body: ReportCreate, bg: BackgroundTasks):
                (order_id, radiologist, technique, findings,
                 impression, recommendation, status)
                VALUES (?,?,?,?,?,?,?)""",
-            (body.order_id, body.radiologist, body.technique,
+            (body.order_id, _signature(claims), body.technique,
              body.findings, body.impression, body.recommendation,
              body.status or "DRAFT"),
         )
         rid = cur.lastrowid
         if body.status == "FINAL":
-            _finalize(db, rid, body.order_id)
+            _finalize(db, rid, body.order_id, _signature(claims))
             bg.add_task(_notify_fhir_report, rid, body.order_id)
         return _full_report(db, "WHERE r.id=?", rid)
 
 
-@router.put("/{report_id}", dependencies=[Depends(require_roles("radiologist"))])
-def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
+@router.put("/{report_id}")
+def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks,
+                  claims: dict = Depends(require_roles("radiologist"))):
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(400, "Nothing to update")
@@ -169,7 +170,7 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
         )
 
         if updates.get("status") == "FINAL":
-            _finalize(db, report_id, existing["order_id"])
+            _finalize(db, report_id, existing["order_id"], _signature(claims))
             bg.add_task(_notify_fhir_report, report_id, existing["order_id"])
 
         return _full_report(db, "WHERE r.id=?", report_id)
