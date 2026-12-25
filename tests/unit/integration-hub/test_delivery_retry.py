@@ -234,6 +234,31 @@ def test_imaging_study_accepted_at_once(world, start, orthanc):
                     resource_type="ImagingStudy", status="ok")
 
 
+def test_an_openmrs_without_imaging_study_is_not_asked_again(world, start, orthanc):
+    """What the OpenMRS image of the emr profile answers."""
+    hub = start()
+    world.up["openmrs_write"], world.status = False, 404
+    world.body = {"resourceType": "OperationOutcome", "issue": [
+        {"diagnostics": "HAPI-0302: Unknown resource type 'ImagingStudy'"}]}
+    hub.run(hub.events._handle_dicom_stored, {"instanceId": "i-1"})
+    (row,) = hub.rows(resource_type="ImagingStudy", direction="hub→omrs")
+    assert (row["event_type"], row["status"]) == ("fhir_push_failed", "not_supported")
+    world.now += 3600
+    hub.run(hub.worker.delivery.drain)
+    assert len(hub.rows(resource_type="ImagingStudy", direction="hub→omrs")) == 1
+    assert hub.topics() == ["dicom.stored"]
+
+
+def test_any_other_404_for_an_imaging_study_is_retried(world, start, orthanc):
+    hub = start()
+    world.up["openmrs_write"], world.status = False, 404
+    hub.run(hub.events._handle_dicom_stored, {"instanceId": "i-1"})
+    world.up["openmrs_write"] = True
+    world.now += 20
+    hub.run(hub.worker.delivery.drain)
+    assert world.writes.count("openmrs:ImagingStudy") == 1
+
+
 def test_orthanc_unavailable_is_retried(world, start, keycloak):
     down = keycloak.get(path__regex=r"^/instances/").mock(return_value=httpx.Response(503))
     hub = start()

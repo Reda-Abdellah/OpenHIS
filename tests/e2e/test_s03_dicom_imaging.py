@@ -91,7 +91,8 @@ class TestS3_DICOMImaging:
         """
         Within ~5s the integration-hub should log:
             orthanc→hub  ImagingStudy webhook_received
-            hub→omrs     ImagingStudy fhir_pushed ok
+            hub→omrs     ImagingStudy fhir_pushed ok, or not_supported: the
+                         OpenMRS of the emr profile has no ImagingStudy resource
         """
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -105,10 +106,9 @@ class TestS3_DICOMImaging:
                 for e in events
             )
             saw_push = any(
-                e["event_type"] == "fhir_pushed"
-                and e["direction"] == "hub→omrs"
+                e["direction"] == "hub→omrs"
                 and e["resource_type"] == "ImagingStudy"
-                and e["status"] == "ok"
+                and e["status"] in ("ok", "not_supported")
                 for e in events
             )
             if saw_webhook and saw_push:

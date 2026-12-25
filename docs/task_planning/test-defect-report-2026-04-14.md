@@ -460,9 +460,9 @@ creates the consumer groups at the first publish if it could not at startup.
 written can still duplicate a lab result in OpenMRS or a patient in OpenELIS.
 The poll reads the latest 100 patients, 100 orders and 50 results, with no
 cursor: an item pushed out of that window while the hub is stopped is missed.
-**Expected live:** the fhir2 module of OpenMRS has no ImagingStudy resource,
-so the "ok" that S3.5 waits for was one of the false ones; S3.5 will probably
-fail until that push is redesigned.
+**Imaging studies:** the fhir2 module of OpenMRS has no ImagingStudy resource, so
+the "ok" that S3.5 waited for was one of the false ones. The hub now records
+`not_supported` once per series and does not try again. The study stays in Orthanc.
 **Tests:** `tests/unit/integration-hub/test_adapters_raise.py`,
 `test_delivery_retry.py`, `test_bus_consumer_patient_synced.py`,
 `test_hub_bus_ensure_stream.py::test_groups_are_created_when_redis_was_down_at_boot`.

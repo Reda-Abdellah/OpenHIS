@@ -34,6 +34,10 @@ BASE_BACKOFF_S     = 15
 ACCEPT_LEASE_S     = 120
 
 
+class NotSupported(Exception):
+    """The target has no place for this kind of item: audited, never retried."""
+
+
 async def _nothing(resource_id: str, payload: dict, result: Any) -> None:
     return None
 
@@ -77,6 +81,13 @@ async def deliver(kind: str, resource_id: str, payload: dict,
         result = await route.send(payload)
         if result is None or result is False:
             raise RuntimeError("the adapter reported that nothing was written")
+    except NotSupported as exc:
+        if entry is not None:
+            await retry_queue.remove(entry)
+        await audit.log_event(route.failed_event, route.resource_type, resource_id,
+                              route.direction, "not_supported", str(exc),
+                              attempts=max(attempts, 1))
+        return False
     except Exception as exc:
         await _record_failure(kind, resource_id, payload, attempts, describe(exc))
         return False
