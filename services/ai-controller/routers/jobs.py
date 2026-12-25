@@ -122,10 +122,10 @@ def list_jobs(pipeline_id: Optional[str] = None, status: Optional[str] = None,
     return rows_to_list(rows)
 
 
-# internal-sync: the analytics collector. Numbers only, so that a machine that
+# platform-counts: the analytics collector. Numbers only, so that a machine that
 # needs no patient data gets none.
 @router.get("/stats",
-            dependencies=[Depends(require_roles("admin", "radiologist", "clinician", "internal-sync"))])
+            dependencies=[Depends(require_roles("admin", "radiologist", "clinician", "platform-counts"))])
 def job_stats() -> dict:
     with get_db() as db:
         rows = db.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status").fetchall()

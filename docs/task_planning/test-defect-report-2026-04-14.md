@@ -1190,12 +1190,12 @@ even to somebody signed in.
   was always empty.
 
 **Fix:**
-- *Hub:* `GET /api/context/counts` (`internal-sync`, audited) returns counts only.
+- *Hub:* `GET /api/context/counts` (`platform-counts`, audited) returns counts only.
   `null`: the source could not be read. Missing: module not in `OPENHIS_PROFILES`.
 - *RIS and ai-controller:* `GET /api/orders/counts` and `GET /api/jobs/stats` return
   numbers only. The lists, which hold patient names, stay closed to analytics.
-- *Role:* `service-account-analytics-sa` gets `internal-sync`, which opens the
-  three count routes.
+- *Role:* `service-account-analytics-sa` gets a new role, `platform-counts`, which
+  opens these three routes and nothing else.
 - *Collector:* one failed source gives `null` for its own metrics and a WARNING.
   Trends skip `null`.
 - *AI job duration:* computed once the end time is stored.
@@ -1211,7 +1211,7 @@ even to somebody signed in.
 | AI Success Rate | finished jobs only; no value while none is finished |
 
 **Upgrade:** Keycloak imports the realm at first boot only. On an existing site,
-give the realm role `internal-sync` to `service-account-analytics-sa` by hand.
+create the realm role `platform-counts` and give it to `service-account-analytics-sa`.
 Zeros stored before this fix stay in the history (90 days) and in the CSV exports.
 **Remaining:**
 - The OpenELIS FHIR store is in memory: after it restarts, the two lab numbers
