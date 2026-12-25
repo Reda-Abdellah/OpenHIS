@@ -1,6 +1,6 @@
 """
 Keycloak service-account token cache for the Patient Portal.
-Used for backend FHIR calls to OpenMRS/OpenELIS on behalf of the portal.
+Used for backend calls to OpenMRS and to the integration-hub.
 """
 import os
 import time

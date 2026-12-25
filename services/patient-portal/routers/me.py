@@ -14,13 +14,17 @@ log = logging.getLogger("portal.me")
 router = APIRouter(prefix="/api/me", tags=["me"],
                    dependencies=[Depends(require_auth)])
 
-OPENMRS_URL  = os.environ.get("OPENMRS_URL",  "http://openmrs:8080")
-OPENELIS_URL = os.environ.get("OPENELIS_URL", "http://openelis:8080")
-RIS_URL      = os.environ.get("RIS_URL",       "http://ris:8002/api")
+OPENMRS_URL         = os.environ.get("OPENMRS_URL", "http://openmrs:8080")
+INTEGRATION_HUB_URL = os.environ.get("INTEGRATION_HUB_URL", "http://integration-hub:8012")
 
 _OMRS_FHIR = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
-_OE_FHIR   = f"{OPENELIS_URL}/fhir/R4"
 _FHIR_HDR  = {"Accept": "application/fhir+json"}
+
+
+def _hub_url(session: dict, what: str) -> str:
+    """The hub reads the laboratory and the RIS for the portal: it knows who
+    the patient is in each, and returns nothing about anybody else."""
+    return f"{INTEGRATION_HUB_URL}/api/context/patients/{session['patient_id']}/{what}"
 
 
 async def _fhir_get(url: str, params: dict = None) -> dict:
@@ -39,7 +43,7 @@ async def _fhir_get(url: str, params: dict = None) -> dict:
         raise HTTPException(503, proxy.UNAVAILABLE)
 
 
-async def _fhir_get_or_none(url: str, params: dict) -> dict | None:
+async def _fhir_get_or_none(url: str, params: dict = None) -> dict | None:
     try:
         return await _fhir_get(url, params)
     except HTTPException:
@@ -113,47 +117,14 @@ async def get_appointment_requests(session: dict = Depends(require_auth)):
 
 @router.get("/results")
 async def get_results(session: dict = Depends(require_auth)):
-    """Completed lab results from OpenELIS FHIR."""
-    bundle = await _fhir_get(
-        f"{_OE_FHIR}/DiagnosticReport",
-        {"patient": session["patient_id"], "status": "final", "_count": "50"})
-    return [
-        {
-            "id":        e["resource"].get("id"),
-            "status":    e["resource"].get("status"),
-            "issued":    e["resource"].get("issued"),
-            "code":      (e["resource"].get("code") or {}).get("text"),
-            "conclusion": e["resource"].get("conclusion"),
-        }
-        for e in bundle.get("entry", [])
-    ]
+    """Final lab reports."""
+    return (await _fhir_get(_hub_url(session, "lab-reports")))["reports"]
 
 
 @router.get("/imaging")
 async def get_imaging(session: dict = Depends(require_auth)):
-    """Radiology orders + FINAL reports from RIS, filtered to this patient."""
-    orders = await proxy.get(f"{RIS_URL}/orders")
-    if orders is None:
-        raise HTTPException(503, proxy.UNAVAILABLE)
-    patient_mrn = session.get("patient_mrn")
-    results = []
-    for o in orders:
-        if o.get("mrn") != patient_mrn:
-            continue
-        if o.get("status") != "COMPLETED":
-            continue
-        entry = {k: v for k, v in o.items()
-                 if k in {"id", "modality", "body_part", "status",
-                           "accession_number", "created_at", "updated_at"}}
-        report = await proxy.get(f"{RIS_URL}/reports/order/{o['id']}")
-        if report and report.get("status") == "FINAL":
-            entry["report"] = {
-                "impression":     report.get("impression"),
-                "recommendation": report.get("recommendation"),
-                "finalized_at":   report.get("finalized_at"),
-            }
-        results.append(entry)
-    return results
+    """Completed imaging orders, with their report once it is published."""
+    return await _fhir_get(_hub_url(session, "imaging"))
 
 
 @router.get("/diagnoses")
@@ -200,13 +171,11 @@ async def get_summary(session: dict = Depends(require_auth)):
     enc_bundle = await _fhir_get_or_none(f"{_OMRS_FHIR}/Encounter",
                                          {"patient": pid, "status": "planned",
                                           "_count": "10", "_sort": "date"})
-    lab_bundle = await _fhir_get_or_none(f"{_OE_FHIR}/DiagnosticReport",
-                                         {"patient": pid, "status": "preliminary",
-                                          "_count": "0", "_summary": "count"})
+    lab        = await _fhir_get_or_none(_hub_url(session, "lab-reports"))
     upcoming = (enc_bundle or {}).get("entry", [])
     return {
         "upcoming_appointments": None if enc_bundle is None else len(upcoming),
-        "pending_results":       None if lab_bundle is None else lab_bundle.get("total", 0),
+        "pending_results":       None if lab is None else lab["pending"],
         "unpaid_bills":          0,
         "total_due":             0.0,
         "next_appointment": {

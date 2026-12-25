@@ -9,9 +9,10 @@
     "publishes": [],
     "subscribes": []
   },
-  "depends_on": ["keycloak"],
+  "depends_on": ["keycloak", "integration-hub"],
   "env": {
-    "required": ["KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET"]
+    "required": ["KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET"],
+    "optional": ["INTEGRATION_HUB_URL"]
   },
   "description": "Patient-facing proxy: Keycloak password-grant login, session store, and scoped read-only views over clinical data."
 }

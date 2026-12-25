@@ -168,3 +168,10 @@ def test_openelis_admin_gets_the_password_the_hub_uses():
     assert init["image"] == services["openelis-db"]["image"]
     sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
     assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
+
+
+def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():
+    """DEF-043: it has no address, and no right, to reach them directly."""
+    env = _profile_service("analytics", "patient-portal")["environment"]
+    assert env["INTEGRATION_HUB_URL"] == "http://integration-hub:8012"
+    assert not {"OPENELIS_URL", "RIS_URL"} & env.keys()

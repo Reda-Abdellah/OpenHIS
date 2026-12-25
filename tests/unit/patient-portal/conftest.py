@@ -30,10 +30,7 @@ def fresh_db():
     os.environ['OPENMRS_URL']      = 'http://openmrs-test:9999'
     os.environ['OPENMRS_USER']     = 'admin'
     os.environ['OPENMRS_PASS']     = 'Admin123'
-    os.environ['OPENELIS_URL']     = 'http://openelis-test:9999'
-    os.environ['OPENELIS_USER']    = 'admin'
-    os.environ['OPENELIS_PASS']    = 'adminADMIN!'
-    os.environ['RIS_URL']          = 'http://localhost:19999/api'
+    os.environ['INTEGRATION_HUB_URL'] = 'http://hub-test:9999'
     os.environ['SESSION_TTL_HOURS'] = '24'
 
     from database import init_db
