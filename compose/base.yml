@@ -72,7 +72,7 @@ services:
   # FastAPI service: users, config, service health, audit log, announcements.
   # UI:      http://localhost/admin/
   # Health:  http://localhost/admin/api/health
-  # Default credentials: admin / admin123 (override with ADMIN_USER / ADMIN_PASS)
+  # Login: the Keycloak user "admin", password = ADMIN_PASS (.env) at first boot
   admin:
     build:
       context: ${PWD}
