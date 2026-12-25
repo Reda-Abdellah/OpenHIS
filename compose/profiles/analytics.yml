@@ -42,6 +42,7 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${ANALYTICS_KC_CLIENT_SECRET:-analytics-sa-secret}
       # Tokens carry aud=openhis-platform (realm mapper) — see base.yml note.
       KEYCLOAK_AUDIENCE: openhis-platform
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       COLLECT_INTERVAL_MIN: ${COLLECT_INTERVAL_MIN:-5}
     volumes:
       - analytics-data:/data
