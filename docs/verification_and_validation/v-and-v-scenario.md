@@ -263,7 +263,7 @@ reach OpenMRS.
 | S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `compose/overrides/mllp-public.yml` is applied** — on a default stack the port is not host-published (T-08) and the test self-skips | Socket accepts on a default stack (the override leaked into the base compose) |
 | S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | 200 (fail-open — **critical**) |
-| S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and potassium in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 4.1 mmol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | A value is missing, changed or duplicated |
+| S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044 fixed in code 2026-12-25 — pending live `make e2e` confirmation) | A value is missing, changed or duplicated |
 
 ---
 
