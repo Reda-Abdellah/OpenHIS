@@ -149,13 +149,14 @@ async def find_patient_uuid(identifier_value: str) -> Optional[str]:
 
 async def find_concepts(source: str, code: str) -> list[dict]:
     """Return the concepts mapped to a code of an OpenMRS concept source:
-    [{"uuid", "units", "datatype": {"name"}}]. The FHIR API does not give them.
+    [{"uuid", "units", "datatype", "mappings"}]. The FHIR API does not give them.
     """
     hdrs = {**await _auth_headers(), "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=10) as c:
         r = await c.get(f"{_REST}/concept",
                         params={"source": source, "code": code,
-                                "v": "custom:(uuid,units,datatype:(name))"},
+                                "v": "custom:(uuid,units,datatype:(name),mappings:("
+                                     "conceptMapType:(name),conceptReferenceTerm:(code)))"},
                         headers=hdrs)
         r.raise_for_status()
         return r.json()["results"]

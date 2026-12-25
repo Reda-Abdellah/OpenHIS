@@ -65,6 +65,9 @@ async def _find_concept(obx: dict, observation: dict, code: str) -> str:
     concepts = await openmrs.find_concepts(source, obx["code"]) if source else []
     if not concepts:
         raise LookupError(f"OpenMRS has no concept for code {code}")
+    concepts = [c for c in concepts if _says_no_more(c, obx["code"])]
+    if not concepts:
+        raise LookupError(f"OpenMRS only has a more specific concept for code {code}")
 
     datatype = "Numeric" if "valueQuantity" in observation else "Text"
     usable = [c for c in concepts if c["datatype"]["name"] == datatype]
@@ -81,6 +84,13 @@ async def _find_concept(obx: dict, observation: dict, code: str) -> str:
     if len(usable) > 1:
         raise LookupError(f"{len(usable)} OpenMRS concepts match code {code}")
     return usable[0]["uuid"]
+
+
+def _says_no_more(concept: dict, code: str) -> bool:
+    """False if the concept is narrower than the code: the record would then say
+    more than the laboratory did."""
+    return any(m["conceptMapType"]["name"] in ("SAME-AS", "BROADER-THAN")
+               for m in concept["mappings"] if m["conceptReferenceTerm"]["code"] == code)
 
 
 def _unit(text: str | None) -> str:

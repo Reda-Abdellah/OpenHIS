@@ -143,7 +143,7 @@ class TestS7_HL7_Results:
             f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
             f"OBX|1|NM|718-7^Haemoglobin^LN||7.9|g/dL|12.0-16.0|LL|||F|||{stamp}",
             f"OBX|2|NM|GLU^Glucose^L||92|mg/dL|70-110|N|||F|||{stamp}",
-            f"OBX|3|NM|2823-3^Potassium^LN||4.1|mmol/L|3.5-5.1|N|||P|||{stamp}",
+            f"OBX|3|NM|14682-9^Creatinine^LN||71|umol/L|45-84|N|||P|||{stamp}",
         ])})
         assert r.status_code == 202, r.text
         assert r.json()["status"] == "accepted", r.json()["ack"]
@@ -165,7 +165,7 @@ class TestS7_HL7_Results:
                 (o["valueQuantity"]["value"], o["valueQuantity"]["unit"], o["status"])
                 for o in (e["resource"] for e in found.json().get("entry", []))
             }
-        assert results == {(7.9, "g/dL", "final"), (4.1, "mmol/L", "preliminary")}
+        assert results == {(7.9, "g/dL", "final"), (71, "umol/L", "preliminary")}
 
         # The unknown code is a visible failure, and only that one.
         events = hub_api.get("/audit", params={

@@ -1066,7 +1066,8 @@ a `code.text` only, and fhir2 needs a concept of the OpenMRS dictionary.
   store it as `final` too.
 - OpenMRS drops the unit it receives and displays the one of its concept, so
   79 g/L would read 79 g/dL. The hub reads the concept first (REST API) and
-  refuses another unit, a wrong datatype, an unknown code or an ambiguous one.
+  refuses another unit, a wrong datatype, an unknown code, an ambiguous one, or one
+  mapped only to a more specific concept (`NARROWER-THAN`).
   Only the spelling may differ (l/L, `10*3`/`10^3`, µ/u).
 **Fix, radiology:** the report carries the CIEL concept "Radiology results"
 (1392). fhir2 4.3.0 ignores `presentedForm`, so an impression over 1024 characters
@@ -1081,6 +1082,9 @@ conclusion starts with `[SHORTENED - …]`.
 - Some units of the shipped dictionary differ from those laboratories use:
   platelets in `10^3/mL`, ALT in `IU/L`, phosphate in `g/dL`. These results are
   refused until the site corrects its dictionary or the analyser setting.
+- The shipped dictionary maps only some of the usual LOINC codes: haemoglobin and
+  creatinine, for example, but not potassium (2823-3). The others are refused until
+  the site maps them.
 - A correction or a withdrawal does not touch the Observation filed earlier: it
   must be voided in OpenMRS.
 - The findings of a radiology report are only in `presentedForm`: OpenMRS does not

@@ -38,8 +38,9 @@ def event(*obx: str, message_id: int = 12, header: list[str] = HEADER) -> dict:
                                       "firstname", "birthdate", "sex", "orders")}}
 
 
-def concept(n: int, datatype: str, units: str | None = None) -> dict:
-    return {"uuid": f"{n}".ljust(36, "A"), "units": units, "datatype": {"name": datatype}}
+def concept(n: int, datatype: str, units: str | None = None, mapped: str = "SAME-AS") -> dict:
+    return {"uuid": f"{n}".ljust(36, "A"), "units": units, "datatype": {"name": datatype},
+            "mapped": mapped}
 
 
 class Openmrs:
@@ -68,7 +69,14 @@ class Openmrs:
             if req.headers["accept"] != "application/json":
                 return httpx.Response(406)
             key = (req.url.params["source"], req.url.params["code"])
-            return httpx.Response(200, json={"results": self.concepts.get(key, [])})
+            assert "conceptMapType" in req.url.params["v"]
+            return httpx.Response(200, json={"results": [
+                {**c, "mappings": [
+                    {"conceptMapType": {"name": "NARROWER-THAN"},
+                     "conceptReferenceTerm": {"code": "another code"}},
+                    {"conceptMapType": {"name": c["mapped"]},
+                     "conceptReferenceTerm": {"code": key[1]}}]}
+                for c in self.concepts.get(key, [])]})
         kind = req.url.path.removeprefix("/openmrs/ws/fhir2/R4/")
         if req.method == "GET":
             found = self.patients.get(req.url.params.get("identifier"), []) if kind == "Patient" else []
@@ -288,6 +296,18 @@ def test_a_text_is_not_forced_into_a_numeric_or_coded_concept(hub, openmrs, worl
     details = " ".join(r["detail"] for r in hub.rows(status="failed"))
     assert "OpenMRS takes Numeric values for code 718-7 (LN), this result is Text" in details
     assert "OpenMRS takes Coded values for code 51587-4 (LN), this result is Text" in details
+
+
+def test_a_result_is_not_filed_under_a_more_specific_concept(hub, openmrs, world):
+    """The record would say more than the laboratory did."""
+    openmrs.concepts["LOINC", "718-7"] = [concept(99, "Numeric", "g/dL", "NARROWER-THAN")]
+    file(hub, world, HB)
+    assert openmrs.sent == []
+    (row,) = hub.rows(event_type="fhir_push_failed", status="failed")
+    assert "OpenMRS only has a more specific concept for code 718-7 (LN)" in row["detail"]
+    openmrs.concepts["LOINC", "718-7"].append(concept(21, "Numeric", "g/dL", "BROADER-THAN"))
+    poll(hub, world, 20)
+    assert [o["concept"] for o in openmrs.stored] == ["21".ljust(36, "A")]
 
 
 def test_a_code_shared_by_several_concepts_is_not_guessed(hub, openmrs, world):
