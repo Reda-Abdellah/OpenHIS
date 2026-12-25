@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 def fresh_db():
     """Setup fresh ris database for each test"""
     ris_path = str(Path(__file__).parent.parent.parent.parent / "services" / "ris")
-    test_db = "/tmp/test_ris.db"
+    # Per-process path: parallel pytest runs must not share a database.
+    test_db = f"/tmp/test_ris_{os.getpid()}.db"
 
     # Clear cached modules (include openmrs_sync so DB_PATH is re-read)
     mods_to_remove = [m for m in sys.modules.keys()
