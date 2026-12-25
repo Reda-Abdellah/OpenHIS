@@ -21,6 +21,7 @@ import httpx
 import redis.asyncio as aioredis
 
 from app.db import audit
+from app.delivery import describe
 from app.services import openelis
 from app.token import get_service_token
 from openhis_sdk.bus import BusConsumer
@@ -149,19 +150,22 @@ async def _handle_patient_synced(payload: dict) -> None:
     if not isinstance(xrefs, list):
         xrefs = []
 
-    oe_id = await openelis.upsert_patient(_to_fhir_patient(master, xrefs))
-    if oe_id:
-        await _store_mapping(master_id, oe_id)
-        await audit.log_event(
-            "patient_synced", "Patient", master_id, "mpi→oe", "ok",
-            f"oe_id={oe_id} xrefs={len(xrefs)}",
-        )
-        log.info("MPI patient %s upserted into OpenELIS as %s", master_id, oe_id)
-    else:
+    try:
+        oe_id = await openelis.upsert_patient(_to_fhir_patient(master, xrefs))
+        if not oe_id:
+            raise RuntimeError(f"OpenELIS upsert failed for MPI patient {master_id}")
+    except Exception as exc:
         await audit.log_event(
             "patient_sync_failed", "Patient", master_id, "mpi→oe", "failed",
+            describe(exc),
         )
-        raise RuntimeError(f"OpenELIS upsert failed for MPI patient {master_id}")
+        raise   # keeps the entry pending: the bus redelivers it
+    await _store_mapping(master_id, oe_id)
+    await audit.log_event(
+        "patient_synced", "Patient", master_id, "mpi→oe", "ok",
+        f"oe_id={oe_id} xrefs={len(xrefs)}",
+    )
+    log.info("MPI patient %s upserted into OpenELIS as %s", master_id, oe_id)
 
 
 _HANDLERS = {

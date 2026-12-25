@@ -15,6 +15,7 @@ unavailable), never 5xx — callers degrade gracefully.
 """
 import logging
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from openhis_sdk.auth import require_roles
 
@@ -31,7 +32,11 @@ _GATE = [Depends(require_roles("internal-sync", "admin"))]
 @router.get("/diagnostic-report/{oe_id}", dependencies=_GATE)
 async def get_diagnostic_report(oe_id: str) -> dict:
     """Resolve an OpenELIS DiagnosticReport by id (audited hub read)."""
-    report = await openelis.get_diagnostic_report(oe_id)
+    try:
+        report = await openelis.get_diagnostic_report(oe_id)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("DiagnosticReport/%s unavailable: %s", oe_id, exc)
+        report = None
     if report is None:
         raise HTTPException(status_code=404, detail="DiagnosticReport unavailable")
     await audit.log_event(
