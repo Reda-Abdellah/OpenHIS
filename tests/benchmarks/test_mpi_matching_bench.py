@@ -2,7 +2,7 @@
 MPI matcher accuracy benchmark (T-16 follow-up).
 
 Measures precision / recall / F1 of `matcher.compute_match_score` over a
-labelled synthetic corpus of 200 record pairs, at the three thresholds that
+labelled synthetic corpus of 260 record pairs, at the three thresholds that
 matter operationally (0.70 = the pre-T-16 value, 0.75 = the configured
 MATCH_THRESHOLD, 0.80 = a candidate stricter value), and gates CI on a
 regression floor at the operating threshold so future matcher changes that
@@ -12,8 +12,8 @@ The corpus is the single source of truth; the methodology and the measured
 baseline are documented in docs/benchmarks/mpi-matching.md. Keep both in sync.
 
 Corpus design (each pair is (record_a, record_b, same_person, category)):
-  Positives (same_person=True), 100 pairs:
-    diacritics  30  French/accented spelling variants (René/Rene) — identical
+  Positives (same_person=True), 130 pairs:
+    diacritics  34  French/accented spelling variants (René/Rene) — identical
                     after matcher._norm transliteration, expect score 0.99.
     translit    35  Arabic-name transliteration variants (Mohamed/Muhammad,
                     Benali/Ben Ali, El Amrani/Elamrani) — Jaro-Winkler and/or
@@ -25,13 +25,21 @@ Corpus design (each pair is (record_a, record_b, same_person, category)):
                     the recall ceiling: the missing-birthdate pairs score
                     exactly 0.70 (FN at 0.75/0.80) and the nickname+missing-sex
                     pairs straddle the 0.80 boundary (two of three FN at 0.80).
-  Negatives (same_person=False), 100 pairs:
+    arabic      26  spelling variants of one name in Arabic script (hamza, alef
+                    maksura, ta marbuta, diacritics, tatweel, spacing), a few
+                    real edits, one missing sex, one missing birthdate.
+  Negatives (same_person=False), 130 pairs:
     easy        60  different firstname, lastname, birthdate and sex.
     shared-dob  25  different people sharing birthdate AND sex — the
                     false-positive trap that motivated raising the threshold
                     from 0.70 to 0.75 (see matcher.py T-16 comment). A few are
                     deliberately calibrated into [0.70, 0.75) so the 0.70 row
                     shows the FPs that 0.75 eliminates.
+    ar-easy, ar-shared-dob, ar-twins (10, 14, 6)
+                    the same three designs in Arabic script (DEF-024). The
+                    ar-shared-dob pairs were not adjusted after scoring: 2 of
+                    them are flagged at 0.75, one being a deliberate probe
+                    (both family names start with the article "ال").
     twins       15  KNOWN-FP PROBES: same lastname + birthdate + sex,
                     different firstname (e.g. twin siblings, including the
                     lookalike pair Hassan/Hossein — distinct given names, so
@@ -58,11 +66,11 @@ THRESHOLDS: Tuple[float, ...] = (0.70, 0.75, 0.80)
 OPERATING_THRESHOLD: float = 0.75
 
 # ── Regression floors (CI gate) ───────────────────────────────────────────────
-# Calibrated 2026-06-12 against jellyfish 1.x. Measured baseline at the
-# operating threshold 0.75: precision 0.8661 (TP=97, FP=15 — all 15 FPs are
-# the intentional "twins" probes), recall 0.9700 (FN=3 — the missing-birthdate
-# "partial" pairs that score exactly 0.70). Floors sit ~2 points under the
-# measured values so genuine matcher regressions fail while noise does not.
+# Calibrated 2026-06-12 against jellyfish 1.x, ~2 points under the baseline of
+# the 200-pair Latin corpus (precision 0.8661, recall 0.9700). Re-measured
+# 2026-12-25 with the Arabic-script pairs, floors unchanged: precision 0.8456
+# (TP=126, FP=23 — 21 twins probes and 2 ar-shared-dob pairs), recall 0.9692
+# (FN=4 — the missing-birthdate pairs that score exactly 0.70).
 PRECISION_FLOOR_AT_075: float = 0.84
 RECALL_FLOOR_AT_075: float = 0.95
 
@@ -119,6 +127,11 @@ _DIACRITICS = _same_person_pairs("diacritics", [
     ("Sébastien", "Hébert", "Sebastien", "Hebert", "1981-08-09", "M"),
     ("Gaël", "Périer", "Gael", "Perier", "1987-12-27", "M"),
     ("Maïmouna", "Diallo", "Maimouna", "Diallo", "1995-02-13", "F"),
+    # Letters without an NFKD decomposition (ø, œ, ß, ł)
+    ("Søren", "Sørensen", "Soren", "Sorensen", "1970-05-14", "M"),
+    ("Agathe", "Lebœuf", "Agathe", "Leboeuf", "1984-11-03", "F"),
+    ("Jürgen", "Strauß", "Jurgen", "Strauss", "1961-02-22", "M"),
+    ("Łukasz", "Wróbel", "Lukasz", "Wrobel", "1992-09-09", "M"),
 ])
 
 # ── Positives: Arabic transliteration variants (35) ──────────────────────────
@@ -353,12 +366,99 @@ _TWINS = [
     ]
 ]
 
+# ── Arabic script (DEF-024): positives (26) ───────────────────────────────────
+# The first 18 are spelling conventions of one name (hamza, alef maksura, ta
+# marbuta, diacritics, tatweel, spacing); the next 6 are real edits; the last 2
+# miss a field, like "partial".
+_ARABIC = _same_person_pairs("arabic", [
+    ("أحمد", "العلوي", "احمد", "العلوي", "1980-03-12", "M"),
+    ("فاطمة", "الفاسي", "فاطمه", "الفاسي", "1975-07-01", "F"),
+    ("مُحَمَّد", "بن عيسى", "محمد", "بن عيسى", "1968-10-20", "M"),
+    ("يحيى", "حمودي", "يحيي", "حمودي", "1990-01-15", "M"),
+    ("إبراهيم", "خليفي", "ابراهيم", "خليفي", "1955-06-06", "M"),
+    ("آمنة", "زروالي", "امنة", "زروالي", "1988-12-24", "F"),
+    ("هدى", "التازي", "هدي", "التازي", "1993-04-30", "F"),
+    ("عبد الله", "الإدريسي", "عبدالله", "الادريسي", "1949-08-11", "M"),
+    ("محمـــد", "بوزيد", "محمد", "بوزيد", "1999-02-17", "M"),
+    ("خديجة", "بن علي", "خديجه", "بنعلي", "1971-09-05", "F"),
+    ("مصطفى", "السعدي", "مصطفي", "السعدى", "1964-05-28", "M"),
+    ("عبد الرحمٰن", "شريف", "عبدالرحمن", "شريف", "1982-11-09", "M"),
+    ("لؤي", "الحداد", "لوي", "الحداد", "2001-03-03", "M"),
+    ("عائشة", "منصوري", "عايشة", "منصوري", "1959-07-19", "F"),
+    ("کریم", "بلقاسم", "كريم", "بلقاسم", "1986-01-31", "M"),
+    ("رُقَيَّة", "الهاشمي", "رقية", "الهاشمي", "1996-10-13", "F"),
+    ("رشيد", "بن جلون", "رشيد", "بنجلون", "1977-04-08", "M"),
+    ("نور الهدى", "أمزيان", "نورالهدي", "امزيان", "1991-06-22", "F"),
+    ("ياسين", "طاهري", "يسين", "طاهري", "1985-02-02", "M"),
+    ("عبد القادر", "بوشارب", "عبد القدر", "بوشارب", "1952-12-12", "M"),
+    ("سمية", "مزيان", "سمية", "مزياني", "1994-08-27", "F"),
+    ("حسين", "قاسمي", "الحسين", "قاسمي", "1973-03-21", "M"),
+    ("يوسف", "لحلو", "يوسف", "الحلو", "1967-11-16", "M"),
+    ("سعيد", "بناني", "سعيد", "بنانى", "1989-05-10", "M"),
+]) + [
+    (_rec("زينب", "عمراني", "1998-09-18", "F"),
+     _rec("زينب", "عمراني", "1998-09-18", None), True, "arabic"),
+    (_rec("حليمة", "بركات", "1943-01-01", "F"),
+     _rec("حليمة", "بركات", None, "F"), True, "arabic"),
+]
+
+# ── Arabic script: negatives (30) ─────────────────────────────────────────────
+_ARABIC_EASY = [
+    (_rec(*a), _rec(*b), False, "ar-easy")
+    for (a, b) in [
+        (("محمد", "العلوي", "1980-03-12", "M"), ("فاطمة", "بوزيد", "1991-07-25", "F")),
+        (("خالد", "الحداد", "1966-05-19", "M"), ("نادية", "خليفي", "1987-10-02", "F")),
+        (("يوسف", "التازي", "1972-01-08", "M"), ("سمية", "منصوري", "1995-04-14", "F")),
+        (("إبراهيم", "شريف", "1951-12-30", "M"), ("هدى", "بلقاسم", "1983-08-06", "F")),
+        (("عمر", "زروالي", "1990-06-11", "M"), ("مريم", "السعدي", "1968-02-23", "F")),
+        (("طارق", "حمودي", "1978-09-17", "M"), ("ليلى", "الفاسي", "1999-11-05", "F")),
+        (("مصطفى", "بنعلي", "1945-04-03", "M"), ("زينب", "الإدريسي", "1976-12-19", "F")),
+        (("نبيل", "قاسمي", "1988-03-28", "M"), ("خديجة", "طاهري", "1959-05-07", "F")),
+        (("رشيد", "الهاشمي", "1963-10-10", "M"), ("سارة", "مزيان", "2002-01-21", "F")),
+        (("علي", "بركات", "1970-07-14", "M"), ("حليمة", "عمراني", "1984-06-29", "F")),
+    ]
+]
+_ARABIC_SHARED_DOB = [
+    (_rec(fa, la, dob, sex), _rec(fb, lb, dob, sex), False, "ar-shared-dob")
+    for (fa, la, fb, lb, dob, sex) in [
+        ("محمد", "بوزيد", "خالد", "التازي", "1980-01-01", "M"),
+        ("يوسف", "حمودي", "كريم", "بلقاسم", "1980-01-01", "M"),
+        ("فاطمة", "منصوري", "ليلى", "شريف", "1985-03-22", "F"),
+        ("عمر", "الحداد", "مصطفى", "خليفي", "1977-06-18", "M"),
+        ("خديجة", "زروالي", "سمية", "بنعلي", "1990-11-27", "F"),
+        ("إبراهيم", "طاهري", "نبيل", "العلوي", "1964-09-02", "M"),
+        ("زينب", "الهاشمي", "هدى", "مزيان", "1972-04-08", "F"),
+        ("طارق", "قاسمي", "سعيد", "عمراني", "1988-07-14", "M"),
+        ("مريم", "بركات", "نادية", "لحلو", "1955-12-20", "F"),
+        ("رشيد", "السعدي", "علي", "بن جلون", "1993-02-05", "M"),
+        ("عبدالله", "الفاسي", "ياسين", "بوشارب", "1982-05-11", "M"),
+        ("حليمة", "بناني", "سارة", "الإدريسي", "1969-08-29", "F"),
+        ("حسن", "أمزيان", "طه", "الكتاني", "1987-10-03", "M"),
+        ("عائشة", "التازي", "رقية", "الفاسي", "1999-01-24", "F"),  # both start with "ال"
+    ]
+]
+# Same weakness as "twins", in Arabic script: known false positives.
+_ARABIC_TWINS = [
+    (_rec(fa, ln, dob, sex), _rec(fb, ln, dob, sex), False, "ar-twins")
+    for (fa, fb, ln, dob, sex) in [
+        ("حسن", "حسين", "العلوي", "1995-06-14", "M"),
+        ("ياسين", "كريم", "بنعلي", "1988-02-09", "M"),
+        ("سارة", "سمية", "منصوري", "1992-04-18", "F"),
+        ("خالد", "كمال", "بوزيد", "1973-06-25", "M"),
+        ("نادية", "نوال", "حمودي", "1979-05-27", "F"),
+        ("عبدالله", "عبدالرحمن", "التازي", "1986-11-16", "M"),
+    ]
+]
+
 CORPUS: List[Tuple[dict, dict, bool, str]] = (
-    _DIACRITICS + _TRANSLIT + _TYPO + _PARTIAL + _EASY + _SHARED_DOB + _TWINS
+    _DIACRITICS + _TRANSLIT + _TYPO + _PARTIAL + _ARABIC
+    + _EASY + _SHARED_DOB + _TWINS
+    + _ARABIC_EASY + _ARABIC_SHARED_DOB + _ARABIC_TWINS
 )
 
-_POSITIVE_CATEGORIES = ("diacritics", "translit", "typo", "partial")
-_NEGATIVE_CATEGORIES = ("easy", "shared-dob", "twins")
+_POSITIVE_CATEGORIES = ("diacritics", "translit", "typo", "partial", "arabic")
+_NEGATIVE_CATEGORIES = ("easy", "shared-dob", "twins",
+                        "ar-easy", "ar-shared-dob", "ar-twins")
 
 
 # ── Metrics ───────────────────────────────────────────────────────────────────
@@ -406,12 +506,12 @@ def _evaluate(threshold: float) -> dict:
 
 
 def test_corpus_shape_and_hygiene():
-    """200 labelled pairs, 100/100 split, no id/mrn short-circuit possible."""
-    assert len(CORPUS) == 200
+    """260 labelled pairs, 130/130 split, no id/mrn short-circuit possible."""
+    assert len(CORPUS) == 260
     positives = [p for p in CORPUS if p[2]]
     negatives = [p for p in CORPUS if not p[2]]
-    assert len(positives) == 100
-    assert len(negatives) == 100
+    assert len(positives) == 130
+    assert len(negatives) == 130
     for a, b, _, category in CORPUS:
         assert category in _POSITIVE_CATEGORIES + _NEGATIVE_CATEGORIES
         for rec in (a, b):
@@ -423,8 +523,8 @@ def test_corpus_shape_and_hygiene():
 
 def test_precision_recall_report():
     """Print the benchmark table (visible with `pytest tests/benchmarks -s`)."""
-    print("\n\nMPI matcher benchmark — 200 labelled pairs "
-          "(100 positives / 100 negatives)")
+    print("\n\nMPI matcher benchmark — 260 labelled pairs "
+          "(130 positives / 130 negatives)")
     print(f"{'threshold':>9} {'TP':>4} {'FP':>4} {'FN':>4} {'TN':>4} "
           f"{'precision':>10} {'recall':>8} {'F1':>8}")
     for t in THRESHOLDS:
@@ -434,7 +534,7 @@ def test_precision_recall_report():
 
     print("\nPer-category recall (positives) / FP-rate (negatives):")
     header = "".join(f"  @{t:.2f}" for t in THRESHOLDS)
-    print(f"{'category':>12} {'n':>4}{header}")
+    print(f"{'category':>13} {'n':>4}{header}")
     by_threshold = {t: _evaluate(t)["per_cat"] for t in THRESHOLDS}
     for category in _POSITIVE_CATEGORIES + _NEGATIVE_CATEGORIES:
         n = by_threshold[THRESHOLDS[0]][category]["n"]
@@ -442,7 +542,7 @@ def test_precision_recall_report():
             f" {by_threshold[t][category]['hit'] / n:>6.2f}" for t in THRESHOLDS
         )
         kind = "recall" if category in _POSITIVE_CATEGORIES else "FP-rate"
-        print(f"{category:>12} {n:>4}{rates}  ({kind})")
+        print(f"{category:>13} {n:>4}{rates}  ({kind})")
 
     # Every threshold must classify every pair — no scores can be lost.
     for t in THRESHOLDS:
@@ -453,8 +553,7 @@ def test_precision_recall_report():
 def test_regression_floor_at_match_threshold():
     """
     CI gate: matching quality at the configured operating threshold must not
-    silently regress. Floors sit ~2 points under the measured 2026-06-12
-    baseline (precision 0.8661, recall 0.9700 — see module docstring).
+    silently regress (see the measured baseline next to the floors).
     """
     from matcher import MATCH_THRESHOLD
 

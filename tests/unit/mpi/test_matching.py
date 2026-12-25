@@ -107,6 +107,17 @@ def test_run_skips_merged_patients(client, db):
     assert r.json()["candidates_created"] == 0
 
 
+def test_run_compares_names_in_arabic_script(client):
+    """DEF-024: identical Arabic names were never flagged."""
+    _new(client, firstname="أحمد", lastname="الفاسي", mrn="AR-A")
+    _new(client, firstname="احمد", lastname="الفاسى", mrn="AR-B")
+    _new(client, firstname="يوسف", lastname="بوزيد", mrn="AR-C")  # same birthdate and sex
+    client.post("/api/matching/run")
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert {cand["mrn_a"], cand["mrn_b"]} == {"AR-A", "AR-B"}
+    assert cand["score"] == pytest.approx(0.99)
+
+
 # ── GET /api/matching/candidates ──────────────────────────────────────────────
 
 
