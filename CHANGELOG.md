@@ -24,8 +24,12 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - integration-hub: `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`, audited reads of one patient's record for the patient portal, with the new `patient-context` realm role (DEF-043)
 - RIS: `GET /api/orders` takes an exact `mrn` filter; the `internal-sync` machine role can use the route with this filter only (DEF-043)
 - hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order. No service consumes it yet
+- integration-hub: `GET /api/context/counts` (`internal-sync` machine role) — number of patients, active visits and lab tests, `null` for a source that could not be read
+- RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the `internal-sync` machine role
 
 ### Changed
+- analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
+- analytics: `OPENMRS_URL` and `OPENELIS_URL` are no longer read; new optional `INTEGRATION_HUB_URL` and `OPENHIS_PROFILES`
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
 - RIS: `PUT /api/reports/{id}` answers 409 once the report is FINAL or ADDENDUM, and the `ADDENDUM` status can no longer be set through `POST` or `PUT`
 - RIS: `radiologist` in a request body is ignored; the author comes from the token
@@ -77,6 +81,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
 - DEF-046: Keycloak starts with `compose/overrides/production.yml`
 - DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
+- DEF-049: the analytics dashboard shows "Unavailable" instead of 0 when a source cannot be read, reads its sources again, and opens for signed-in staff instead of answering 401, CSV downloads included. AI jobs store their duration (existing sites must give `service-account-analytics-sa` the `internal-sync` realm role)
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only

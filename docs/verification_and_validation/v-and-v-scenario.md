@@ -282,6 +282,7 @@ trends, an on-demand refresh endpoint, and CSV export.
 | S8.4 | `GET /analytics/api/metrics/trends` | Time-series list/dict | Non-200 (DEF-007 fixed in code — see S8.3) |
 | S8.5 | `POST /analytics/api/metrics/refresh` | 200 / 202 | Non-200 (DEF-007 fixed in code — see S8.3) |
 | S8.6 | `GET /analytics/api/export/patients` | 200 + `Content-Type: text/csv` | Non-200 (DEF-007 fixed in code — see S8.3) |
+| S8.7 | `POST /analytics/api/metrics/refresh`, then read the summary once a new snapshot is stored (DEF-049) | No metric is `null` | A `null` metric: the collector could not read its source (see the WARNING in its log) |
 
 ---
 
