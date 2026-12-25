@@ -104,6 +104,8 @@
 | DEF-025 | MPI: events for the MRN of a merged record end in the dead-letter queue | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/mpi-merge-search` |
 | DEF-040 | An incomplete AI result is shown as normal | `FIXED 2026-12-25 — unit tests` | fix/ai-result-undetermined |
 | DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
+| DEF-042 | OpenMRS refuses the tokens of the patient portal, the HL7 gateway and the RIS | `FIXED 2026-12-25 — validated on a local full stack` | fix/openmrs-machine-accounts |
+| DEF-051 | Imaging orders placed in OpenMRS never reach the RIS (query refused by OpenMRS) | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
