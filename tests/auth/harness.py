@@ -330,10 +330,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/analytics.db",
             "ROOT_PATH": "",
-            "OPENMRS_URL": "http://localhost:19999",
-            "OPENMRS_USER": "admin",
-            "OPENMRS_PASS": "x",
-            "OPENELIS_URL": "http://localhost:19999",
+            "INTEGRATION_HUB_URL": "http://localhost:19999",
             "RIS_URL": "http://localhost:19999/api",
             "AI_CONTROLLER_URL": "http://localhost:19999/api",
             "COLLECT_INTERVAL_MIN": "99999",

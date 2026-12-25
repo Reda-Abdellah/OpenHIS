@@ -10,7 +10,7 @@ def fresh_db():
 
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('analytics_', 'routers', 'scheduler', 'collector'))
-                      or m in ('main', 'database', 'bus_consumer')]
+                      or m in ('main', 'database', 'bus_consumer', 'sa_token')]
     for mod in mods_to_remove:
         try:
             del sys.modules[mod]
@@ -32,12 +32,7 @@ def fresh_db():
     prev_keycloak_url = os.environ.get('KEYCLOAK_URL')
     os.environ['KEYCLOAK_URL'] = 'http://keycloak-test:8080/keycloak'
     # Point all upstreams at an unreachable port — no real HTTP in unit tests
-    os.environ['OPENMRS_URL']          = 'http://localhost:19999'
-    os.environ['OPENMRS_USER']         = 'admin'
-    os.environ['OPENMRS_PASS']         = 'Admin123'
-    os.environ['OPENELIS_URL']         = 'http://localhost:19999'
-    os.environ['OPENELIS_USER']        = 'admin'
-    os.environ['OPENELIS_PASS']        = 'adminADMIN!'
+    os.environ['INTEGRATION_HUB_URL']  = 'http://localhost:19999'
     os.environ['RIS_URL']              = 'http://localhost:19999/api'
     os.environ['AI_CONTROLLER_URL']    = 'http://localhost:19999/api'
     os.environ['COLLECT_INTERVAL_MIN'] = '99999'   # disable auto-scheduler
