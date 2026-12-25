@@ -175,3 +175,12 @@ def test_page_reads_the_metrics_the_collector_writes(client, sources, collect):
 
 def test_page_never_replaces_a_missing_number_by_zero(client):
     assert re.findall(r".*(?:\|\||\?\?)\s*0\b.*", client.get("/").text) == []
+
+
+def test_page_sends_the_portal_token(client):
+    """The API answers 401 without it, even to somebody signed in. A plain link
+    cannot send it: the CSV files go through the same function as the rest."""
+    page = client.get("/").text
+    assert "openhis_token=" in page
+    assert page.count("fetch(") == 1 and "headers:authHeader()" in page
+    assert 'href="api/' not in page
