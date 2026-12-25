@@ -1,8 +1,10 @@
 """DEF-017 — a finalised radiology report reaches OpenMRS under the right
 patient, with its text, once; or it is recorded as failed.
 
-OpenMRS is played by a small stand-in with the id rules of its fhir2 module: a
-POST ignores the client's id, a PUT on an unknown id is a 404.
+OpenMRS is played by a small stand-in with the rules of its fhir2 module: a
+POST ignores the client's id, a PUT on an unknown id is a 404, a report needs a
+concept OpenMRS knows, its conclusion is limited to 1024 characters and its
+presentedForm is not kept (DEF-044).
 """
 from __future__ import annotations
 
@@ -13,12 +15,14 @@ import httpx
 import pytest
 
 EVENT = {"report_id": 7, "order_id": 42}
+RADIOLOGY_RESULTS = "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # CIEL, datatype Text
 
 
 class Openmrs:
     def __init__(self, router):
         self.patients = {"MRN-1": ["pat-uuid-1"]}
         self.reports: dict[str, dict] = {}
+        self.texts: dict[str, dict] = {}
         self.refuse: int | None = None
         self.lose_answer = False
         self.posts = 0
@@ -36,7 +40,17 @@ class Openmrs:
                 if (r["subject"]["reference"].split("/")[1], r["issued"]) == wanted)
         if self.refuse:
             return httpx.Response(self.refuse)
+        if req.method == "DELETE":
+            return httpx.Response(200 if self.texts.pop(last, None) else 404)
         body = json.loads(req.content)
+        if body["code"].get("coding") != [{"code": RADIOLOGY_RESULTS}]:
+            return httpx.Response(422)
+        if last == "Observation":
+            text_id = f"text-{len(self.texts) + 1}-{self.posts}"
+            self.texts[text_id] = body
+            return httpx.Response(201, json={"id": text_id})
+        if len(body["conclusion"] or "") > 1024:
+            return httpx.Response(500)
         if req.method == "PUT":
             if last not in self.reports:
                 return httpx.Response(404)
@@ -233,3 +247,66 @@ def test_text_in_the_event_does_not_replace_the_ris(hub, openmrs):
     send(hub, {"report_id": 99001, "order_id": 42001, "impression": "E2E test", "status": "FINAL"})
     assert openmrs.reports == {}
     assert hub.rows(resource_type="DiagnosticReport", resource_id="42001", status="failed")
+
+
+# ── long reports ────────────────────────────────────────────────────────────
+
+LONG = "Lésion segment VI. " * 60 + "No malignancy."
+
+
+def linked_text(openmrs, report):
+    (link,) = report["result"]
+    return openmrs.texts[link["reference"].removeprefix("Observation/")]
+
+
+def test_long_impression_stays_readable_in_openmrs(hub, openmrs, ris):
+    ris.report["impression"] = LONG
+    send(hub)
+    (report,) = openmrs.reports.values()
+    assert len(report["conclusion"]) == 1024
+    assert report["conclusion"].startswith("[SHORTENED")
+    assert "Lésion segment VI." in report["conclusion"]
+    text = linked_text(openmrs, report)
+    assert text["valueString"] == LONG
+    assert text["subject"] == report["subject"]
+    assert (text["status"], text["effectiveDateTime"]) == ("final", report["issued"])
+
+
+def test_impression_that_fits_is_sent_as_it_is(hub, openmrs, ris):
+    ris.report["impression"] = "x" * 1024
+    send(hub)
+    (report,) = openmrs.reports.values()
+    assert report["conclusion"] == "x" * 1024
+    assert openmrs.texts == {} and "result" not in report
+
+
+def test_addendum_to_a_long_report_leaves_one_text(hub, openmrs, ris, start):
+    """The superseded text must not stay in the record next to the new one."""
+    ris.report["impression"] = LONG
+    send(hub)
+    ris.report.update(status="ADDENDUM", impression=LONG + "\n\n--- ADDENDUM ---\nLeft.")
+    send(start())
+    (report,) = openmrs.reports.values()
+    (text,) = openmrs.texts.values()
+    assert text == linked_text(openmrs, report)
+    assert text["valueString"].endswith("Left.")
+    assert text["status"] == "amended"
+
+
+def test_text_removed_from_openmrs_does_not_block_the_addendum(hub, openmrs, ris):
+    ris.report["impression"] = LONG
+    send(hub)
+    openmrs.texts.clear()
+    send(hub)
+    (report,) = openmrs.reports.values()
+    assert linked_text(openmrs, report)["valueString"] == LONG
+
+
+def test_lost_answer_does_not_duplicate_a_long_report(hub, openmrs, ris, world):
+    ris.report["impression"] = LONG
+    openmrs.lose_answer = True
+    send(hub)
+    openmrs.lose_answer = False
+    retry(hub, world)
+    assert openmrs.posts == 1
+    assert len(openmrs.texts) == 1
