@@ -44,7 +44,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-026: a report created directly as FINAL now gets `finalized_at`, completes its order and notifies the integration hub, like one finalised with `PUT`
 - DEF-027: a final radiology report can no longer be silently rewritten or sent back to DRAFT
 - DEF-028: a radiology report can no longer be signed with somebody else's name
-- DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (delivery also needs a role for `ris-sa` that the hub accepts)
+- DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (existing sites must give `service-account-ris-sa` the `internal-sync` realm role)
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
