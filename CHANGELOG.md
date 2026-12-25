@@ -19,6 +19,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - RIS: `POST /api/reports/{id}/addendum` to correct or complete a final report; author, time and text are kept in `report_addenda` and the original text is never rewritten
 - RIS: `GET /api/reports/{id}`; single reports are readable by the `internal-sync` machine role
 - RIS: `/api/health` reports `hub_notifications_pending`
+- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order. No service consumes it yet
 
 ### Changed
 - patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
@@ -28,6 +29,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - integration-hub: webhook events are stored before they are acknowledged; `POST /api/atomfeed/trigger` also retries the items that had exhausted their retries
 - integration-hub: `POST /api/events/report-final` accepts the `internal-sync` machine role and always reads the report from the RIS, ignoring any text in the event
 - integration-hub: new audit event `poll_error` when a source system cannot be read, once per outage; the poll skips modules absent from `OPENHIS_PROFILES`
+- hl7: inbound messages of an unsupported type (for example ADT^A11), without a PID-3 identifier, or holding several patients are now refused with `AR`; they used to be answered `AA` and ignored
+- hl7: `POST /api/messages/inbound` answers after handling the message; `status` is `error` when handling failed
 
 ### Fixed
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
@@ -52,11 +55,15 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (delivery also needs a role for `ris-sa` that the hub accepts)
 - DEF-016: patients, lab orders, results, imaging studies and AI results that could not be delivered are retried, then recorded as failed, instead of being lost or audited "ok"
 - DEF-017: radiology reports reach OpenMRS with their text and under the right patient, once per report, addenda included; an unknown patient is a failure to retry
+- DEF-018: hl7 stores every inbound message and acknowledges what really happened (`AA` handled, `AE` failed, `AR` refused); ORU^R01 observations are no longer dropped; a message sent again is handled once
+- DEF-019: hl7 reads the character set given in MSH-18, falls back to UTF-8 then Windows-1252 without it, and no longer loses messages sent back to back without the optional CR
+- DEF-021: hl7 sends ADT^A40 merges to the route the MPI really has, and a merge that fails is now visible (message in error, `AE`). Merges stay refused by the MPI (403) until the owner decides whether the hl7 service account may merge
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
 - DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
 - DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
+- DEF-020: the hl7 HTTP API answered without a token because `KEYCLOAK_URL` was missing from its container; it is now set, and the service refuses to start without it
 
 ---
 

@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_msg_ctrl   ON messages(control_id);
 # Ack-tracking columns (outbound messages that require an acknowledgment)
 # were added after first ship: CREATE TABLE IF NOT EXISTS won't migrate an
 # existing DB file, so init_db() back-fills them with guarded ALTERs.
+# On an inbound ADT^A40, ref_id is the MPI id of the patient to retire.
 _MIGRATIONS = (
     ("ack_status", "ALTER TABLE messages ADD COLUMN ack_status TEXT"),
     ("ack_at",     "ALTER TABLE messages ADD COLUMN ack_at TEXT"),
