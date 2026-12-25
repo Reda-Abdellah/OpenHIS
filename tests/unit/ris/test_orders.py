@@ -26,3 +26,25 @@ def test_cancel_order(client, order):
 
 def test_cancel_nonexistent_order(client):
     assert client.delete("/api/orders/99999").status_code == 404
+
+
+def _add_order(client, mrn):
+    pid = client.post("/api/patients", json={"patient_name": mrn, "mrn": mrn}).json()["id"]
+    return client.post("/api/orders", json={"patient_id": pid, "modality": "CT"}).json()["id"]
+
+
+def test_list_orders_of_one_patient(client):
+    """DEF-043: an exact match, combined with the other filters."""
+    ids = {mrn: _add_order(client, mrn) for mrn in ("MRN-1", "MRN-12", "mrn-1")}
+
+    def listed(**params):
+        r = client.get("/api/orders", params=params)
+        assert r.status_code == 200, r.text
+        return [o["id"] for o in r.json()]
+
+    assert listed(mrn="MRN-1") == [ids["MRN-1"]]
+    assert listed(mrn="MRN-1", status="COMPLETED") == []
+    assert listed(mrn="MRN-") == []
+    # An empty MRN designates no patient: it is not a request for everything.
+    assert listed(mrn="") == []
+    assert len(listed()) == 3
