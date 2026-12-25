@@ -1,12 +1,16 @@
 """
-Pulls metrics from OpenMRS, OpenELIS, RIS, and AI Controller,
-then stores JSON snapshots in SQLite.
+Pulls metrics from the integration hub (OpenMRS and OpenELIS counts), RIS and
+AI Controller, then stores JSON snapshots in SQLite.
 
 Domain keys (preserved for frontend compat):
-  ehr     → patient / encounter counts from OpenMRS
-  orders  → lab/imaging order counts from OpenMRS + OpenELIS + RIS
-  lis     → lab result counts from OpenELIS FHIR
-  ai      → AI pipeline job metrics (unchanged)
+  ehr     → patient / visit counts from OpenMRS
+  orders  → lab test counts from OpenELIS, imaging order counts from RIS
+  lis     → lab test counts from OpenELIS
+  ai      → AI pipeline job metrics
+
+A metric is null when its source could not be read, and missing when it has no
+value (module not deployed, no job finished yet). 0 always means that the source
+answered 0.
 """
 import datetime
 import json
@@ -19,103 +23,90 @@ from database import get_db
 
 log = logging.getLogger("analytics.collector")
 
-OPENMRS_URL  = os.environ.get("OPENMRS_URL",  "http://openmrs:8080")
-OPENELIS_URL = os.environ.get("OPENELIS_URL", "http://openelis:8080")
-RIS_URL      = os.environ.get("RIS_URL",       "http://ris:8002/api")
-AI_URL       = os.environ.get("AI_CONTROLLER_URL", "http://ai-controller:8000/api")
+HUB_URL = os.environ.get("INTEGRATION_HUB_URL", "http://integration-hub:8012")
+RIS_URL = os.environ.get("RIS_URL",             "http://ris:8002/api")
+AI_URL  = os.environ.get("AI_CONTROLLER_URL",   "http://ai-controller:8000/api")
 
-_OMRS_FHIR = f"{OPENMRS_URL}/openmrs/ws/fhir2/R4"
-_OE_FHIR   = f"{OPENELIS_URL}/fhir/R4"
+# Active profiles. Empty means unknown: every module is then assumed deployed.
+_PROFILES = {p.strip() for p in os.environ.get("OPENHIS_PROFILES", "").split(",") if p.strip()}
 
 _LAST_REFRESH: dict = {}
 
 
-async def _get(client: httpx.AsyncClient, url: str, headers: dict = None, params: dict = None):
+async def _get(client: httpx.AsyncClient, url: str):
+    """JSON answer of a platform service, or None when it could not be read."""
+    from sa_token import get_service_token
     try:
-        r = await client.get(url, headers=headers, params=params, timeout=10.0)
+        token = await get_service_token()
+        r = await client.get(url, headers={"Authorization": f"Bearer {token}"})
         r.raise_for_status()
         return r.json()
     except Exception as e:
-        log.debug(f"GET {url} → {type(e).__name__}: {e}")
+        log.warning(f"Source unavailable, its metrics are stored as null: "
+                    f"GET {url} → {type(e).__name__}: {e}")
         return None
 
 
-async def _fhir_count(client: httpx.AsyncClient, url: str, headers: dict,
-                      params: dict = None) -> int:
-    p = dict(params or {})
-    p.update({"_count": "0", "_summary": "count"})
-    data = await _get(client, url, headers=headers, params=p)
-    return (data or {}).get("total", 0)
+def _hub_metrics(counts: dict | None, names: dict[str, str]) -> dict:
+    """{metric: count} for names = {metric: name of the count in the hub}."""
+    if counts is None:
+        return dict.fromkeys(names)
+    return {metric: counts[name] for metric, name in names.items() if name in counts}
+
+
+def _imaging_metrics(counts: dict | None) -> dict:
+    if counts is None:
+        return {"imaging_pending": None, "imaging_completed": None}
+    by_status = counts["by_status"]
+    return {
+        "imaging_pending":   sum(n for status, n in by_status.items()
+                                 if status not in ("COMPLETED", "CANCELLED")),
+        "imaging_completed": by_status.get("COMPLETED", 0),
+    }
+
+
+def _ai_metrics(stats: dict | None) -> dict:
+    if stats is None:
+        return dict.fromkeys(
+            ("total", "by_status", "success_rate", "avg_duration_ms", "failed", "running"))
+    by_status = stats["by_status"]
+    completed, failed = by_status.get("COMPLETED", 0), by_status.get("FAILED", 0)
+    metrics = {
+        "total":     stats["total"],
+        "by_status": by_status,
+        "failed":    failed,
+        "running":   by_status.get("RUNNING", 0),
+    }
+    if completed + failed:   # a job that waits or runs has not failed
+        metrics["success_rate"] = round(completed / (completed + failed) * 100, 1)
+    if stats["avg_duration_ms"] is not None:
+        metrics["avg_duration_ms"] = stats["avg_duration_ms"]
+    return metrics
 
 
 async def collect_all() -> dict:
-    from sa_token import get_service_token
-    result = {}
-    token  = await get_service_token()
-    auth_hdr = {"Authorization": f"Bearer {token}"}
-
-    async with httpx.AsyncClient(timeout=12.0) as c:
-
-        # ── EHR domain → OpenMRS ──────────────────────────────────────────────
-        total_patients = await _fhir_count(c, f"{_OMRS_FHIR}/Patient",   auth_hdr)
-        active_enc     = await _fhir_count(c, f"{_OMRS_FHIR}/Encounter", auth_hdr,
-                                           {"status": "in-progress"})
-        today_str      = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-        new_today      = await _fhir_count(c, f"{_OMRS_FHIR}/Patient",   auth_hdr,
-                                           {"_lastUpdated": f"ge{today_str}"})
-        result["ehr"] = {
-            "total_patients":     total_patients,
-            "active_encounters":  active_enc,
-            "new_patients_today": new_today,
-            "ward_breakdown":     {},
+    # Longer than the hub waits for OpenMRS and OpenELIS (15 s, plus its token).
+    async with httpx.AsyncClient(timeout=30.0) as c:
+        counts = await _get(c, f"{HUB_URL}/api/context/counts")
+        result = {
+            "ehr": _hub_metrics(counts, {
+                "total_patients":         "patients",
+                "patients_updated_today": "patients_updated_today",
+                "active_visits":          "active_visits",
+            }),
+            "orders": _hub_metrics(counts, {
+                "lab_pending":   "lab_tests_pending",
+                "lab_completed": "lab_tests_completed",
+            }),
+            "lis": _hub_metrics(counts, {
+                "pending_reports": "lab_tests_pending",
+                "final_reports":   "lab_tests_completed",
+            }),
+            "ai": {},
         }
-
-        # ── Orders domain ─────────────────────────────────────────────────────
-        lab_active    = await _fhir_count(c, f"{_OMRS_FHIR}/ServiceRequest", auth_hdr,
-                                          {"status": "active"})
-        lab_final     = await _fhir_count(c, f"{_OE_FHIR}/DiagnosticReport", auth_hdr,
-                                          {"status": "final"})
-        ris_orders    = await _get(c, f"{RIS_URL}/orders")
-        img_completed = sum(1 for o in (ris_orders or []) if o.get("status") == "COMPLETED")
-        img_pending   = sum(1 for o in (ris_orders or []) if o.get("status") != "COMPLETED")
-        result["orders"] = {
-            "lab_pending":       lab_active,
-            "lab_completed":     lab_final,
-            "lab_tat_hours":     None,
-            "imaging_pending":   img_pending,
-            "imaging_completed": img_completed,
-            "imaging_tat_hours": None,
-        }
-
-        # ── LIS domain → OpenELIS ─────────────────────────────────────────────
-        oe_final       = await _fhir_count(c, f"{_OE_FHIR}/DiagnosticReport", auth_hdr,
-                                           {"status": "final"})
-        oe_preliminary = await _fhir_count(c, f"{_OE_FHIR}/DiagnosticReport", auth_hdr,
-                                           {"status": "preliminary"})
-        result["lis"] = {
-            "final_reports":   oe_final,
-            "pending_reports": oe_preliminary,
-        }
-
-        # ── AI domain (unchanged) ─────────────────────────────────────────────
-        jobs = await _get(c, f"{AI_URL}/jobs?limit=500")
-        if jobs is not None:
-            by_status: dict = {}
-            for j in jobs:
-                k = j.get("status", "UNKNOWN")
-                by_status[k] = by_status.get(k, 0) + 1
-            durations = [j["durationms"] for j in jobs if j.get("durationms")]
-            total_j   = len(jobs)
-            completed = by_status.get("COMPLETED", 0)
-            result["ai"] = {
-                "total":           total_j,
-                "by_status":       by_status,
-                "success_rate":    round(completed / total_j * 100, 1) if total_j else 0,
-                "avg_duration_ms": round(sum(durations) / len(durations)) if durations else None,
-                "failed":          by_status.get("FAILED", 0),
-                "running":         by_status.get("RUNNING", 0),
-            }
-
+        if not _PROFILES or "imaging" in _PROFILES:
+            result["orders"].update(_imaging_metrics(await _get(c, f"{RIS_URL}/orders/counts")))
+            result["ai"] = _ai_metrics(await _get(c, f"{AI_URL}/jobs/stats"))
     return result
 
 

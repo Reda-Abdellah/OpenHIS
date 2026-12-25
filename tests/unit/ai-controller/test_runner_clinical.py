@@ -298,3 +298,25 @@ async def test_run_job_clinical_skips_saveback(fresh_db, tmp_path):
         await runner.run_job(job_id)
 
     mock_sb.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_run_job_stores_its_duration(fresh_db):
+    """It was computed before the end time was stored: always empty (DEF-049)."""
+    import runner
+    from database import get_db
+
+    with get_db() as db:
+        db.execute("INSERT INTO jobs (id, pipeline_id, source_type) VALUES (?,?,?)",
+                   ("job-1", "poc-lab-risk", "lab_result"))
+    times = ["2026-01-01T10:00:00+00:00", "2026-01-01T10:00:02+00:00"]
+    with patch.object(runner, "_prepare_clinical_input", new_callable=AsyncMock), \
+         patch.object(runner, "_run_container_sync", return_value=("cid", "ok", 0)), \
+         patch.object(runner, "_process_output", new_callable=AsyncMock), \
+         patch.object(runner, "_now_iso", side_effect=times):
+        await runner.run_job("job-1")
+
+    with get_db() as db:
+        job = dict(db.execute("SELECT * FROM jobs WHERE id='job-1'").fetchone())
+    assert (job["status"], job["started_at"], job["finished_at"]) == ("COMPLETED", *times)
+    assert job["duration_ms"] == 2000

@@ -48,3 +48,12 @@ def test_list_orders_of_one_patient(client):
     # An empty MRN designates no patient: it is not a request for everything.
     assert listed(mrn="") == []
     assert len(listed()) == 3
+
+
+def test_order_counts_hold_numbers_only(client, patient):
+    assert client.get("/api/orders/counts").json() == {"by_status": {}}
+    for status in ("PENDING", "PENDING", "COMPLETED", "CANCELLED"):
+        client.post("/api/orders", json={
+            "patient_id": patient["id"], "modality": "CT", "status": status})
+    assert client.get("/api/orders/counts").json() == {
+        "by_status": {"PENDING": 2, "COMPLETED": 1, "CANCELLED": 1}}

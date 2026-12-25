@@ -177,3 +177,26 @@ async def get_patient_identifiers(patient_uuid: str) -> list[str]:
         if await find_patient_uuid(value) != patient_uuid:
             raise LookupError("an identifier of this patient leads to another one, or to nobody")
     return list(values)
+
+
+async def count_resources(resource_type: str, **filters: str) -> int:
+    """Number of FHIR resources that match, without reading them. Encounter and
+    ServiceRequest have no `status` filter in OpenMRS: it answers 400."""
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_FHIR}/{resource_type}",
+                        params={**filters, "_summary": "count"}, headers=hdrs)
+        r.raise_for_status()
+        return r.json()["total"]
+
+
+async def count_active_visits() -> int:
+    """Number of visits not ended yet. Only the REST API can filter on that."""
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_REST}/visit",
+                        params={"includeInactive": "false", "totalCount": "true",
+                                "limit": 1, "v": "custom:(uuid)"},
+                        headers={**hdrs, "Accept": "application/json"})
+        r.raise_for_status()
+        return r.json()["totalCount"]

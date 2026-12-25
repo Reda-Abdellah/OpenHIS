@@ -15,14 +15,21 @@ gracefully.
 reduced to what the portal shows. Role ``patient-context``, which opens nothing
 else. A failure must never read as "nothing on record": 503 when a system could
 not be read, 409 when it is not certain who the patient is in that system.
+
+``/counts``, for the analytics dashboard: numbers only, nothing about any one
+patient. Role ``platform-counts``. Answers 200 with ``null`` for each number it
+could not read.
 """
+import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Annotated, Awaitable
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
 
+from app.config import is_deployed
 from app.db import audit
 from app.delivery import describe
 from app.services import openelis, openmrs, ris
@@ -122,3 +129,41 @@ async def get_patient_imaging(openmrs_id: OpenMRSId, claims: PatientReader) -> l
         | ({"report": {k: o["report"][k] for k in _REPORT_FIELDS}} if o["report"] else {})
         for o in orders
     ]
+
+
+# ── counts for the analytics dashboard: nothing about any one patient ────────
+
+async def _patients_updated_today() -> int:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return await openmrs.count_resources("Patient", _lastUpdated=f"ge{today}")
+
+
+# name: (profile of the source, how to read it)
+_COUNTS = {
+    "patients":               ("emr", lambda: openmrs.count_resources("Patient")),
+    "patients_updated_today": ("emr", _patients_updated_today),
+    "active_visits":          ("emr", openmrs.count_active_visits),
+    "lab_tests_pending":      ("laboratory", lambda: openelis.count_tests("ServiceRequest", "active")),
+    "lab_tests_completed":    ("laboratory", lambda: openelis.count_tests("DiagnosticReport", "final")),
+}
+
+
+@router.get("/counts", dependencies=[Depends(require_roles("platform-counts", "admin"))])
+async def get_counts() -> dict[str, int | None]:
+    """One number per metric (audited hub read). ``null``: the source could not
+    be read. Missing: this deployment does not run the source."""
+    readers = {name: read for name, (profile, read) in _COUNTS.items() if is_deployed(profile)}
+    results = await asyncio.gather(*(read() for read in readers.values()), return_exceptions=True)
+    counts: dict[str, int | None] = {}
+    for name, result in zip(readers, results):
+        if isinstance(result, Exception):
+            log.warning("Count %s unavailable: %s", name, describe(result))
+            result = None
+        counts[name] = result
+    missing = [name for name, n in counts.items() if n is None]
+    await audit.log_event(
+        "context_read", "counts", "", "upstream→hub",
+        "failed" if missing and len(missing) == len(counts) else "ok",
+        detail=f"unavailable: {', '.join(missing)}" if missing else "",
+    )
+    return counts

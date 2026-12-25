@@ -127,14 +127,14 @@ async def run_job(job_id: str):
         if exit_code != 0:
             raise RuntimeError(f"Container exited {exit_code}. Logs:\n{logs[-2000:]}")
         await _process_output(job_id)
-        duration = _compute_duration(job_id)
         _set_job_status(
             job_id, "COMPLETED",
             finished_at=_now_iso(),
-            duration_ms=duration,
             container_id=container_id,
             container_logs=logs[-4000:],
         )
+        duration = _compute_duration(job_id)   # reads the finished_at just stored
+        _set_job_status(job_id, "COMPLETED", duration_ms=duration)
         log.info("Job %s completed in %s ms", job_id, duration)
 
         if source_type == "imaging":

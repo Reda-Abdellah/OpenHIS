@@ -321,14 +321,16 @@ def test_service_account_realm_role_grants(dev_realm, username, role):
     )
 
 
-def test_patient_context_role_is_for_the_portal_only(dev_realm):
-    """Least privilege (DEF-043): the portal gets this role and no wider one."""
-    assert [r["composite"] for r in dev_realm["roles"]["realm"]
-            if r["name"] == "patient-context"] == [False]
+@pytest.mark.parametrize("role, client", [
+    ("patient-context", "patient-portal-sa"),   # DEF-043
+    ("platform-counts", "analytics-sa"),        # DEF-049
+])
+def test_narrow_role_is_for_one_client_only(dev_realm, role, client):
+    """Least privilege: this account gets this role and no wider one."""
+    assert [r["composite"] for r in dev_realm["roles"]["realm"] if r["name"] == role] == [False]
     holders = {u["username"]: u["realmRoles"] for u in dev_realm["users"]
-               if "patient-context" in u.get("realmRoles", [])}
-    assert holders == {"service-account-patient-portal-sa":
-                       ["default-roles-openhis", "patient-context"]}
+               if role in u.get("realmRoles", [])}
+    assert holders == {f"service-account-{client}": ["default-roles-openhis", role]}
 
 
 def test_platform_admin_password_comes_from_env(tmp_path):
@@ -394,7 +396,7 @@ def test_gitignore_covers_rendered_artifact(artifact):
 
 @pytest.mark.parametrize("client", ["hl7-sa", "integration-hub-sa", "orthanc-sa", "ris-sa"])
 def test_machine_clients_calling_the_hub_have_its_role(tmp_path, client):
-    """The hub answers 403 to an event sent without internal-sync."""
+    """The hub answers 403 to an event or a context read without internal-sync."""
     infra_render.render_templates(_context(), out_root=tmp_path)
     realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
     user = next(u for u in realm["users"] if u["username"] == f"service-account-{client}")

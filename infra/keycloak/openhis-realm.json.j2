@@ -141,6 +141,15 @@
         "attributes": {}
       },
       {
+        "id": "5b0a6a3e-6c0f-4c55-9f0e-2d7a1c9e4b61",
+        "name": "platform-counts",
+        "description": "Read totals without any patient data, for the dashboards (analytics service account only)",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "f9167cbc-24f3-46ba-a73c-b33d63b6ec05",
+        "attributes": {}
+      },
+      {
         "id": "c03ed369-ef3a-44c4-b47d-464f81a9b296",
         "name": "patient-context",
         "description": "Read one patient's lab reports and imaging through the integration hub (patient portal service account only)",
@@ -586,7 +595,8 @@
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "realmRoles": [
-        "default-roles-openhis"
+        "default-roles-openhis",
+        "platform-counts"
       ],
       "notBefore": 0,
       "groups": []

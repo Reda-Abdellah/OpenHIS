@@ -7,6 +7,7 @@ role) for the orders and patients routers:
 
   GET    /api/orders             clinician | radiologist | admin
                                  | internal-sync (with ?mrn= only)
+  GET    /api/orders/counts      clinician | radiologist | admin | platform-counts
   GET    /api/orders/{id}        clinician | radiologist | admin
   PUT    /api/orders/{id}        radiologist | admin
   DELETE /api/orders/{id}        admin
@@ -333,3 +334,35 @@ def test_order_list_gates(ris):
     assert ris.get(path, headers=harness.auth_header(["patient", "nurse"])).status_code == 403
     for role in ("clinician", "radiologist", "admin"):
         assert ris.get("/api/orders", headers=harness.auth_header([role])).status_code == 200
+
+
+# ── orders: counted by the analytics service account (DEF-049) ───────────────
+
+def test_machine_role_counts_orders_and_reads_none(ris):
+    before = ris.get("/api/orders/counts", headers=harness.auth_header(["admin"])).json()["by_status"]
+    oid = _mk_order(ris, "AUTH-ANALYTICS")
+    machine = harness.auth_header(["platform-counts"])
+
+    r = ris.get("/api/orders/counts", headers=machine)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"by_status": {**before, "PENDING": before.get("PENDING", 0) + 1}}
+
+    for method, path, body in [
+        ("get", "/api/orders", None),
+        ("get", "/api/orders?mrn=AUTH-ANALYTICS", None),
+        ("get", "/api/worklist", None),
+        ("get", f"/api/orders/{oid}", None),
+        ("post", "/api/orders", {"patient_id": 1, "modality": "CT"}),
+        ("put", f"/api/orders/{oid}", ORDER_BODY),
+        ("patch", f"/api/orders/{oid}", ORDER_BODY),
+        ("delete", f"/api/orders/{oid}", None),
+    ]:
+        assert ris.request(method, path, json=body, headers=machine).status_code == 403, (method, path)
+
+
+def test_order_counts_gate(ris):
+    path = "/api/orders/counts"
+    assert ris.get(path).status_code == 401
+    assert ris.get(path, headers=harness.auth_header(["patient", "nurse"])).status_code == 403
+    for role in ("clinician", "radiologist", "admin"):
+        assert ris.get(path, headers=harness.auth_header([role])).status_code == 200, role
