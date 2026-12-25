@@ -7,7 +7,7 @@ hub via the tests/auth harness instead: DEV_MODE=false, RS256 tokens minted
 against an in-memory JWKS, so each newly gated endpoint is asserted for the
 full 401 / 403 / 2xx triple:
 
-  POST /api/events/report-final               → radiologist | admin
+  POST /api/events/report-final               → internal-sync | radiologist | admin
   POST /api/events/dicom-stored               → internal-sync | admin
   POST /api/events/ai-job-completed           → internal-sync | admin
   POST /api/atomfeed/trigger                  → admin
@@ -55,6 +55,8 @@ EVENT_GATES = [
                  id="report-final-radiologist"),
     pytest.param("/api/events/report-final", {}, ("admin",),
                  id="report-final-admin"),
+    pytest.param("/api/events/report-final", {}, ("internal-sync",),
+                 id="report-final-internal-sync"),   # ris-sa
     pytest.param("/api/events/dicom-stored", {}, ("internal-sync",),
                  id="dicom-stored-internal-sync"),
     pytest.param("/api/events/dicom-stored", {}, ("admin",),

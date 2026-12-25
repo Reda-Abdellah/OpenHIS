@@ -156,12 +156,12 @@ class Hub:
             self.published.append((event_type, payload))
             return "0-1"
         monkeypatch.setattr(self.bus, "publish", publish)
+        asyncio.run(self.audit.init_audit_db())
 
     def run(self, coro_fn, *args):
         async def scenario():
             self.worker._redis = fakeredis.aioredis.FakeRedis(
                 server=self.world.redis_server, decode_responses=True)
-            await self.audit.init_audit_db()
             return await coro_fn(*args)
         return asyncio.run(scenario())
 

@@ -83,6 +83,38 @@ async def post_resource(resource: dict) -> str:
         return created_id(r, rtype)
 
 
+async def update_resource(resource: dict) -> bool:
+    """Replace a FHIR resource in OpenMRS. False when OpenMRS has none with this id."""
+    rtype = resource["resourceType"]
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.put(f"{_FHIR}/{rtype}/{resource['id']}", json=resource, headers=hdrs)
+        if r.status_code in (404, 410):
+            return False
+        if not r.is_success:
+            log.warning(f"FHIR {rtype} → OpenMRS HTTP {r.status_code}: {r.text[:200]}")
+        r.raise_for_status()
+        return True
+
+
+async def find_same_reports(report: dict) -> list[str]:
+    """Return the ids of the DiagnosticReports OpenMRS already holds with the
+    same patient, date and conclusion: how a report created by a call whose
+    answer was lost is found again.
+    """
+    if not report.get("conclusion"):
+        return []   # patient and date alone could designate another report
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/DiagnosticReport",
+                        params={"patient": report["subject"]["reference"].split("/")[1],
+                                "issued": report["issued"]},
+                        headers=hdrs)
+        r.raise_for_status()
+    return [e["resource"]["id"] for e in r.json().get("entry", [])
+            if e["resource"].get("conclusion") == report["conclusion"]]
+
+
 async def find_patient_uuid(identifier_value: str) -> Optional[str]:
     """Return the OpenMRS patient UUID matching a given identifier value.
 

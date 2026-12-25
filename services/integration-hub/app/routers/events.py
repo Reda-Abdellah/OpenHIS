@@ -10,13 +10,16 @@ Each handler translates the payload to FHIR and pushes it to OpenMRS FHIR R4.
 The event is stored before it is acknowledged: a 2xx means the hub has taken
 charge of it, across restarts, and what cannot be fetched or pushed is retried
 (app.delivery).
-Patient resolution is best-effort: we search OpenMRS by PatientID / MRN field
-from the source payload and fall back to a placeholder reference if not found.
+The patient is searched in OpenMRS by MRN. A radiology report whose patient is
+not found is a failure to retry; an ImagingStudy falls back to a placeholder
+reference.
 
 Ingest endpoints are role-gated (T-06): callers must present a JWT carrying
-"radiologist"/"admin" (report-final) or "internal-sync"/"admin" (machine
-webhooks). In DEV_MODE the SDK dev-claims path supplies the admin role.
+"internal-sync" or "admin" (machine webhooks); report-final also accepts
+"radiologist". In DEV_MODE the SDK dev-claims path supplies the admin role.
 """
+import asyncio
+
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends
 from openhis_sdk.auth import require_roles
@@ -26,7 +29,7 @@ from app.translators.diagnostic_report import to_fhir_diagnostic_report_radiolog
 from app.translators.imaging_study import to_fhir_imaging_study
 from app.translators.observation import to_fhir_observations_from_ai
 from app import bus, delivery
-from app.db import audit, retry_queue
+from app.db import audit, report_ids, retry_queue
 from app.delivery import Route
 
 router = APIRouter(prefix="/api/events", tags=["events"])
@@ -63,9 +66,9 @@ async def _store(kind: str, resource_id: object, payload: dict) -> int | None:
 # ── event handlers ────────────────────────────────────────────────────────────
 
 @router.post("/report-final",
-             dependencies=[Depends(require_roles("radiologist", "admin"))])
+             dependencies=[Depends(require_roles("internal-sync", "radiologist", "admin"))])
 async def on_report_final(payload: dict, bg: BackgroundTasks) -> dict:
-    """RIS FINAL radiology report → FHIR DiagnosticReport → OpenMRS."""
+    """RIS report finalised or amended → FHIR DiagnosticReport → OpenMRS."""
     entry = await _store("report-final", payload.get("order_id"), payload)
     bg.add_task(_handle_report_final, payload, entry)
     return {"status": "queued"}
@@ -80,18 +83,34 @@ async def _handle_report_final(payload: dict, entry: int | None = None) -> None:
                               "failed", "event without order_id")
 
 
+# Two events about one report must not both find it absent from OpenMRS.
+_report_lock = asyncio.Lock()
+
+
 async def _push_report(payload: dict) -> str:
-    # Fetch full report from RIS if only order_id is provided
-    report = payload
-    if not payload.get("impression"):
+    """File the current RIS report in OpenMRS, or update it if already there.
+
+    The event only says which report: text, status and patient are read from
+    the RIS at each attempt, so a late retry sends the latest version.
+    """
+    async with _report_lock:
         report = await _get_json(
-            f"http://ris:8002/api/reports/order/{payload['order_id']}")
-    patient_ref = await _patient_ref(
-        str(report.get("ehr_patient_id", "") or report.get("patient_id", "")))
-    dr = to_fhir_diagnostic_report_radiology(report)
-    dr["subject"] = {"reference": f"Patient/{patient_ref}"}
-    await openmrs.post_resource(dr)
-    return patient_ref
+            f"http://ris:8002/api/reports/order/{payload['order_id']}", await _hub_token())
+        patient_uuid = await openmrs.find_patient_uuid(report.get("mrn") or "")
+        if not patient_uuid:
+            raise LookupError("no patient in OpenMRS has the MRN of this report")
+        dr = to_fhir_diagnostic_report_radiology(report, patient_uuid)
+
+        ris_id = str(report["id"])
+        known = await report_ids.get(ris_id)
+        if not known:
+            for found in await openmrs.find_same_reports(dr):
+                if not await report_ids.is_linked(found):   # else another RIS report's
+                    known = found
+        if not (known and await openmrs.update_resource({**dr, "id": known})):
+            known = await openmrs.post_resource(dr)
+        await report_ids.put(ris_id, known)
+    return patient_uuid
 
 
 async def _report_delivered(_id: str, payload: dict, patient_ref: str) -> None:
