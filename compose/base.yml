@@ -55,13 +55,15 @@ services:
       POSTGRES_DB: orthanc
       POSTGRES_USER: ${POSTGRES_USER:-orthanc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orthanc}
+      # Read by init-databases.sh to create the role the mpi service uses.
+      MPI_DB_PASS: ${MPI_DB_PASS:-mpi}
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ../infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc} -d orthanc"]
       interval: 10s
       timeout: 5s
       retries: 5
