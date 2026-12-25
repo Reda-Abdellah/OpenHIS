@@ -26,7 +26,7 @@ from openhis_sdk.bus import MAXLEN as BUS_MAXLEN
 from app.config import REDIS_URL
 
 STREAM = "openhis:events"
-CONSUMER_GROUPS = ["mpi", "analytics", "hl7", "ai-controller", "integration-hub"]
+CONSUMER_GROUPS = ["mpi", "analytics", "hl7", "ai-controller", "integration-hub", "ris"]
 
 log = logging.getLogger("hub.bus")
 

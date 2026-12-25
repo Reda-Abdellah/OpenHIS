@@ -20,6 +20,7 @@ Covers:
   ✅ S3.5 — integration-hub audit captures orthanc→hub + hub→omrs flow
   ✅ S3.6 — ai-controller /api/jobs shows a job for the new study
   ✅ S3.7 — AI job completes (status COMPLETED, non-empty result_summary)
+  ✅ S3.8 — an imaging order placed in OpenMRS enters the RIS worklist
 """
 import time
 
@@ -150,3 +151,31 @@ class TestS3_DICOMImaging:
                 pytest.fail(f"poc-xray job ended in {job['status']}: {job.get('error')}")
             time.sleep(0.5)
         pytest.fail(f"AI job {job_id} did not complete within 15s")
+
+    def test_s3_8_openmrs_imaging_order_reaches_the_worklist(
+            self, hub_api, ris_api, openmrs_patient, place_openmrs_order):
+        """DEF-051: OpenMRS → hub → bus → RIS, within a poll cycle."""
+        chest_xray = "12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        placed = place_openmrs_order(chest_xray, urgency="STAT", clinicalHistory="E2E cough")
+
+        def in_ris() -> list[dict]:
+            r = ris_api.get("/orders", params={"mrn": openmrs_patient["mrn"]})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        deadline = time.monotonic() + 90
+        while not (found := in_ris()) and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+        assert [o["openmrs_order_id"] for o in found] == [placed]
+        [order] = found
+        assert (order["status"], order["priority"], order["clinical_info"]) == (
+            "PENDING", "STAT", "E2E cough")
+        assert order["exam"]
+        # OpenMRS does not know them: the RIS must not make them up.
+        assert (order["modality"], order["body_part"], order["accession_number"]) == (
+            "", None, None)
+
+        hub_api.post("/atomfeed/trigger")
+        time.sleep(5)
+        assert len(in_ris()) == 1

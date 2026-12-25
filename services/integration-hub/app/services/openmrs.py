@@ -92,11 +92,12 @@ async def get_resource(rtype: str, resource_id: str) -> dict:
 
 async def get_order(order_uuid: str) -> dict:
     """What the FHIR API leaves out of an order: the class of its concept, which
-    tells the department it is for, and how urgent it is."""
+    tells the department it is for, how urgent it is, and what the clinician wrote."""
     hdrs = {**await _auth_headers(), "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=10) as c:
         r = await c.get(f"{_REST}/order/{order_uuid}",
-                        params={"v": "custom:(urgency,concept:(display,conceptClass:(name)))"},
+                        params={"v": "custom:(urgency,laterality,clinicalHistory,instructions,"
+                                     "commentToFulfiller,concept:(display,conceptClass:(name)))"},
                         headers=hdrs)
         r.raise_for_status()
         return r.json()

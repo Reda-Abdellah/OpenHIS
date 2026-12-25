@@ -1,4 +1,5 @@
-"""DEF-052: a laboratory order placed in OpenMRS reaches the FHIR store of OpenELIS.
+"""Orders placed in OpenMRS reach the department they are for: the FHIR store of
+OpenELIS (DEF-052) or, through the bus, the RIS (DEF-051).
 
 The `world` of conftest.py answers as the real OpenMRS does: 400 to a search by
 status or category, no sorting, pages linked by its public address.
@@ -151,3 +152,83 @@ def test_routed_orders_are_counted_whenever_they_leave(world, start):
     world.now += 20
     hub.poll()
     assert hub.worker.state.orders_synced == 1
+
+
+# ── imaging ─────────────────────────────────────────────────────────────────
+
+IMAGING = "Radiology/Imaging Procedure"
+# What the consumer of the RIS reads (tests/unit/ris/test_bus_consumer.py).
+IMAGING_ORDER_FIELDS = {
+    "omrs_id", "mrn", "patient_name", "birth_date", "sex", "exam", "priority",
+    "scheduled_date", "requesting_physician", "clinical_info"}
+
+
+def imaging_events(hub):
+    return [p for t, p in hub.published if t == "imaging_order.routed"]
+
+
+def test_an_imaging_order_goes_to_the_ris_only(world, start):
+    world.patient = {**world.patient, "gender": "female", "birthDate": "1985-05"}
+    world.add_order("ORDER-2", "X-ray, hip", IMAGING, loinc=None, urgency="STAT",
+                    laterality="LEFT", clinicalHistory="fall", instructions="PA view")
+    hub = start()
+    hub.poll()
+    (event,) = imaging_events(hub)
+    assert set(event) == IMAGING_ORDER_FIELDS
+    assert event == {
+        "omrs_id": "ORDER-2", "mrn": "MRN-1", "patient_name": "B A",
+        "birth_date": "1985-05", "sex": "F", "exam": "X-ray, hip - LEFT",
+        "priority": "STAT", "scheduled_date": None, "requesting_physician": "Dr Grey",
+        "clinical_info": "fall\nInstructions: PA view"}
+    assert set(world.stored) == {"ORDER-1"}
+    (row,) = hub.rows(resource_id="ORDER-2")
+    assert (row["event_type"], row["direction"], row["status"]) == ("order_routed", "omrs→ris", "ok")
+    hub.poll()
+    assert len(imaging_events(hub)) == 1
+
+
+def test_a_scheduled_exam_keeps_its_date(world, start):
+    world.add_order("ORDER-2", "CT, chest", IMAGING, urgency="ON_SCHEDULED_DATE",
+                    start="2027-01-20T23:00:00+00:00")
+    hub = start()
+    hub.poll()
+    (event,) = imaging_events(hub)
+    assert event["scheduled_date"] == "2027-01-20T23:00:00+00:00"
+    assert (event["priority"], event["clinical_info"]) == ("ROUTINE", None)
+
+
+def test_an_imaging_order_is_sent_again_until_the_bus_takes_it(world, start, monkeypatch):
+    world.orders.clear()
+    world.add_order("ORDER-2", "X-ray, chest", IMAGING, loinc=None)
+    hub = start()
+    publish = hub.bus.publish
+
+    async def redis_down(*_args, **_kwargs):
+        return None
+    monkeypatch.setattr(hub.bus, "publish", redis_down)
+    hub.poll()
+    assert [e["status"] for e in hub.rows(resource_id="ORDER-2")] == ["failed"]
+    monkeypatch.setattr(hub.bus, "publish", publish)
+    world.now += 20
+    hub.poll()
+    assert [e["omrs_id"] for e in imaging_events(hub)] == ["ORDER-2"]
+
+
+def test_imaging_orders_do_not_need_the_laboratory(world, start, monkeypatch):
+    """And a laboratory order is not a failure where there is no laboratory."""
+    monkeypatch.setenv("OPENHIS_PROFILES", "emr,imaging")
+    world.add_order("ORDER-2", "X-ray, chest", IMAGING, loinc=None)
+    hub = start()
+    hub.poll()
+    assert [e["omrs_id"] for e in imaging_events(hub)] == ["ORDER-2"]
+    assert hub.rows(resource_id="ORDER-1") == []
+
+
+def test_a_patient_without_mrn_is_not_guessed(world, start):
+    world.patient = {**world.patient, "identifier": []}
+    world.add_order("ORDER-2", "X-ray, chest", IMAGING, loinc=None)
+    hub = start()
+    hub.poll()
+    assert imaging_events(hub) == []
+    (row,) = hub.rows(resource_id="ORDER-2")
+    assert row["status"] == "failed" and "MRN" in row["detail"]
