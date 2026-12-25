@@ -435,6 +435,68 @@ hub requires (like `orthanc-sa` and `hl7-sa`). Existing sites must add it in the
 Keycloak console: until then the hub answers 403 and notifications stay stored.
 **Tests:** `tests/unit/ris/test_reports.py` (DEF-029 section) and
 `tests/unit/ris/test_auth_roles.py::test_hub_service_account_can_read_a_report`.
+### DEF-016 — Hub: items that could not be delivered are lost, some audited "ok"  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/integration-hub/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** a patient, lab order, result, imaging study or AI result that
+OpenMRS, OpenELIS, Odoo or the MPI refuses, or that arrives while they are
+down, never gets there. The retry queue stays empty. Pushes from the event
+handlers and to Odoo are audited "ok" although nothing was written.
+**Root cause:** the adapters caught every exception and returned
+`None`/`False`/`[]`, which the callers did not check (T-14). The worker marked
+an item as seen before sending it. The retry queue was in memory only, and
+webhooks were acknowledged before anything was stored. If Redis was down when
+the hub started, the bus consumer groups were never created.
+**Fix:** adapters raise (health checks excepted). Every write goes through
+`app/delivery.py`, which audits the real outcome and marks an item as
+delivered only after success. Failures go to a retry queue kept in the audit
+database, so a restart does not lose them: 5 retries over about 8 minutes,
+then a `retry_exhausted` row. Exhausted items stay in the queue until an admin
+calls `POST /api/atomfeed/trigger`. Webhook events are stored before the 2xx.
+An unreachable source is audited as `poll_error`, once per outage. `app/bus.py`
+creates the consumer groups at the first publish if it could not at startup.
+**Limits:** delivery is at-least-once, so an answer lost after the target has
+written can still duplicate a lab result in OpenMRS or a patient in OpenELIS.
+The poll reads the latest 100 patients, 100 orders and 50 results, with no
+cursor: an item pushed out of that window while the hub is stopped is missed.
+**Expected live:** the fhir2 module of OpenMRS has no ImagingStudy resource,
+so the "ok" that S3.5 waits for was one of the false ones; S3.5 will probably
+fail until that push is redesigned.
+**Tests:** `tests/unit/integration-hub/test_adapters_raise.py`,
+`test_delivery_retry.py`, `test_bus_consumer_patient_synced.py`,
+`test_hub_bus_ensure_stream.py::test_groups_are_created_when_redis_was_down_at_boot`.
+
+---
+
+### DEF-017 — Hub: radiology reports are filed empty, under an unknown patient  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/integration-hub/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** after a report is finalised in the RIS, the hub sends OpenMRS a
+DiagnosticReport with no conclusion and the subject `Patient/unknown`, and
+audits it "ok" whatever OpenMRS answers.
+**Root cause:** the hub read the report from the RIS without a token, ignored
+the 401, and used the event itself, which only carries ids, as the report. It
+also looked for the patient in `ehr_patient_id`, a field the RIS does not have
+(it is `mrn`), and fell back to a placeholder.
+**Fix:** `app/routers/events.py` reads the report with the hub's
+service-account token at every attempt, and finds the patient in OpenMRS by
+MRN. No match, or several, is a failure, audited and retried. Each RIS report
+has one DiagnosticReport: OpenMRS chooses its own ids and keeps no external
+identifier, so the hub stores the link (`app/db/report_ids.py`) and updates the
+report after an addendum or a repeated event. `POST /api/events/report-final`
+also accepts `internal-sync`.
+**Still required outside the hub:** the RIS must let `internal-sync` read
+`/api/reports/order/{id}` (DEF-029), and `service-account-ris-sa` needs the
+`internal-sync` role in the realm. Until then the hub's failures are visible
+in its audit log.
+**Not settled:** fhir2 requires `DiagnosticReport.code` to match a concept of
+the OpenMRS dictionary and limits `conclusion` to 1024 characters. The hub
+sends only a text code ("CT Report"), so OpenMRS will probably refuse radiology
+reports, now visibly, until a concept is chosen.
+**Tests:** `tests/unit/integration-hub/test_report_final.py`,
+`test_hub_auth_gates.py`.
 
 ---
 
