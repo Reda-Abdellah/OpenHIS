@@ -397,7 +397,12 @@ if profile_active analytics; then
     fi
 fi
 
-# ── optional: Keycloak realm export (no volume — otherwise unrecoverable) ────
+# ── base: Keycloak (users, passwords, realm settings) ────────────────────────
+(( COLD )) || note "keycloak-data is copied while Keycloak runs: use --cold, or add" \
+     "--keycloak-export, for a copy that is certain to be consistent"
+backup_volume keycloak-data volumes
+
+# ── optional: Keycloak realm export ──────────────────────────────────────────
 if (( KEYCLOAK_EXPORT )); then
     backup_keycloak
 fi

@@ -23,6 +23,7 @@ volumes:
   hl7-data:
   hub-audit:
   redis-data:
+  keycloak-data:
 
 services:
 
@@ -230,6 +231,8 @@ services:
       KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
       KC_PROXY: edge
     volumes:
+      # Users, passwords and settings changed after the first import live here.
+      - keycloak-data:/opt/keycloak/data
       - ../infra/keycloak/openhis-realm.json:/opt/keycloak/data/import/openhis-realm.json:ro
     networks: [openhis-net]
     restart: unless-stopped
