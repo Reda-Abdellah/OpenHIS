@@ -3,14 +3,17 @@ import httpx as _httpx
 
 import os
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, StringConstraints
+from typing import Annotated, Optional
 from database import get_db, rows_to_list, row_to_dict
 from openhis_sdk.auth import require_roles
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
-VALID_STATUSES = {"DRAFT", "PRELIMINARY", "FINAL", "ADDENDUM"}
+# Statuses a client may set. ADDENDUM is only reached through add_addendum().
+VALID_STATUSES = {"DRAFT", "PRELIMINARY", "FINAL"}
+# Once in one of these, the report text never changes again.
+LOCKED_STATUSES = {"FINAL", "ADDENDUM"}
 
 _LIST_SQL = """SELECT r.id, r.order_id, r.status AS report_status, r.radiologist,
        r.updated_at AS report_updated, o.accession_number, o.modality,
@@ -46,6 +49,34 @@ class ReportUpdate(BaseModel):
     recommendation : Optional[str] = None
     status         : Optional[str] = None
 
+class AddendumCreate(BaseModel):
+    text : Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _signature(claims: dict) -> str:
+    """Author as shown on the report. The login is kept next to the display
+    name because the latter is neither unique nor fixed."""
+    login = claims.get("preferred_username") or claims["sub"]
+    name = claims.get("name")
+    return f"{name} ({login})" if name and name != login else login
+
+
+def _full_report(db, where: str, value: int) -> Optional[dict]:
+    """Full report. Addenda are listed in `addenda` and also appended to
+    `impression`, so that whoever reads only the impression sees them."""
+    report = row_to_dict(db.execute(_FULL_SQL + where, (value,)).fetchone())
+    if report:
+        report["addenda"] = rows_to_list(db.execute(
+            "SELECT author, text, created_at FROM report_addenda WHERE report_id=? ORDER BY id",
+            (report["id"],),
+        ).fetchall())
+        for a in report["addenda"]:
+            report["impression"] = (
+                f"{report['impression'] or ''}\n\n"
+                f"--- ADDENDUM {a['created_at'][:10]} - {a['author']} ---\n{a['text']}"
+            )
+    return report
+
 
 def _finalize(db, report_id: int, order_id: int) -> None:
     """The one place where a report becomes FINAL, whichever route asked for it."""
@@ -74,10 +105,10 @@ def list_reports(status: str = ""):
 @router.get("/order/{order_id}", dependencies=[Depends(require_roles("radiologist", "clinician", "admin"))])
 def get_by_order(order_id: int):
     with get_db() as db:
-        row = db.execute(_FULL_SQL + "WHERE r.order_id=?", (order_id,)).fetchone()
-    if not row:
+        report = _full_report(db, "WHERE r.order_id=?", order_id)
+    if not report:
         raise HTTPException(404, "No report for this order yet")
-    return row_to_dict(row)
+    return report
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_roles("radiologist"))])
@@ -105,8 +136,7 @@ def create_report(body: ReportCreate, bg: BackgroundTasks):
         if body.status == "FINAL":
             _finalize(db, rid, body.order_id)
             bg.add_task(_notify_fhir_report, rid, body.order_id)
-        row = db.execute(_FULL_SQL + "WHERE r.id=?", (rid,)).fetchone()
-    return row_to_dict(row)
+        return _full_report(db, "WHERE r.id=?", rid)
 
 
 @router.put("/{report_id}", dependencies=[Depends(require_roles("radiologist"))])
@@ -114,19 +144,25 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(400, "Nothing to update")
-    if "status" in updates and updates["status"] not in VALID_STATUSES:
-        raise HTTPException(422, f"Invalid status. Use: {VALID_STATUSES}")
 
     set_parts = [f"{k}=?" for k in updates]
     set_parts.append("updated_at=datetime('now')")
     params = list(updates.values()) + [report_id]
 
     with get_db() as db:
+        # Take the write lock before reading the status: a save racing with a
+        # finalisation must not land on the final text.
+        db.execute("BEGIN IMMEDIATE")
         existing = db.execute(
-            "SELECT id, order_id FROM reports WHERE id=?", (report_id,)
+            "SELECT order_id, status FROM reports WHERE id=?", (report_id,)
         ).fetchone()
         if not existing:
             raise HTTPException(404, "Report not found")
+        if existing["status"] in LOCKED_STATUSES:
+            raise HTTPException(
+                409, "A final report cannot be changed - add an addendum instead")
+        if "status" in updates and updates["status"] not in VALID_STATUSES:
+            raise HTTPException(422, f"Invalid status. Use: {VALID_STATUSES}")
 
         db.execute(
             f"UPDATE reports SET {', '.join(set_parts)} WHERE id=?", params
@@ -136,8 +172,30 @@ def update_report(report_id: int, body: ReportUpdate, bg: BackgroundTasks):
             _finalize(db, report_id, existing["order_id"])
             bg.add_task(_notify_fhir_report, report_id, existing["order_id"])
 
-        row = db.execute(_FULL_SQL + "WHERE r.id=?", (report_id,)).fetchone()
-    return row_to_dict(row)
+        return _full_report(db, "WHERE r.id=?", report_id)
+
+
+@router.post("/{report_id}/addendum", status_code=201)
+def add_addendum(report_id: int, body: AddendumCreate,
+                 claims: dict = Depends(require_roles("radiologist"))):
+    """Correct or complete a final report without touching its original text."""
+    with get_db() as db:
+        existing = db.execute(
+            "SELECT status FROM reports WHERE id=?", (report_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(404, "Report not found")
+        if existing["status"] not in LOCKED_STATUSES:
+            raise HTTPException(409, "Only a final report can receive an addendum")
+        db.execute(
+            "INSERT INTO report_addenda (report_id, author, text) VALUES (?,?,?)",
+            (report_id, _signature(claims), body.text),
+        )
+        db.execute(
+            "UPDATE reports SET status='ADDENDUM', updated_at=datetime('now') WHERE id=?",
+            (report_id,),
+        )
+        return _full_report(db, "WHERE r.id=?", report_id)
 
 
 async def _notify_fhir_report(report_id: int, order_id: int) -> None:
