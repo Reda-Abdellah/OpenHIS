@@ -15,7 +15,7 @@ They are the regression net for "I fixed service X and broke service Y."
 | S6 | [`test_s06_resilience.py`](test_s06_resilience.py) | Redis AOF + service restart persistence (requires docker) |
 | S7 | [`test_s07_hl7.py`](test_s07_hl7.py) | HL7 v2: HTTP send, history, stats, MLLP socket |
 | S8 | [`test_s08_analytics.py`](test_s08_analytics.py) | Analytics KPIs, trends, export |
-| S9 | [`test_s09_patient_portal.py`](test_s09_patient_portal.py) | Patient Portal card → SPA → public auth surface |
+| S9 | [`test_s09_patient_portal.py`](test_s09_patient_portal.py) | Patient Portal card → SPA → public auth surface → own lab results and imaging |
 
 ## Running
 

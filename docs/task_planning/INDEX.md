@@ -110,6 +110,7 @@
 | DEF-046 | Keycloak does not start with the production override | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
 | DEF-047 | Sign-in only works from a browser on the server itself (`http://localhost` hardcoded) | `OPEN` | — |
 | DEF-044 | HL7 results never reach OpenMRS; radiology reports carry no concept | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. OpenMRS replaces the laboratory's flag and reference range of numeric results by its own | `fix/hl7-results-to-openmrs` |
+| DEF-043 | Patient portal: lab results and imaging can never be shown; OpenMRS patients never reach OpenELIS | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` — existing sites must add the `patient-context` role | `fix/portal-results-imaging` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

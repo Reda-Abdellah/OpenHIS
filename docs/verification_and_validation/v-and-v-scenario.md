@@ -295,7 +295,9 @@ patient experience boots cleanly even without a real OpenMRS-resident
 user to log in as.
 
 **Covers:** landing page card + patient-portal SPA + `/api/health` +
-`/api/auth/{login,logout,validate}` + `/api/me` 401 path
+`/api/auth/{login,logout,validate}` + `/api/me` 401 path + lab results and
+imaging read through the hub (`emr`, `laboratory`, `imaging` and `analytics`
+profiles)
 
 **Automated by:** [`tests/e2e/test_s09_patient_portal.py`](../../tests/e2e/test_s09_patient_portal.py)
 
@@ -311,6 +313,7 @@ user to log in as.
 | S9.8 | `POST /patient-portal/api/auth/logout` with `{}` then `{token:"not-a-real-session"}` | Both 200 + `{status:"ok"}` (idempotent) | 5xx |
 | S9.9 | Full happy-path session: `login` → `GET /api/me` → `logout` | 200 / patient payload / 200 — **xfail: needs a deterministic OpenMRS-resident demo identity** | — |
 | S9.10 | `POST /patient-portal/api/auth/login` 6 times with a wrong birth date for one MRN | 5 × 401 then 429 + `Retry-After`; self-skips on 503 (OpenMRS unreachable) | 6 × 401 (birth date can be guessed) |
+| S9.11 | Create two patients in OpenMRS, wait for the hub to send them to OpenELIS, give the first a final lab report (FHIR store) and a corrected imaging report (RIS), sign both in and read `/api/me/results` and `/api/me/imaging` | The first sees the lab report, and the imaging report with its addendum; the second sees two empty lists; the hub audit has a `context_read` row for each source | 503 (on an existing site: role `patient-context` missing, DEF-043) or a record shown to the other patient (**critical**) |
 
 ---
 

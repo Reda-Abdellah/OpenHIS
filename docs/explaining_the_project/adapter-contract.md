@@ -21,6 +21,7 @@ services/integration-hub/app/services/
 ├── openmrs.py      # OpenMRS FHIR R4 adapter
 ├── openelis.py     # OpenELIS FHIR R4 adapter
 ├── odoo.py         # Odoo XML-RPC adapter
+├── ris.py          # RIS reads, for the /api/context surface
 └── my_system.py    # New adapter goes here
 ```
 
