@@ -33,6 +33,8 @@ CALLS = [
     ("openmrs", "get_active_service_requests", ()),
     ("openmrs", "post_diagnostic_report", ({"resourceType": "DiagnosticReport"},)),
     ("openmrs", "find_patient_uuid", ("MRN-1",)),
+    ("openmrs", "find_concepts", ("LOINC", "718-7")),
+    ("openmrs", "delete_resource", ("Observation", "o-1")),
     ("openelis", "upsert_patient", (PATIENT,)),
     ("openelis", "create_service_request", (ORDER,)),
     ("openelis", "get_completed_reports", ()),

@@ -491,10 +491,8 @@ also accepts `internal-sync`.
 `/api/reports/order/{id}` (DEF-029), and `service-account-ris-sa` needs the
 `internal-sync` role in the realm. Until then the hub's failures are visible
 in its audit log.
-**Not settled:** fhir2 requires `DiagnosticReport.code` to match a concept of
-the OpenMRS dictionary and limits `conclusion` to 1024 characters. The hub
-sends only a text code ("CT Report"), so OpenMRS will probably refuse radiology
-reports, now visibly, until a concept is chosen.
+**Settled by DEF-044:** the concept OpenMRS requires in `DiagnosticReport.code`,
+and conclusions longer than 1024 characters.
 **Tests:** `tests/unit/integration-hub/test_report_final.py`,
 `test_hub_auth_gates.py`.
 
@@ -795,15 +793,9 @@ spelling, matched no handler and was acknowledged without being handled.
 - A failed patient search no longer creates a patient; birth dates are sent to
   FHIR as `YYYY-MM-DD`.
 
-**Still needed for results to reach a patient record:** no service consumes
-`observation.received`. The integration hub needs (a) the topic in
-`bus.subscribes` and a handler in `app/bus_consumer.py`; (b) the patient
-resolved from `mrn`; (c) one FHIR Observation per entry and a DiagnosticReport
-per order, keeping the OBX-11 status (P, F, C, X…), non-numeric values and the
-abnormal flag; (d) one audit row per write; (e) deduplication on `message_id`
-and an exception on failure, so that the SDK retries. The hub's consumer group
-already exists and acknowledges event types it does not know: results received
-before that handler ships must be replayed from the hl7 `messages` table.
+**Results reach a patient record since DEF-044.** The hub's consumer group
+acknowledged event types it did not know: results received between the two fixes
+must be replayed from the hl7 `messages` table.
 **Also needed for ADT:** OpenMRS only accepts a service account that has a
 matching user, and `infra/openmrs/init/10-service-accounts.sql` creates one for
 the hub only (see DEF-011). Until `service-account-hl7-sa` exists, ADT messages
@@ -1052,6 +1044,56 @@ own computer.
 **Fix direction:** one public address in `.env`, asked by `opm init` and used by
 every template.
 **Workaround:** an SSH tunnel to port 80 of the server.
+### DEF-044 — HL7 results never reach OpenMRS; radiology reports carry no concept  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected service:** `services/integration-hub/`
+**Files:** `app/hl7_results.py`, `app/translators/observation.py`,
+`app/db/retry_queue.py`, `app/routers/events.py`,
+`app/translators/diagnostic_report.py`, `app/services/openmrs.py`
+**Symptom:** an ORU^R01 was stored and answered `AA`, and its values stopped at
+the bus. OpenMRS refused every radiology report (422).
+**Root cause:** no service consumed `observation.received`. Radiology reports had
+a `code.text` only, and fhir2 needs a concept of the OpenMRS dictionary.
+**Fix, results:**
+- The hub stores all the results of a message in its durable queue, in one
+  transaction, before the bus entry is acknowledged. A repeated event (same
+  `message_id`, same content) adds nothing. Each result is then delivered,
+  audited and retried alone, at the next poll cycle.
+- One Observation per OBX, under the one OpenMRS patient holding the MRN. NM and
+  plain SN numbers are quantities; every other value stays text.
+- OBX-11: F `final`; P, R and S `preliminary`; C `amended`, because OpenMRS stores
+  `corrected` as `final`. Anything else (D, W, X, I…) is refused: OpenMRS would
+  store it as `final` too.
+- OpenMRS drops the unit it receives and displays the one of its concept, so
+  79 g/L would read 79 g/dL. The hub reads the concept first (REST API) and
+  refuses another unit, a wrong datatype, an unknown code, an ambiguous one, or one
+  mapped only to a more specific concept (`NARROWER-THAN`).
+  Only the spelling may differ (l/L, `10*3`/`10^3`, µ/u).
+**Fix, radiology:** the report carries the CIEL concept "Radiology results"
+(1392). fhir2 4.3.0 ignores `presentedForm`, so an impression over 1024 characters
+is filed whole as a linked Observation, replaced after an addendum, and the
+conclusion starts with `[SHORTENED - …]`.
+**Limits of OpenMRS to know about:**
+- For a numeric result it computes the flag again from the ranges of its own
+  concept, and shows those ranges: the flag and the reference range of the
+  laboratory are sent but not kept.
+- Qualitative results are refused by the "Coded" concepts, and "<10" by the
+  numeric ones, because both are sent as text.
+- Some units of the shipped dictionary differ from those laboratories use:
+  platelets in `10^3/mL`, ALT in `IU/L`, phosphate in `g/dL`. These results are
+  refused until the site corrects its dictionary or the analyser setting.
+- The shipped dictionary maps only some of the usual LOINC codes: haemoglobin and
+  creatinine, for example, but not potassium (2823-3). The others are refused until
+  the site maps them.
+- A correction or a withdrawal does not touch the Observation filed earlier: it
+  must be voided in OpenMRS.
+- The findings of a radiology report are only in `presentedForm`: OpenMRS does not
+  show them.
+**Dates:** OBX-14, else OBR-7; without either the result is refused. A time
+without an offset is read in the time zone of the hub container (UTC unless `TZ`
+is set).
+**Tests:** `tests/unit/integration-hub/test_hl7_results.py`,
+`test_report_final.py`; e2e S7.9.
 
 ---
 

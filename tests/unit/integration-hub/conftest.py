@@ -147,6 +147,7 @@ class Hub:
         self.bus    = importlib.import_module("app.bus")
         self.audit  = importlib.import_module("app.db.audit")
         self.events = importlib.import_module("app.routers.events")
+        self.consumer = importlib.import_module("app.bus_consumer")   # as main's lifespan does
         odoo = importlib.import_module("app.services.odoo")
         self.world = world
         self.published: list[tuple[str, dict]] = []
