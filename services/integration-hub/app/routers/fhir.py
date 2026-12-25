@@ -66,9 +66,10 @@ _CAPABILITY_STATEMENT = {
                 {
                     "type": "ServiceRequest",
                     "documentation": (
-                        "Lab orders polled from OpenMRS and routed to "
-                        "OpenELIS by the background worker. Not readable "
-                        "or writable here."
+                        "Orders polled from OpenMRS by the background worker: "
+                        "lab orders are stored in the FHIR store of OpenELIS, "
+                        "imaging orders sent to the RIS over the event bus. "
+                        "Not readable or writable here."
                     ),
                 },
                 {

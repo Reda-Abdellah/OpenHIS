@@ -154,7 +154,7 @@ _SERVICE_TOP_LEVEL_MODULES = {
     "main", "database", "jwt_auth", "log_config", "security",
     "bus_consumer", "collector", "scheduler",
     "handlers", "mllp", "parser", "builder",
-    "openmrs_sync", "orthanc_client", "runner", "dicom_factory", "presets",
+    "orthanc_client", "runner", "dicom_factory", "presets",
     "auth", "proxy", "svc_token",
 }
 _SERVICE_MODULE_PREFIXES = ("routers", "translators", "app")
@@ -431,9 +431,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/ris.db",
             "ROOT_PATH": "",
-            "OPENMRS_URL": "http://localhost:19999",
-            "OPENMRS_USER": "admin",
-            "OPENMRS_PASS": "admin",
+            "REDIS_URL": "",
             "POLL_INTERVAL_S": "99999",
         },
         granted_roles=("radiologist",),
@@ -447,9 +445,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/ris.db",
             "ROOT_PATH": "",
-            "OPENMRS_URL": "http://localhost:19999",
-            "OPENMRS_USER": "admin",
-            "OPENMRS_PASS": "admin",
+            "REDIS_URL": "",
             "POLL_INTERVAL_S": "99999",
         },
         granted_roles=("lab-tech",),

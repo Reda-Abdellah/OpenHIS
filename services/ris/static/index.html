@@ -451,6 +451,8 @@ document.querySelectorAll('.tab').forEach(t=>
 /* ── helpers ── */
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function fmtDt(s){return s?s.replace('T',' ').slice(0,16):'—';}
+// A day typed here, or the exact time of an OpenMRS order.
+function fmtSched(s){return s?.includes('T')?new Date(s).toLocaleString():s||'—';}
 function fmtName(r){
   if(!r)return'Unknown';
   const p=r.split('^').map(s=>s.trim()).filter(Boolean);
@@ -489,9 +491,9 @@ function renderWorklist(rows){
       <td><b>${esc(fmtName(r.patient_name||''))}</b><br>
         <span style="font-size:.69rem;color:var(--mute)">${esc(r.patient_id_ext||'')}</span></td>
       <td>${modBadge(r.modality)}</td>
-      <td style="font-size:.78rem">${esc(r.body_part||'—')}</td>
+      <td style="font-size:.78rem">${esc(r.exam||r.body_part||'—')}</td>
       <td>${pBadge(r.priority)}</td>
-      <td style="font-size:.72rem;color:var(--mute)">${esc(r.scheduled_date||'—')}</td>
+      <td style="font-size:.72rem;color:var(--mute)">${esc(fmtSched(r.scheduled_date))}</td>
       <td>${sBadge(r.status)}</td>
       <td>${rBadge(r.report_status)}</td>
       <td><div style="display:flex;gap:4px">
@@ -501,7 +503,7 @@ function renderWorklist(rows){
       </td>
     </tr>`).join('');
   return`<div class="tbl-wrap"><table>
-    <thead><tr><th>Accession</th><th>Patient</th><th>Mod.</th><th>Body Part</th>
+    <thead><tr><th>Accession</th><th>Patient</th><th>Mod.</th><th>Exam / Body Part</th>
       <th>Priority</th><th>Scheduled</th><th>Status</th><th>Report</th><th></th></tr></thead>
     <tbody>${trs}</tbody></table></div>`;}
 window.updateOrderStatus=async function(id,status){
@@ -642,12 +644,13 @@ function renderReportForm(order,report){
       <span><span style="color:var(--mute)">Patient</span>
         <span class="ob-val"> ${esc(fmtName(order.patient_name||''))}</span></span>
       <span class="ob-sep">·</span>
-      <span><span style="color:var(--mute)">Body</span>
-        <span class="ob-val"> ${esc(order.body_part||'—')}</span></span>
+      <span><span style="color:var(--mute)">Exam</span>
+        <span class="ob-val"> ${esc([order.exam,order.body_part].filter(Boolean).join(' · ')||'—')}</span></span>
       <span class="ob-sep">·</span>
       <span><span style="color:var(--mute)">Accession</span>
         <span class="ob-val" style="font-family:monospace"> ${esc(order.accession_number||'—')}</span></span>
       <span style="margin-left:auto">${sBadge(order.order_status)}</span>
+      ${order.clinical_info?`<div style="flex-basis:100%;white-space:pre-line">${esc(order.clinical_info)}</div>`:''}
     </div>`;
 
   if(isFinal){
@@ -759,7 +762,7 @@ window.printReport=function(){
     <div class="ph">
       Patient: <b>${esc(fmtName(r.patient_name||''))}</b> &nbsp;|&nbsp;
       Modality: <b>${esc(r.modality||'')}</b> &nbsp;|&nbsp;
-      Body Part: <b>${esc(r.body_part||'')}</b><br>
+      Exam: <b>${esc([r.exam,r.body_part].filter(Boolean).join(' · '))}</b><br>
       Accession: <b>${esc(r.accession_number||'—')}</b> &nbsp;|&nbsp;
       Status: <b>${esc(r.status||'')}</b> &nbsp;|&nbsp;
       Radiologist: <b>${esc(r.radiologist||'—')}</b>

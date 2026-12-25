@@ -55,7 +55,7 @@ def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> d
         "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/v2-0074",
                                    "code": "RAD", "display": "Radiology"}]}],
         "code": {"coding": [_RADIOLOGY_RESULTS],
-                 "text": f"{report.get('modality', 'Radiology')} Report"},
+                 "text": f"{report.get('modality') or 'Radiology'} Report"},
         "subject": {"reference": f"Patient/{patient_fhir_id}"},
         # SQLite UTC timestamp, constant for a given report, addenda included.
         # Reports created directly as FINAL may have no finalisation date.

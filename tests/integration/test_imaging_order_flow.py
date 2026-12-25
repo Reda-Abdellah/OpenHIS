@@ -2,8 +2,9 @@
 Integration: imaging order cross-service flow (new architecture).
 
 Flow:
-  OpenMRS imaging ServiceRequest (category=imaging)
-    → RIS OpenMRS sync worker polls FHIR, auto-creates RIS order
+  OpenMRS imaging order
+    → Hub polls OpenMRS, publishes imaging_order.routed on the bus
+    → RIS consumer creates the RIS order
     → Radiologist finalises report in RIS
       → RIS fires POST /api/events/report-final to integration-hub
         → Hub queues FHIR DiagnosticReport push to OpenMRS

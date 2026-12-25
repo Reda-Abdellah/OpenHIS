@@ -93,7 +93,7 @@ class World:
         return httpx.Response(200, json={"entry": [{"resource": r} for r in resources]})
 
     def add_order(self, oid, name="Haemoglobin", concept_class="Test", loinc="718-7",
-                  status="active", age=60, **details):
+                  status="active", age=60, start="2027-01-15T07:59:00+00:00", **details):
         """Record an order in OpenMRS, `age` seconds ago."""
         codings = [{"code": "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "display": name}]
         if loinc:
@@ -109,12 +109,11 @@ class World:
             "code": {"coding": codings, "text": name},
             "subject": {"reference": f"Patient/{self.patient['id']}", "type": "Patient"},
             "encounter": {"reference": "Encounter/enc-1", "type": "Encounter"},
-            "occurrencePeriod": {"start": "2027-01-15T07:59:00+00:00"},
+            "occurrencePeriod": {"start": start},
             "requester": {"reference": "Practitioner/pr-1", "display": "Dr Grey"}})
         self.order_details[oid] = {
-            "uuid": oid, "action": "NEW", "accessionNumber": None, "urgency": "ROUTINE",
-            "scheduledDate": None, "instructions": None, "clinicalHistory": None,
-            "commentToFulfiller": None, "laterality": None,
+            "urgency": "ROUTINE", "laterality": None, "clinicalHistory": None,
+            "instructions": None, "commentToFulfiller": None,
             "concept": {"display": name, "conceptClass": {"name": concept_class}}, **details}
 
     def _search_orders(self, req):

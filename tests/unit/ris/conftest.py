@@ -3,16 +3,16 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 @pytest.fixture(autouse=True)
-def fresh_db():
+def fresh_db(monkeypatch):
     """Setup fresh ris database for each test"""
     ris_path = str(Path(__file__).parent.parent.parent.parent / "services" / "ris")
     # Per-process path: parallel pytest runs must not share a database.
     test_db = f"/tmp/test_ris_{os.getpid()}.db"
 
-    # Clear cached modules (include openmrs_sync so DB_PATH is re-read)
+    # Clear cached modules, so that DB_PATH is re-read
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('ris_', 'routers'))
-                      or m in ('main', 'database', 'openmrs_sync', 'sa_token')]
+                      or m in ('main', 'database', 'bus_consumer', 'sa_token')]
     for mod in mods_to_remove:
         try:
             del sys.modules[mod]
@@ -30,10 +30,8 @@ def fresh_db():
     os.environ['DB_PATH'] = test_db
     os.environ['ROOT_PATH'] = ''
     os.environ['FHIR_BRIDGE_URL'] = ''
-    # Point OpenMRS sync at an unreachable port so failures are instant
-    os.environ['OPENMRS_URL']  = 'http://localhost:19999'
-    os.environ['OPENMRS_USER'] = 'admin'
-    os.environ['OPENMRS_PASS'] = 'admin'
+    # An unreachable port, so that failures are instant
+    monkeypatch.setenv('REDIS_URL', 'redis://localhost:19999')
     os.environ['POLL_INTERVAL_S'] = '99999'
     # Satisfy startup env guard; DEV_MODE bypasses JWT validation
     os.environ['DEV_MODE'] = 'true'

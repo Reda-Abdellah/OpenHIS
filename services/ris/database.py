@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS orders (
     clinical_info        TEXT,
     scheduled_date       TEXT,
     created_at           TEXT    DEFAULT (datetime('now')),
-    updated_at           TEXT    DEFAULT (datetime('now'))
+    updated_at           TEXT    DEFAULT (datetime('now')),
+    exam                 TEXT,   -- what OpenMRS calls the exam it ordered
+    openmrs_order_id     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS reports (
@@ -75,6 +77,11 @@ def init_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with get_db() as db:
         db.executescript(SCHEMA)
+        existing = {c["name"] for c in db.execute("PRAGMA table_info(orders)")}
+        for column in {"exam", "openmrs_order_id"} - existing:   # older database
+            db.execute(f"ALTER TABLE orders ADD COLUMN {column} TEXT")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_openmrs"
+                   " ON orders(openmrs_order_id)")
 
 @contextmanager
 def get_db():

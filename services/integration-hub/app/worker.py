@@ -3,7 +3,7 @@ Background polling worker.
 
 Runs a continuous loop every POLL_INTERVAL_S seconds:
   1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo
-  2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS
+  2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS, or RIS
   3. Result routing:    OpenELIS DiagnosticReport → OpenMRS DiagnosticReport
   4. Retries:           items of any origin whose back-off has elapsed
 
@@ -25,6 +25,7 @@ from app.services import odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
 from app import bus, delivery
 from app.delivery import Route
+from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
 
 log = logging.getLogger("hub.worker")
@@ -122,6 +123,7 @@ async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
 _DEPARTMENTS = {
     "Test":   ("laboratory", "lab-orders"),
     "LabSet": ("laboratory", "lab-orders"),
+    "Radiology/Imaging Procedure": ("imaging", "imaging-orders"),
 }
 
 
@@ -178,6 +180,18 @@ async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:
     })
 
 
+async def _send_imaging_order(sr: dict) -> str | None:
+    """The RIS takes its orders from the bus: the event is the delivery."""
+    await _check_still_active(sr)
+    order   = await openmrs.get_order(sr["id"])
+    patient = await openmrs.get_resource("Patient", sr["subject"]["reference"].split("/")[-1])
+    return await bus.publish("imaging_order.routed", to_imaging_order_event(sr, order, patient))
+
+
+async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
+    state.orders_synced += 1
+
+
 async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
     await _mark_delivered("reports", rid)
     await bus.publish("lab_result.ready", {
@@ -199,6 +213,9 @@ delivery.ROUTES.update({
     "lab-orders": Route(
         "ServiceRequest", "omrs→oe", "order_routed", "order_route_failed",
         _send_lab_order, _order_in_openelis),
+    "imaging-orders": Route(
+        "ServiceRequest", "omrs→ris", "order_routed", "order_route_failed",
+        _send_imaging_order, _order_in_ris),
     "reports": Route(
         "DiagnosticReport", "oe→omrs", "result_routed", "result_route_failed",
         lambda dr: openmrs.post_diagnostic_report(dr), _result_in_openmrs),
@@ -306,8 +323,9 @@ async def poll_once(requeue_failed: bool = False) -> dict:
             await retry_queue.requeue_exhausted()
         if is_deployed("emr"):
             summary["patients"] = await _stage("Patient", _sync_patients)
-            if is_deployed("laboratory"):
+            if is_deployed("laboratory") or is_deployed("imaging"):
                 summary["orders"]  = await _stage("ServiceRequest", _sync_orders)
+            if is_deployed("laboratory"):
                 summary["results"] = await _stage("DiagnosticReport", _sync_results)
         summary["retried"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
