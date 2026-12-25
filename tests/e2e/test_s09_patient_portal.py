@@ -143,7 +143,6 @@ class TestS9_PatientPortalRecord:
     patient-context (see the defect report).
     """
 
-    STORE = f"{PORTAL}/oe-fhir-store/fhir"
     BIRTH = "1985-05-05"
 
     def _new_patient(self, hub_client_secret: str) -> tuple[str, str]:
@@ -176,14 +175,14 @@ class TestS9_PatientPortalRecord:
         assert r.status_code == 201, f"OpenMRS patient seed failed: {r.status_code} {r.text[:200]}"
         return r.json()["id"], mrn
 
-    def _openelis_id(self, hub_api, openmrs_id: str) -> str:
+    def _openelis_id(self, hub_api, store: str, openmrs_id: str) -> str:
         """Wait until the hub has sent the patient to OpenELIS with the link."""
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             hub_api.post("/atomfeed/trigger")
             time.sleep(5)
             r = httpx.get(
-                f"{self.STORE}/Patient", timeout=15, headers={"Cache-Control": "no-cache"},
+                f"{store}/Patient", timeout=15, headers={"Cache-Control": "no-cache"},
                 params={"identifier": f"http://openelis-global.org/pat_stNumber|{openmrs_id}"})
             found = [e["resource"]["id"] for e in r.json().get("entry", [])]
             if found:
@@ -191,17 +190,17 @@ class TestS9_PatientPortalRecord:
                 return found[0]
         pytest.fail(f"OpenMRS patient {openmrs_id} did not reach OpenELIS within 90s")
 
-    def _put(self, resource: dict) -> None:
-        r = httpx.put(f"{self.STORE}/{resource['resourceType']}/{resource['id']}",
+    def _put(self, store: str, resource: dict) -> None:
+        r = httpx.put(f"{store}/{resource['resourceType']}/{resource['id']}",
                       json=resource, headers={"Content-Type": "application/fhir+json"}, timeout=15)
         assert r.status_code in (200, 201), f"store seed failed: {r.status_code} {r.text[:200]}"
 
     def test_s9_11_patient_reads_own_results_and_imaging(
-            self, portal_api, hub_api, ris_api, stack_secret):
+            self, portal_api, hub_api, ris_api, stack_secret, openelis_store):
         secret = stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
         owner, other = (self._new_patient(secret) for _ in range(2))
-        oe_id = self._openelis_id(hub_api, owner[0])
-        self._openelis_id(hub_api, other[0])
+        oe_id = self._openelis_id(hub_api, openelis_store, owner[0])
+        self._openelis_id(hub_api, openelis_store, other[0])
 
         def read(patient: tuple[str, str], what: str) -> list:
             login = portal_api.post("/auth/login",
@@ -219,9 +218,9 @@ class TestS9_PatientPortalRecord:
         code = {"coding": [{"system": "http://loinc.org", "code": "718-7",
                             "display": "Hemoglobin"}]}
         obs_id, dr_id = str(uuid.uuid4()), str(uuid.uuid4())
-        self._put({"resourceType": "Observation", "id": obs_id, "status": "final",
+        self._put(openelis_store, {"resourceType": "Observation", "id": obs_id, "status": "final",
                    "code": code, "subject": subject, "issued": "2026-01-15T10:00:00Z"})
-        self._put({"resourceType": "DiagnosticReport", "id": dr_id, "status": "final",
+        self._put(openelis_store, {"resourceType": "DiagnosticReport", "id": dr_id, "status": "final",
                    "code": code, "subject": subject,
                    "result": [{"reference": f"Observation/{obs_id}"}]})
         try:
@@ -231,7 +230,7 @@ class TestS9_PatientPortalRecord:
             assert result["issued"].startswith("2026-01-15")
             assert read(other, "results") == []
         finally:
-            httpx.delete(f"{self.STORE}/DiagnosticReport/{dr_id}", timeout=15)
+            httpx.delete(f"{openelis_store}/DiagnosticReport/{dr_id}", timeout=15)
 
         def created(path: str, body: dict) -> dict:
             r = ris_api.post(path, json=body)

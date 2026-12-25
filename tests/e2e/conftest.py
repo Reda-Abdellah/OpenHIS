@@ -28,6 +28,7 @@ Shared fixtures:
 - `ai_api`          — httpx.Client rooted at /ai-controller/api.
 - `openmrs_patient` — a patient created in OpenMRS (uuid, mrn, API headers).
 - `docker_available`— True if `docker ps` succeeds without sudo (gates Scenario 6).
+- `openelis_store`  — base URL of the OpenELIS FHIR store (needs docker).
 
 Cleanup: every fixture that creates platform state tags it with the `E2E-` MRN
 prefix or `e2e-test` label so `_cleanup_e2e_data()` can remove it at session end.
@@ -530,3 +531,25 @@ def docker_available() -> bool:
         return r.returncode == 0
     except Exception:
         return False
+
+
+@pytest.fixture(scope="session")
+def openelis_store(docker_available) -> str:
+    """Base URL of OpenELIS's FHIR store, on its container's own address (Linux).
+
+    nginx refuses this store to anyone outside the containers (DEF-057).
+    """
+    if not docker_available:
+        pytest.skip("docker is needed to reach the OpenELIS FHIR store")
+    name = subprocess.run(
+        ["docker", "ps", "--filter", "name=oe-fhir-store", "--format", "{{.Names}}"],
+        capture_output=True, text=True, timeout=5,
+    ).stdout.split()
+    if not name:
+        pytest.skip("oe-fhir-store is not running (laboratory profile)")
+    address = subprocess.run(
+        ["docker", "inspect", "-f",
+         "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name[0]],
+        capture_output=True, text=True, timeout=5, check=True,
+    ).stdout.strip()
+    return f"http://{address}:8080/fhir"

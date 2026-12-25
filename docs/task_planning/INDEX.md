@@ -115,6 +115,7 @@
 | DEF-053 | A restart erases the laboratory results the platform reads (FHIR store in memory) | `FIXED IN CODE 2026-12-25 - pending live e2e confirmation` | `fix/oe-fhir-store-persistence` |
 | DEF-056 | The AI and simulator pages answer 401 to everybody | `FIXED 2026-12-25 — validated on a local full stack` | `fix/pages-send-token` |
 | DEF-050 | HL7 admissions, updates and discharges (ADT) do nothing in OpenMRS | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. Existing sites: restart OpenMRS once after `openmrs-init` | `fix/hl7-adt-openmrs` |
+| DEF-057 | Anyone on the network can read and change laboratory data over IPv6 | `FIXED 2026-12-25 — validated on a local full stack` | `security/internal-fhir-routes` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
