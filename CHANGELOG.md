@@ -23,7 +23,6 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - integration-hub: event `observation.synced`, published for each HL7 result filed in OpenMRS
 - integration-hub: `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`, audited reads of one patient's record for the patient portal, with the new `patient-context` realm role (DEF-043)
 - RIS: `GET /api/orders` takes an exact `mrn` filter; the `internal-sync` machine role can use the route with this filter only (DEF-043)
-- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order. No service consumes it yet
 - integration-hub: `GET /api/context/counts` (new `platform-counts` role) — number of patients, active visits and lab tests, `null` for a source that could not be read
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
@@ -59,7 +58,6 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-039: services started before Redis receive events; analytics is connected to the bus; Redis no longer evicts the event stream when its memory is full
 - OpenMRS no longer creates 50 fictitious patients on the first boot, and its health check allows 30 minutes
 - Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
-- CI: the unit job no longer fails on the MPI bus tests
 - DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
 - DEF-035: users can be managed from the admin dashboard
 - DEF-036: deactivating one user no longer archives every Odoo user
@@ -70,7 +68,6 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-027: a final radiology report can no longer be silently rewritten or sent back to DRAFT
 - DEF-028: a radiology report can no longer be signed with somebody else's name
 - DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (existing sites must give `service-account-ris-sa` the `internal-sync` realm role)
-- DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (delivery also needs a role for `ris-sa` that the hub accepts)
 - DEF-016: patients, lab orders, results, imaging studies and AI results that could not be delivered are retried, then recorded as failed, instead of being lost or audited "ok"
 - DEF-017: radiology reports reach OpenMRS with their text and under the right patient, once per report, addenda included; an unknown patient is a failure to retry
 - DEF-018: hl7 stores every inbound message and acknowledges what really happened (`AA` handled, `AE` failed, `AR` refused); ORU^R01 observations are no longer dropped; a message sent again is handled once
