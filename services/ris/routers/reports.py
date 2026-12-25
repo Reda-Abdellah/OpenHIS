@@ -114,7 +114,20 @@ def list_reports(status: str = ""):
         return rows_to_list(db.execute(sql, params).fetchall())
 
 
-@router.get("/order/{order_id}", dependencies=[Depends(require_roles("radiologist", "clinician", "admin"))])
+# internal-sync: the integration-hub reads the report back once notified.
+_can_read_report = Depends(require_roles("radiologist", "clinician", "admin", "internal-sync"))
+
+
+@router.get("/{report_id}", dependencies=[_can_read_report])
+def get_report(report_id: int):
+    with get_db() as db:
+        report = _full_report(db, "WHERE r.id=?", report_id)
+    if not report:
+        raise HTTPException(404, "Report not found")
+    return report
+
+
+@router.get("/order/{order_id}", dependencies=[_can_read_report])
 def get_by_order(order_id: int):
     with get_db() as db:
         report = _full_report(db, "WHERE r.order_id=?", order_id)
