@@ -1159,9 +1159,8 @@ patients; an older one is sent when it is next modified in OpenMRS.
   The hub now reports it, but the setting must be changed in OpenELIS.
 - OpenELIS writes neither a conclusion nor the values in its report: the tab
   shows the name, date and status of each test.
-- The FHIR store of the `laboratory` profile is in memory. After a restart the
-  lab tab says "could not load"; once OpenELIS has exported the patient again,
-  older results may still be missing.
+- Results written before DEF-053 was fixed are lost for the lab tab if the FHIR
+  store has restarted since.
 
 **Tests:** `tests/unit/integration-hub/test_openelis_patient_link.py`,
 `test_patient_context.py`, `test_hub_auth_gates.py::TestPatientContextGates`,
@@ -1214,8 +1213,6 @@ even to somebody signed in.
 create the realm role `platform-counts` and give it to `service-account-analytics-sa`.
 Zeros stored before this fix stay in the history (90 days) and in the CSV exports.
 **Remaining:**
-- The OpenELIS FHIR store is in memory: after it restarts, the two lab numbers
-  start again from 0.
 - AI jobs finished before this fix keep no duration; "Avg Duration" ignores them.
 - Nothing collects the Billing, MPI and turnaround numbers of the page.
 
@@ -1223,6 +1220,22 @@ Zeros stored before this fix stay in the history (90 days) and in the CSV export
 `tests/unit/analytics/test_collector.py`, `test_auth_roles.py` and `test_orders.py`
 (RIS), `test_pipelines_auth.py`, `test_jobs.py` and `test_runner_clinical.py`
 (ai-controller), `test_render_infra.py`; e2e S8.7.
+
+---
+
+### DEF-053 — A restart erases the laboratory results the platform reads  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation)*
+
+**Affected:** `compose/profiles/laboratory.yml`
+**Symptom:** after a restart of the server, the patient portal shows no laboratory
+result, the dashboard counts none, and results the hub had not read yet never reach
+OpenMRS.
+**Root cause:** `oe-fhir-store` kept its data in memory (H2). OpenELIS writes each
+result there once and does not write it again.
+**Fix:** the store uses the `hapi_fhir` database of the shared Postgres, which
+already existed, unused, and which `make backup` already covers. H2 in a file was
+tried and rejected: a hard stop lost the last writes.
+**Upgrade:** the store starts empty, as after any restart before this fix.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_openelis_results_survive_a_restart`
 
 ---
 

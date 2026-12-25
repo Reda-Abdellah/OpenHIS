@@ -82,6 +82,7 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - DEF-046: Keycloak starts with `compose/overrides/production.yml`
 - DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
 - DEF-049: the analytics dashboard shows "Unavailable" instead of 0 when a source cannot be read, reads its sources again, and opens for signed-in staff instead of answering 401, CSV downloads included. AI jobs store their duration (existing sites must create the realm role `platform-counts` and give it to `service-account-analytics-sa`)
+- DEF-053: laboratory results read by the hub, the patient portal and the dashboard survive a restart; the OpenELIS FHIR store uses the shared Postgres instead of memory
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
