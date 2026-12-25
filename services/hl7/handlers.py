@@ -301,8 +301,10 @@ def _update_status(msg_id: int, status: str, error: str = None):
         log.warning(f"Status update failed for msg {msg_id}: {e}")
 
 
-async def _handle(parsed: dict) -> tuple[str, str | None]:
+async def _handle(parsed: dict, unreadable: str | None) -> tuple[str, str | None]:
     """Run the handler. → (ACK code, reason of a failure or note on a success)"""
+    if unreadable:
+        return "AR", unreadable
     msg_type = parsed.get("msg_type")
     segments = parsed.get("_segments", [])
     if "MSH" not in segments:
@@ -325,11 +327,12 @@ async def _handle(parsed: dict) -> tuple[str, str | None]:
         return "AE", f"Internal error ({type(e).__name__})"
 
 
-async def receive(raw: str) -> Receipt:
+async def receive(raw: str, unreadable: str | None = None) -> Receipt:
     """Store an inbound message, handle it, and build its ACK.
 
     A message sent again keeps its row: it is only acknowledged if it was
-    already handled, and handled again otherwise.
+    already handled, and handled again otherwise. ``unreadable`` is the reason
+    why the text cannot be trusted: the message is then stored and refused.
     """
     try:
         parsed = hl7_parse(raw)
@@ -339,27 +342,29 @@ async def receive(raw: str) -> Receipt:
     msg_type   = parsed.get("msg_type") or "UNKNOWN"
     control_id = parsed.get("control_id", "")
 
+    def ack(code: str, text: str) -> str:
+        return build_ack(control_id, code, text, charset=parsed.get("charset", ""))
+
     lock = _in_progress.setdefault(control_id, asyncio.Lock())
     async with lock:
         try:
             msg_id, handled = _store_inbound(raw, parsed)
         except (sqlite3.Error, OSError) as e:
             log.error("Inbound message could not be stored: %s", e)
-            return Receipt(None, msg_type, "AE",
-                           build_ack(control_id, "AE", "Message could not be stored"))
+            return Receipt(None, msg_type, "AE", ack("AE", "Message could not be stored"))
         if handled:
             log.info("Message %s received again, already handled", msg_id)
             code, detail = "AA", None
         else:
-            code, detail = await _handle({**parsed, "_msg_id": msg_id})
+            code, detail = await _handle({**parsed, "_msg_id": msg_id}, unreadable)
             _update_status(msg_id, "processed" if code == "AA" else "error", detail)
 
     if code != "AA":
         log.error("Inbound message %s (%s) answered %s: %s", msg_id, msg_type, code, detail)
     text = f"{msg_type} accepted" if code == "AA" else detail
-    return Receipt(msg_id, msg_type, code, build_ack(control_id, code, text))
+    return Receipt(msg_id, msg_type, code, ack(code, text))
 
 
-async def dispatch(raw: str) -> str:
+async def dispatch(raw: str, unreadable: str | None = None) -> str:
     """MLLP entry point: message in, ACK out."""
-    return (await receive(raw)).ack
+    return (await receive(raw, unreadable)).ack
