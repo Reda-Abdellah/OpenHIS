@@ -13,6 +13,7 @@
   },
   "env": {
     "required": [
+      "KEYCLOAK_URL",
       "KEYCLOAK_TOKEN_URL",
       "KEYCLOAK_CLIENT_ID",
       "KEYCLOAK_CLIENT_SECRET"

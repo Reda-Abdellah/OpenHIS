@@ -193,6 +193,8 @@ services:
       MPI_BASE_URL: http://mpi:8007
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       ROOT_PATH: /hl7
+      KEYCLOAK_URL: http://keycloak:8080/keycloak
+      KEYCLOAK_REALM: openhis
       KEYCLOAK_TOKEN_URL: http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/token
       KEYCLOAK_CLIENT_ID: hl7-sa
       KEYCLOAK_CLIENT_SECRET: ${HL7_KC_CLIENT_SECRET:-hl7-sa-secret}
