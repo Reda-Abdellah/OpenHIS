@@ -197,8 +197,9 @@ class TestS9_PatientPortalRecord:
         assert r.status_code in (200, 201), f"store seed failed: {r.status_code} {r.text[:200]}"
 
     def test_s9_11_patient_reads_own_results_and_imaging(
-            self, portal_api, hub_api, ris_api, hub_client_secret):
-        owner, other = (self._new_patient(hub_client_secret) for _ in range(2))
+            self, portal_api, hub_api, ris_api, stack_secret):
+        secret = stack_secret("INTEGRATION_HUB_KC_CLIENT_SECRET", "integration-hub-sa-secret")
+        owner, other = (self._new_patient(secret) for _ in range(2))
         oe_id = self._openelis_id(hub_api, owner[0])
         self._openelis_id(hub_api, other[0])
 
@@ -256,32 +257,23 @@ class TestS9_PatientPortalRecord:
                 } == {"oe→hub", "ris→hub"}
 
 
-class TestS9_PatientPortalKnownGaps:
+class TestS9_PatientSession:
 
-    @pytest.mark.xfail(
-        reason="Full happy-path session flow (login → /me → logout) requires "
-               "an OpenMRS-resident patient with a known MRN + birthdate. "
-               "The integration-hub does not seed demo patients into OpenMRS "
-               "yet (DEF-006 redirect loop is resolved; OpenMRS write-back "
-               "is a separate gap). This test will auto-promote once a "
-               "deterministic demo identity is provisioned during stack "
-               "bootstrap.",
-        strict=False,
-    )
-    def test_s9_9_full_session_flow(self, portal_api):
-        # Demo MRNs are not deterministic across stack rebuilds, so this is
-        # gated on a future fixture that creates a real OpenMRS resident.
+    def test_s9_9_full_session_flow(self, portal_api, openmrs_patient):
         login = portal_api.post("/auth/login", json={
-            "mrn":       "100GEJ",          # OpenMRS demo Adam Everyman
-            "birthdate": "1925-04-08",
-        })
+            "mrn": openmrs_patient["mrn"], "birthdate": "1985-05-05"})
         assert login.status_code == 200, login.text
         token = login.json()["token"]
         hdrs = {"Authorization": f"Bearer {token}"}
 
         me = portal_api.get("/me", headers=hdrs)
-        assert me.status_code == 200
-        assert me.json().get("mrn") == "100GEJ"
+        assert me.status_code == 200, me.text
+        assert me.json()["mrn"] == openmrs_patient["mrn"]
+        # Every section answers: a 503 would mean OpenMRS refuses the portal (DEF-042).
+        for section in ("appointments", "diagnoses", "allergies"):
+            r = portal_api.get(f"/me/{section}", headers=hdrs)
+            assert r.status_code == 200, (section, r.text)
 
         out = portal_api.post("/auth/logout", headers=hdrs, json={"token": token})
         assert out.status_code == 200
+        assert portal_api.get("/me", headers=hdrs).status_code == 401
