@@ -12,11 +12,23 @@ Workflow under test:
     GET  /api/matching/candidates           → list pending (or any status)
 
     POST /api/matching/candidates/{id}/resolve
-                                            → set status to confirmed_match
-                                              or confirmed_no_match
+                                            → confirmed_no_match: close the pair
+                                            → confirmed_match: merge it into
+                                              surviving_id (DEF-022)
 """
+import os
+import sys
 import uuid
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
+
+_AUTH_DIR = str(Path(__file__).resolve().parents[2] / "auth")
+if _AUTH_DIR not in sys.path:
+    sys.path.insert(0, _AUTH_DIR)
+
+import harness  # noqa: E402
 
 
 def _new(client, **overrides):
@@ -170,7 +182,8 @@ def test_resolve_unknown_candidate_returns_404(client):
     assert r.status_code == 404
 
 
-def test_resolve_records_reviewer(client, db):
+def test_resolve_records_authenticated_reviewer(client, db):
+    """DEF-022: the reviewer is the caller, not a name typed in the body."""
     _new(client, firstname="John", lastname="Doe",
          birthdate="1980-01-01", sex="M", mrn="REV-A")
     _new(client, firstname="John", lastname="Doe",
@@ -184,5 +197,168 @@ def test_resolve_records_reviewer(client, db):
             "SELECT reviewed_by, reviewedat FROM match_candidates WHERE id=?",
             (cid,),
         ).fetchone()
-    assert row["reviewed_by"] == "bob"
+    assert row["reviewed_by"] == "dev"  # DEV_MODE identity, not "bob"
     assert row["reviewedat"]
+
+
+# ── DEF-022: confirming a duplicate merges it, under the caller's identity ────
+
+
+def _pair(client, prefix):
+    """Two identical patients and the pending candidate between them."""
+    a = _new(client, firstname="John", lastname="Doe", mrn=f"{prefix}-A")
+    b = _new(client, firstname="John", lastname="Doe", mrn=f"{prefix}-B")
+    client.post("/api/matching/run")
+    (cand,) = client.get("/api/matching/candidates").json()
+    return a, b, cand["id"]
+
+
+def _resolve(client, cid, decision="confirmed_match", headers=None, **body):
+    return client.post(f"/api/matching/candidates/{cid}/resolve",
+                       json={"decision": decision, **body}, headers=headers)
+
+
+def _active(client):
+    return {p["mrn"] for p in client.get("/api/patients").json()}
+
+
+@pytest.mark.parametrize("keep", ["A", "B"])
+def test_confirmed_match_merges_into_the_named_survivor(client, keep):
+    a, b, cid = _pair(client, "CM")
+    survivor, retired = (a, b) if keep == "A" else (b, a)
+    client.post("/api/crossref", json={
+        "master_id": retired["id"], "system": "openmrs", "system_id": "omrs-cm"})
+
+    r = _resolve(client, cid, surviving_id=survivor["id"])
+
+    assert r.status_code == 200, r.text
+    assert _active(client) == {survivor["mrn"]}
+    gone = client.get(f"/api/patients/{retired['id']}").json()
+    assert (gone["status"], gone["merged_into"]) == ("merged", survivor["id"])
+    kept = client.get(f"/api/patients/{survivor['id']}").json()
+    assert [x["system_id"] for x in kept["cross_references"]] == ["omrs-cm"]
+    (closed,) = client.get("/api/matching/candidates?status=confirmed_match").json()
+    assert (closed["id"], closed["reviewed_by"]) == (cid, "dev")
+
+
+def test_confirmed_match_announces_the_survivor_on_the_bus(client, monkeypatch):
+    import bus
+    a, _, cid = _pair(client, "CMB")
+    events = []
+    monkeypatch.setattr(bus, "publish", lambda t, p, **_: events.append((t, p["master_id"])))
+    _resolve(client, cid, surviving_id=a["id"])
+    assert events == [("patient.synced", a["id"])]
+
+
+@pytest.mark.parametrize("surviving_id", [None, "", "someone-else"])
+def test_confirmed_match_never_guesses_the_survivor(client, surviving_id):
+    *_, cid = _pair(client, "NS")
+    r = _resolve(client, cid, surviving_id=surviving_id)
+    assert r.status_code == 400
+    assert "surviving_id" in r.json()["detail"]
+    assert _active(client) == {"NS-A", "NS-B"}
+    assert len(client.get("/api/matching/candidates").json()) == 1  # still to review
+
+
+def test_pair_confirmed_before_the_fix_can_still_be_merged(client, db):
+    """Older versions set the status and left both records active."""
+    a, _, cid = _pair(client, "OLD")
+    with db() as conn:
+        conn.execute("UPDATE match_candidates SET status='confirmed_match' WHERE id=?", (cid,))
+    assert _resolve(client, cid, surviving_id=a["id"]).status_code == 200
+    assert _active(client) == {"OLD-A"}
+
+
+def test_merged_pair_cannot_be_declared_different(client):
+    a, _, cid = _pair(client, "UNDO")
+    _resolve(client, cid, surviving_id=a["id"])
+    assert _resolve(client, cid, "confirmed_no_match").status_code == 409
+    assert len(client.get("/api/matching/candidates?status=confirmed_match").json()) == 1
+
+
+def test_merge_moves_open_candidates_to_the_survivor(client):
+    """Three duplicates: the pairs left after a merge must stay resolvable."""
+    ids = {m: _new(client, firstname="John", lastname="Doe", mrn=m)["id"]
+           for m in ("TRI-A", "TRI-B", "TRI-C")}
+    client.post("/api/matching/run")
+    assert len(client.get("/api/matching/candidates").json()) == 3
+
+    client.post(f"/api/patients/{ids['TRI-A']}/merge", json={"merge_id": ids["TRI-B"]})
+
+    (left,) = client.get("/api/matching/candidates").json()
+    assert {left["mrn_a"], left["mrn_b"]} == {"TRI-A", "TRI-C"}
+    assert _resolve(client, left["id"], surviving_id=ids["TRI-A"]).status_code == 200
+    assert _active(client) == {"TRI-A"}
+
+
+def test_merge_keeps_an_earlier_not_same_decision(client):
+    ids = {m: _new(client, firstname="John", lastname="Doe", mrn=m)["id"]
+           for m in ("DEC-A", "DEC-B", "DEC-C")}
+    client.post("/api/matching/run")
+    (ac,) = [c for c in client.get("/api/matching/candidates").json()
+             if {c["mrn_a"], c["mrn_b"]} == {"DEC-A", "DEC-C"}]
+    _resolve(client, ac["id"], "confirmed_no_match")
+    client.post(f"/api/patients/{ids['DEC-A']}/merge", json={"merge_id": ids["DEC-B"]})
+    assert client.get("/api/matching/candidates").json() == []
+
+
+def test_concurrent_opposite_merges_keep_one_survivor(client, db):
+    """A into B and B into A at the same time: the second one must be refused."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    from routers.patients import merge_records
+    a, b, _ = _pair(client, "RACE")
+    with ThreadPoolExecutor(1) as pool:
+        with db() as conn:
+            merge_records(conn, a["id"], b["id"], "first")
+            second = pool.submit(client.post, f"/api/patients/{b['id']}/merge",
+                                 json={"merge_id": a["id"]})
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.5)  # waits for the first merge to commit
+        assert second.result(timeout=5).status_code == 404
+    assert _active(client) == {"RACE-A"}
+
+
+@pytest.fixture
+def real_auth(fresh_db):
+    """MPI on the test database with JWT validation enforced (no DEV_MODE)."""
+    env = {"ROOT_PATH": "", "REDIS_URL": "",
+           "MPI_DATABASE_URL": os.environ["MPI_DATABASE_URL"]}
+    with harness.isolated_service("mpi", env=env) as app:
+        client = TestClient(app)
+        client.headers.update(harness.auth_header(["admin"], username="setup"))
+        yield client
+
+
+def test_reviewer_and_merge_author_come_from_the_token(real_auth):
+    a, _, cid = _pair(real_auth, "TOK")
+    r = _resolve(real_auth, cid, surviving_id=a["id"], reviewed_by="someone-else",
+                 performed_by="someone-else",
+                 headers=harness.auth_header(["admin"], username="steward"))
+    assert r.status_code == 200, r.text
+    assert r.json()["reviewed_by"] == "steward"
+    (closed,) = real_auth.get("/api/matching/candidates?status=confirmed_match").json()
+    assert closed["reviewed_by"] == "steward"
+    (merged,) = real_auth.get("/api/audit?action=merged").json()
+    assert merged["performed_by"] == "steward"
+
+
+def test_merge_route_author_comes_from_the_token(real_auth):
+    a, b, _ = _pair(real_auth, "TOKM")
+    real_auth.post(f"/api/patients/{a['id']}/merge",
+                   json={"merge_id": b["id"], "performed_by": "someone-else"},
+                   headers=harness.auth_header(["admin"], username="steward"))
+    (merged,) = real_auth.get("/api/audit?action=merged").json()
+    assert merged["performed_by"] == "steward"
+
+
+def test_clinician_can_dismiss_but_not_merge(real_auth):
+    """Merging identities stays admin-only, whichever route is used."""
+    clinician = harness.auth_header(["clinician"], username="ward-doctor")
+    a, _, cid = _pair(real_auth, "CLI")
+    r = _resolve(real_auth, cid, surviving_id=a["id"], headers=clinician)
+    assert r.status_code == 403
+    assert _active(real_auth) == {"CLI-A", "CLI-B"}
+    assert len(real_auth.get("/api/matching/candidates").json()) == 1
+
+    r = _resolve(real_auth, cid, "confirmed_no_match", headers=clinician)
+    assert (r.status_code, r.json()["reviewed_by"]) == (200, "ward-doctor")
