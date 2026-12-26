@@ -16,6 +16,9 @@ http {
     resolver 127.0.0.11 valid=10s ipv6=off;
     resolver_timeout 2s;
 
+    # Type of the files that nginx serves itself: /session.js must be JavaScript.
+    include /etc/nginx/mime.types;
+
     js_import jwt from njs/jwt-auth.js;
     js_fetch_timeout 5s;
 
@@ -61,6 +64,8 @@ http {
     # ── Imaging profile upstreams ───────────────────────────────────────────────
     upstream orthanc       { zone orthanc 64k; server orthanc:8042 resolve; }
     upstream ohif          { zone ohif 64k; server ohif:80 resolve; }
+    # sub_filter cannot change a compressed page.
+    map $uri $orthanc_encoding { ~\.html$ ""; default $http_accept_encoding; }
     upstream ris           { zone ris 64k; server ris:8002 resolve; }
     upstream aicontroller  { zone aicontroller 64k; server ai-controller:8000 resolve; }
     upstream simulator     { zone simulator 64k; server simulator:8001 resolve; }
@@ -329,6 +334,9 @@ http {
             auth_request_set   $auth_roles $sent_http_x_remote_roles;
             proxy_set_header   X-Remote-User  $auth_user;
             proxy_set_header   X-Remote-Roles $auth_roles;
+            # Orthanc Explorer shows an empty list when it cannot read the images.
+            proxy_set_header   Accept-Encoding $orthanc_encoding;
+            sub_filter         '</body>' '<script src="/orthanc-errors.js"></script></body>';
             proxy_pass         http://orthanc/;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;

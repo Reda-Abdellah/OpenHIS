@@ -268,6 +268,8 @@ services:
       - ../infra/nginx/njs:/etc/nginx/njs:ro
       - ../infra/ohif/ai-panel.html:/usr/share/nginx/html/ai-panel.html:ro
       - ../infra/portal/index.html:/usr/share/nginx/html/index.html:ro
+      - ../infra/portal/session.js:/usr/share/nginx/html/session.js:ro
+      - ../infra/orthanc/orthanc-errors.js:/usr/share/nginx/html/orthanc-errors.js:ro
     depends_on:
       admin:
         condition: service_healthy
