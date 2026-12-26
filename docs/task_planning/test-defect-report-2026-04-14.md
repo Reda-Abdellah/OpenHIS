@@ -1690,6 +1690,19 @@ $KC delete clients/002d5c78-5a38-41d3-be09-88ba10e6af8b -r openhis
 
 ---
 
+### DEF-071 — Keycloak is always reported healthy  *(FIXED 2026-12-26 — validated on a local full stack)*
+
+**Affected:** `compose/base.yml`
+**Symptom:** `make health` says that Keycloak is healthy while it starts, and even when it
+crashes on its realm: nobody can sign in. OpenELIS, which waits for a healthy Keycloak, did
+not wait. In CI the smoke job passed, or not, by chance.
+**Root cause:** the health check was `/bin/true` (F#18, first point of T-23).
+**Fix:** the health check asks Keycloak for the `openhis` realm.
+**Existing sites:** `make up` recreates Keycloak once; users and passwords are kept.
+**Tests:** `tests/unit/platform/test_env_wiring.py`, `tests/smoke/test_stack_health.py`
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

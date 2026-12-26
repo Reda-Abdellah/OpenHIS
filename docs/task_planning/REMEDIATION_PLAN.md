@@ -1021,7 +1021,7 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 
 **Plan:**
 
-1. **Real healthcheck.** Replace `/bin/true` with:
+1. **Real healthcheck.** *Done 2026-12-26 in another way: DEF-071.* Replace `/bin/true` with:
    ```yaml
    healthcheck:
      test: ["CMD-SHELL", "curl -f http://localhost:8080/keycloak/health/ready || exit 1"]
