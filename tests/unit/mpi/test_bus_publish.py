@@ -110,10 +110,11 @@ def test_merge_publishes_patient_synced_for_survivor(client, published):
     r = client.post(f"/api/patients/{survivor['id']}/merge",
                     json={"merge_id": duplicate["id"]})
     assert r.status_code == 200
-    assert published == [
-        ("patient.synced",
-         {"master_id": survivor["id"], "mrn": "MRN-PUB-SURV", "source": "mpi"}),
-    ]
+    synced, (event, merged) = published
+    assert synced == ("patient.synced",
+                      {"master_id": survivor["id"], "mrn": "MRN-PUB-SURV", "source": "mpi"})
+    assert (event, merged["surviving_mrn"], merged["deprecated_mrn"]) == (
+        "patient.merged", "MRN-PUB-SURV", "MRN-PUB-DUP")
 
 
 @requires_pg

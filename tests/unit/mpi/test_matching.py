@@ -15,6 +15,10 @@ Workflow under test:
                                             → confirmed_no_match: close the pair
                                             → confirmed_match: merge it into
                                               surviving_id (DEF-022)
+
+    POST /api/matching/requests             → another system says that two
+                                              patients are one: queue the pair,
+                                              merge nothing (DEF-021)
 """
 import os
 import sys
@@ -255,10 +259,12 @@ def test_confirmed_match_merges_into_the_named_survivor(client, keep):
 def test_confirmed_match_announces_the_survivor_on_the_bus(client, monkeypatch):
     import bus
     a, _, cid = _pair(client, "CMB")
-    events = []
-    monkeypatch.setattr(bus, "publish", lambda t, p, **_: events.append((t, p["master_id"])))
+    events = {}
+    monkeypatch.setattr(bus, "publish", lambda t, p, **_: events.update({t: p}))
     _resolve(client, cid, surviving_id=a["id"])
-    assert events == [("patient.synced", a["id"])]
+    assert events["patient.synced"]["master_id"] == a["id"]
+    assert events["patient.merged"]["surviving_mrn"] == "CMB-A"
+    assert events["patient.merged"]["deprecated_mrn"] == "CMB-B"
 
 
 @pytest.mark.parametrize("surviving_id", [None, "", "someone-else"])
@@ -373,3 +379,126 @@ def test_clinician_can_dismiss_but_not_merge(real_auth):
 
     r = _resolve(real_auth, cid, "confirmed_no_match", headers=clinician)
     assert (r.status_code, r.json()["reviewed_by"]) == (200, "ward-doctor")
+
+
+# ── DEF-021: a merge asked by another system is reviewed, never applied ───────
+
+
+def _request(client, surviving="REQ-A", retired="REQ-B", headers=None):
+    return client.post("/api/matching/requests", headers=headers, json={
+        "surviving_mrn": surviving, "retired_mrn": retired, "requested_by": "EHR"})
+
+
+def _two(client, **second):
+    """Two patients that the matcher alone would not bring together."""
+    a = _new(client, firstname="Jane", lastname="Doe", mrn="REQ-A")
+    b = _new(client, **{"firstname": "Karim", "lastname": "Haddad",
+                        "birthdate": "1955-06-07", "mrn": "REQ-B", **second})
+    return a, b
+
+
+def test_requested_merge_waits_for_a_person(client, monkeypatch):
+    import bus
+    a, b = _two(client)
+    events = []
+    monkeypatch.setattr(bus, "publish", lambda t, p, **_: events.append(t))
+
+    r = _request(client)
+
+    assert (r.status_code, r.json()["status"]) == (201, "pending"), r.text
+    assert _active(client) == {"REQ-A", "REQ-B"}
+    assert events == []
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert cand["requested_by"] == "EHR"
+    assert cand["requested_survivor"] == a["id"]
+    assert cand["score"] < 0.75  # the reviewer sees that they look different
+    (entry,) = client.get("/api/audit?action=merge-requested").json()
+    assert entry["master_id"] == a["id"]
+
+    assert _resolve(client, cand["id"], surviving_id=a["id"]).status_code == 200
+    assert _active(client) == {"REQ-A"}
+
+
+def test_requested_pairs_come_first(client):
+    _pair(client, "SCAN")
+    _two(client)
+    _request(client)
+    first, second = client.get("/api/matching/candidates").json()
+    assert first["requested_by"] == "EHR" and second["requested_by"] is None
+    assert first["score"] < second["score"]
+
+
+def test_request_joins_the_pair_already_found_by_the_scan(client):
+    a, _, cid = _pair(client, "DUP")
+    for _ in range(2):  # and asking twice changes nothing
+        assert _request(client, "DUP-A", "DUP-B").json()["status"] == "pending"
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert (cand["id"], cand["requested_survivor"]) == (cid, a["id"])
+
+
+def test_request_reopens_a_pair_marked_as_different(client):
+    """A person decides again, and the earlier decision stays in the audit log."""
+    _, _, cid = _pair(client, "AGAIN")
+    _resolve(client, cid, "confirmed_no_match")
+    _request(client, "AGAIN-A", "AGAIN-B")
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert (cand["id"], cand["reviewed_by"], cand["reviewedat"]) == (cid, None, None)
+    (entry,) = client.get("/api/audit?action=merge-requested").json()
+    assert "confirmed_no_match" in entry["details"] and "dev" in entry["details"]
+
+
+@pytest.mark.parametrize("surviving,retired", [("REQ-A", "REQ-B"), ("REQ-B", "REQ-A")])
+def test_request_for_patients_already_merged_changes_nothing(client, surviving, retired):
+    a, b = _two(client)
+    client.post(f"/api/patients/{a['id']}/merge", json={"merge_id": b["id"]})
+    r = _request(client, surviving, retired)
+    assert (r.status_code, r.json()["status"]) == (200, "already_merged")
+    assert client.get("/api/matching/candidates").json() == []
+
+
+def test_request_applies_to_the_record_a_patient_was_merged_into(client):
+    a, b = _two(client)
+    c = _new(client, firstname="Li", lastname="Wei", mrn="REQ-C")
+    client.post(f"/api/patients/{c['id']}/merge", json={"merge_id": b["id"]})
+    assert _request(client).json()["status"] == "pending"
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert {cand["mrn_a"], cand["mrn_b"]} == {"REQ-A", "REQ-C"}
+
+
+@pytest.mark.parametrize("surviving,retired", [("REQ-A", "NOBODY"), ("NOBODY", "REQ-A")])
+def test_request_for_an_unknown_patient_is_refused(client, surviving, retired):
+    _two(client)
+    assert _request(client, surviving, retired).status_code == 404
+    assert client.get("/api/matching/candidates").json() == []
+
+
+def test_a_request_survives_the_merge_of_one_of_its_patients(client):
+    """The pair moves to the surviving record with what was asked."""
+    a, b = _two(client)
+    c = _new(client, firstname="Li", lastname="Wei", mrn="REQ-C")
+    _request(client)
+    client.post(f"/api/patients/{c['id']}/merge", json={"merge_id": a["id"]})
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert {cand["mrn_a"], cand["mrn_b"]} == {"REQ-B", "REQ-C"}
+    assert (cand["requested_by"], cand["requested_survivor"]) == ("EHR", c["id"])
+
+
+def test_a_request_is_not_lost_when_it_joins_a_pair_marked_as_different(client):
+    a, b = _two(client)
+    c = _new(client, firstname="Karim", lastname="Haddad", birthdate="1955-06-07", mrn="REQ-C")
+    client.post("/api/matching/run")
+    (bc,) = client.get("/api/matching/candidates").json()
+    _resolve(client, bc["id"], "confirmed_no_match")
+    _request(client, "REQ-A", "REQ-B")
+    client.post(f"/api/patients/{c['id']}/merge", json={"merge_id": a["id"]})
+    (cand,) = client.get("/api/matching/candidates").json()
+    assert (cand["id"], cand["requested_by"]) == (bc["id"], "EHR")
+
+
+@pytest.mark.parametrize("roles,expected", [
+    (["internal-sync"], 201), (["clinician"], 403), (["patient"], 403)])
+def test_staff_cannot_request_merges(real_auth, roles, expected):
+    _two(real_auth)
+    r = _request(real_auth, headers=harness.auth_header(roles, username="hl7"))
+    assert r.status_code == expected
+    assert _active(real_auth) == {"REQ-A", "REQ-B"}
