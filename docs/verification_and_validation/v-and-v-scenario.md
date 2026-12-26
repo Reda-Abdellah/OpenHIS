@@ -117,6 +117,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.6 | **OpenELIS FHIR** `GET /OpenELIS-Global/fhir/R4/Patient?identifier=…` | Bundle ≥ 1 entry | Empty bundle (DEF-006 resolved 2026-04-19 — redirect loop gone) |
 | S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
+| S1.9 | Create a patient in OpenMRS, wait for the hub, read its audit | Row `omrs→odoo` with `status=ok`; self-skips without the `erp` profile | `failed` or `retry_scheduled` (DEF-065) |
 
 ---
 
@@ -163,6 +164,7 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.6 | AI Controller `/api/jobs` gains a `poc-xray` CR job within 12 s | 1 job appears | Not auto-triggered |
 | S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
 | S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
+| S3.9 | `GET /ohif/`, then every script and style that the page names | All 200, none of them HTML | 404, or the portal page instead of a script: the viewer is blank (DEF-062) |
 
 ---
 

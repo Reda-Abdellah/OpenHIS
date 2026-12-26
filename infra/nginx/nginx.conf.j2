@@ -300,7 +300,9 @@ http {
 
 {% if 'imaging' in active_profiles %}
         # ── Imaging: Orthanc + OHIF + RIS + AI ─────────────────────────────────
-        location ~ ^/(app-config\.js|init-service-worker\.js|app\.bundle.*|assets/|[0-9]+\.bundle\..*|[0-9]+\.css)$ {
+        # The viewer asks for its files at the root of the site. Not sw.js: a
+        # service worker there would control every application.
+        location ~ ^/(app-config\.js|init-service-worker\.js|[A-Za-z0-9-]+\.bundle\..*|(assets|ort|dicom-microscopy-viewer)/.*)$ {
             proxy_pass http://ohif;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
