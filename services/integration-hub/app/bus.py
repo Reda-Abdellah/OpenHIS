@@ -26,11 +26,12 @@ from openhis_sdk.bus import MAXLEN as BUS_MAXLEN
 from app.config import REDIS_URL
 
 STREAM = "openhis:events"
-CONSUMER_GROUPS = ["mpi", "analytics", "hl7", "ai-controller"]
+CONSUMER_GROUPS = ["mpi", "analytics", "hl7", "ai-controller", "integration-hub", "ris"]
 
 log = logging.getLogger("hub.bus")
 
 _client: aioredis.Redis | None = None
+_groups_ready = False
 
 
 async def get_client() -> aioredis.Redis:
@@ -41,7 +42,13 @@ async def get_client() -> aioredis.Redis:
 
 
 async def ensure_stream() -> None:
-    """Create stream and consumer groups if they don't exist yet."""
+    """Create stream and consumer groups if they don't exist yet.
+
+    The groups start at id 0, whereas a service creating its own starts at the
+    end of the stream: without this, an event published before a service's
+    first start never reaches it.
+    """
+    global _groups_ready
     if not REDIS_URL:
         return
     try:
@@ -57,6 +64,7 @@ async def ensure_stream() -> None:
             except aioredis.ResponseError as e:
                 if "BUSYGROUP" not in str(e):
                     raise
+        _groups_ready = True
     except Exception as exc:
         log.warning("Bus init failed (Redis may be unavailable): %s", exc)
 
@@ -69,6 +77,8 @@ async def publish(event_type: str, payload: dict[str, Any], source: str = "integ
     """
     if not REDIS_URL:
         return None
+    if not _groups_ready:   # Redis was not reachable when the hub started
+        await ensure_stream()
     try:
         r = await get_client()
         entry_id = await r.xadd(

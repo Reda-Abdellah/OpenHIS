@@ -71,7 +71,7 @@ services:
     restart: "no"
 
   openmrs:
-    image: openmrs/openmrs-reference-application-3-backend:nightly
+    image: openmrs/openmrs-reference-application-3-backend:nightly@sha256:4979c6e69f0aca7387ef9838f2206f7ce4ed16c81e375f28ae4417147a73cb6b
     depends_on:
       openmrs-db:
         condition: service_healthy
@@ -88,24 +88,28 @@ services:
       OMRS_ADMIN_USER_PASSWORD: ${OPENMRS_PASSWORD:-Admin123}
     volumes:
       - openmrs-data:/openmrs/data
-      - ../infra/openmrs/modules/oauth2login-1.5.0.omod:/openmrs/data/modules/oauth2login-1.5.0.omod:ro
+      - ../infra/openmrs/modules/oauth2login-1.5.0.omod:/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod:ro
       # Mask out the authentication module shipped by the base image — it conflicts
       # with oauth2login (dual-registration causes DaemonToken null bug).
-      # An empty file prevents the entrypoint from loading the real module.
-      - ../infra/openmrs/modules/authentication-2.2.0.omod.disabled:/openmrs/distribution/openmrs_modules/authentication-2.2.0.omod:ro
+      # An empty file prevents the entrypoint from loading the real module. The
+      # name must be the one in the pinned image: check it when moving the image
+      # (docker run --rm --entrypoint ls <image> /openmrs/distribution/openmrs_modules).
+      - ../infra/openmrs/modules/authentication.omod.disabled:/openmrs/distribution/openmrs_modules/authentication-2.6.0.omod:ro
       - ../infra/openmrs/oauth2.properties:/openmrs/data/oauth2.properties:ro
-      - ../infra/openmrs/openmrs-runtime.properties:/openmrs/data/openmrs-runtime.properties:ro
+      # No fictitious patients in a real medical record.
+      - ../infra/openmrs/globalproperties-no-demo-patients.xml:/openmrs/distribution/openmrs_config/globalproperties/referenceapplication-showcase/globalproperties-showcase.xml:ro
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8080/openmrs/health/started"]
       interval: 30s
       timeout: 10s
-      retries: 20
+      # The first boot takes 10 minutes on a fast machine: allow 30.
+      retries: 54
       start_period: 180s
 
   openmrs-frontend:
-    image: openmrs/openmrs-reference-application-3-frontend:nightly
+    image: openmrs/openmrs-reference-application-3-frontend:nightly@sha256:cf91bcb407bbeee5f29cc73dc11d1221e4813cfd1b370d429845b778233d555f
     volumes:
       - ../infra/openmrs/spa-config.json:/usr/share/nginx/html/config.json:ro
     depends_on:

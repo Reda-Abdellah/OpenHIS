@@ -23,6 +23,7 @@ volumes:
   hl7-data:
   hub-audit:
   redis-data:
+  keycloak-data:
 
 services:
 
@@ -55,13 +56,15 @@ services:
       POSTGRES_DB: orthanc
       POSTGRES_USER: ${POSTGRES_USER:-orthanc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orthanc}
+      # Read by init-databases.sh to create the role the mpi service uses.
+      MPI_DB_PASS: ${MPI_DB_PASS:-mpi}
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ../infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc} -d orthanc"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -70,7 +73,7 @@ services:
   # FastAPI service: users, config, service health, audit log, announcements.
   # UI:      http://localhost/admin/
   # Health:  http://localhost/admin/api/health
-  # Default credentials: admin / admin123 (override with ADMIN_USER / ADMIN_PASS)
+  # Login: the Keycloak user "admin", password = ADMIN_PASS (.env) at first boot
   admin:
     build:
       context: ${PWD}
@@ -151,6 +154,9 @@ services:
       KEYCLOAK_AUDIENCE: openhis-platform
       ODOO_ADMIN_PASS: ${ODOO_ADMIN_PASS:-admin}
       POLL_INTERVAL_S: "60"
+      # Lets the hub tell a module that is down (retry, record as failed) from
+      # one this deployment does not run (nothing to deliver there).
+      OPENHIS_PROFILES: ${OPENHIS_PROFILES:-}
       AUDIT_DB_PATH: /data/hub-audit.db
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       MPI_URL: http://mpi:8007
@@ -188,6 +194,8 @@ services:
       MPI_BASE_URL: http://mpi:8007
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       ROOT_PATH: /hl7
+      KEYCLOAK_URL: http://keycloak:8080/keycloak
+      KEYCLOAK_REALM: openhis
       KEYCLOAK_TOKEN_URL: http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/token
       KEYCLOAK_CLIENT_ID: hl7-sa
       KEYCLOAK_CLIENT_SECRET: ${HL7_KC_CLIENT_SECRET:-hl7-sa-secret}
@@ -223,6 +231,8 @@ services:
       KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
       KC_PROXY: edge
     volumes:
+      # Users, passwords and settings changed after the first import live here.
+      - keycloak-data:/opt/keycloak/data
       - ../infra/keycloak/openhis-realm.json:/opt/keycloak/data/import/openhis-realm.json:ro
     networks: [openhis-net]
     restart: unless-stopped
@@ -259,5 +269,9 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
-    networks: [openhis-net]
+    networks:
+      openhis-net:
+        # Fixed, outside the range Docker hands out first: OpenELIS reaches
+        # http://localhost/keycloak here (compose/profiles/laboratory.yml).
+        ipv4_address: 172.28.255.80
     restart: unless-stopped

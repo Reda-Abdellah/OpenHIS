@@ -141,6 +141,24 @@
         "attributes": {}
       },
       {
+        "id": "5b0a6a3e-6c0f-4c55-9f0e-2d7a1c9e4b61",
+        "name": "platform-counts",
+        "description": "Read totals without any patient data, for the dashboards (analytics service account only)",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "f9167cbc-24f3-46ba-a73c-b33d63b6ec05",
+        "attributes": {}
+      },
+      {
+        "id": "c03ed369-ef3a-44c4-b47d-464f81a9b296",
+        "name": "patient-context",
+        "description": "Read one patient's lab reports and imaging through the integration hub (patient portal service account only)",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "f9167cbc-24f3-46ba-a73c-b33d63b6ec05",
+        "attributes": {}
+      },
+      {
         "id": "93ff418a-3dfc-45c6-8c27-7c1125f6c93b",
         "name": "radiologist",
         "description": "Radiology staff",
@@ -541,11 +559,9 @@
       "totp": false,
       "credentials": [
         {
-          "id": "cd1fec0c-a921-49b0-945e-78d6d5a1b0cf",
           "type": "password",
-          "createdDate": 1774956420297,
-          "secretData": "{\"value\":\"F1sxNVkqzrr6ziqCAELPT5RvSTgGEqMLfrDuN/dm4NfK1A9AJvwO24QNq0wNkKqjFo5TSDeDcxdG+SMInO8CQw==\",\"salt\":\"vj4CwkhD+va7xZ6kIkHS1Q==\",\"additionalParameters\":{}}",
-          "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}"
+          "value": {{ ADMIN_PASS | tojson }},
+          "temporary": false
         }
       ],
       "disableableCredentialTypes": [],
@@ -568,43 +584,6 @@
       "groups": []
     },
     {
-      "id": "bf05348d-42b7-4caa-827a-6bc1f9eb878f",
-      "username": "rekm",
-      "email": "rekm@openhis.local",
-      "emailVerified": true,
-      "createdTimestamp": 1774956446475,
-      "enabled": true,
-      "totp": false,
-      "credentials": [
-        {
-          "id": "d5d4a662-8dbd-479e-a96e-67e1ed405536",
-          "type": "password",
-          "userLabel": "My password",
-          "createdDate": 1774957005825,
-          "secretData": "{\"value\":\"kBx3r352WeFhLVZMxlLErLGi3kx+SohK0GOx944z8Tn33YiY7lhtHNwbpOxoZD/az8IQfPAA+3AL3OFiCc5blg==\",\"salt\":\"ubLucqiVnODv1Bz3CxGmdw==\",\"additionalParameters\":{}}",
-          "credentialData": "{\"hashIterations\":210000,\"algorithm\":\"pbkdf2-sha512\",\"additionalParameters\":{}}"
-        }
-      ],
-      "disableableCredentialTypes": [],
-      "requiredActions": [
-        "UPDATE_PASSWORD"
-      ],
-      "realmRoles": [
-        "uma_authorization",
-        "admin",
-        "lab-tech",
-        "offline_access",
-        "patient",
-        "pharmacist",
-        "clinician",
-        "default-roles-openhis",
-        "internal-sync",
-        "radiologist"
-      ],
-      "notBefore": 0,
-      "groups": []
-    },
-    {
       "id": "b764a8d1-cca2-470a-9dd3-93b58b11553b",
       "username": "service-account-analytics-sa",
       "emailVerified": false,
@@ -616,7 +595,8 @@
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "realmRoles": [
-        "default-roles-openhis"
+        "default-roles-openhis",
+        "platform-counts"
       ],
       "notBefore": 0,
       "groups": []
@@ -671,6 +651,13 @@
       "realmRoles": [
         "default-roles-openhis"
       ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "view-realm"
+        ]
+      },
       "notBefore": 0,
       "groups": []
     },
@@ -704,7 +691,8 @@
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "realmRoles": [
-        "default-roles-openhis"
+        "default-roles-openhis",
+        "patient-context"
       ],
       "notBefore": 0,
       "groups": []
@@ -721,7 +709,8 @@
       "disableableCredentialTypes": [],
       "requiredActions": [],
       "realmRoles": [
-        "default-roles-openhis"
+        "default-roles-openhis",
+        "internal-sync"
       ],
       "notBefore": 0,
       "groups": []
@@ -1432,7 +1421,7 @@
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
-        "*"
+        "http://localhost/*"
       ],
       "webOrigins": [
         "+"
@@ -1826,7 +1815,7 @@
       "id": "00bcaf44-b944-4185-b440-e5ba03a790b8",
       "clientId": "patient-portal-sa",
       "name": "Patient Portal (service account)",
-      "description": "Service account for Patient Portal — backend FHIR calls to OpenMRS/OpenELIS",
+      "description": "Service account for Patient Portal — backend FHIR calls to OpenMRS, patient reads through the integration hub",
       "surrogateAuthRequired": false,
       "enabled": true,
       "alwaysDisplayInConsole": false,

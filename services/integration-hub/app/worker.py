@@ -1,34 +1,37 @@
 """
-Background polling worker with retry queue and audit log.
+Background polling worker.
 
 Runs a continuous loop every POLL_INTERVAL_S seconds:
-  1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR
-  2. Lab order routing: OpenMRS ServiceRequest → OpenELIS ServiceRequest
+  1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo
+  2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS, or RIS
   3. Result routing:    OpenELIS DiagnosticReport → OpenMRS DiagnosticReport
+  4. Retries:           items of any origin whose back-off has elapsed
 
-Failed items are placed on a retry queue with exponential back-off
-(BASE_BACKOFF_S × 2^(attempt-1), up to MAX_RETRY_ATTEMPTS attempts).
-Every event — success or failure — is written to the SQLite audit log.
+Each cycle reads the latest items and skips the ones already delivered (Redis
+sets) or already waiting in the retry queue. An item is marked as delivered only
+once its target accepted it. Audit rows and retries are handled by app.delivery.
+Orders cannot be read newest first: they are read from the last one seen.
 """
 import asyncio
 import logging
 import time
-from collections import deque
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Awaitable, Callable
 
 import redis.asyncio as aioredis
 
-from app.config import POLL_INTERVAL_S, REDIS_URL
-from app.services import openmrs, openelis, odoo
-from app.db import audit
-from app import bus
+from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
+from app.services import odoo, openelis, openmrs, patient_mrn
+from app.db import audit, retry_queue
+from app import bus, delivery
+from app.delivery import Route
+from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
 
 log = logging.getLogger("hub.worker")
 
-# Redis-backed dedup sets with 7-day TTL — survive restarts.
-# Falls back to in-memory sets when REDIS_URL is not configured.
+# Redis sets of what was delivered, with a 7-day TTL — survive restarts.
+# Without REDIS_URL nothing is remembered and every cycle sends again.
 _DEDUP_TTL = 7 * 24 * 3600   # 7 days in seconds
 _redis: aioredis.Redis | None = None
 
@@ -40,28 +43,30 @@ def _get_redis() -> aioredis.Redis | None:
     return _redis
 
 
-async def _dedup_check(key: str, value: str) -> bool:
-    """Return True if value is already in the Redis dedup set; add it if not."""
+async def _is_delivered(key: str, value: str) -> bool:
+    """True if value is in the delivered set. Raises if Redis is down: sending
+    without knowing would create duplicates."""
     r = _get_redis()
     if r is None:
-        return False   # no Redis — always process (upserts are idempotent)
+        return False
     full_key = f"hub:dedup:{key}"
-    added = await r.sadd(full_key, value)
+    # Keep the set alive as long as its items are still listed upstream.
     await r.expire(full_key, _DEDUP_TTL)
-    return added == 0   # 0 means value already existed
+    return bool(await r.sismember(full_key, value))
 
 
-def _extract_mrn(fhir_patient: dict) -> str:
-    """Extract MRN from FHIR Patient identifier array."""
-    for ident in fhir_patient.get("identifier", []):
-        type_code = (
-            ident.get("type", {})
-            .get("coding", [{}])[0]
-            .get("code", "")
-        )
-        if type_code in ("MR", "MRN") or not type_code:
-            return ident.get("value", "")
-    return ""
+async def _mark_delivered(key: str, value: str) -> None:
+    r = _get_redis()
+    if r is None:
+        return
+    full_key = f"hub:dedup:{key}"
+    try:
+        await r.sadd(full_key, value)
+        await r.expire(full_key, _DEDUP_TTL)
+    except Exception as exc:
+        # The write itself is done; failing here would make it a retry.
+        log.error("%s/%s delivered but not marked, it may be sent twice: %s",
+                  key, value, exc)
 
 
 def _patient_demographics(fhir_patient: dict) -> dict:
@@ -74,203 +79,264 @@ def _patient_demographics(fhir_patient: dict) -> dict:
         "sex":       fhir_patient.get("gender"),
     }
 
-# Retry queue: (next_retry_at, coro_factory, resource_type, resource_id, direction, attempts)
-_retry_queue: deque = deque()
-MAX_RETRY_ATTEMPTS = 5
-BASE_BACKOFF_S     = 15
+
+async def _register_patient(p: dict, oe_id: str | None) -> None:
+    """Announce the patient to the MPI, whose bus consumer does the upsert.
+
+    Full demographics are included so MPI can create or update the master
+    record without any direct HTTP call back to this service.
+    """
+    demo = _patient_demographics(p)
+    published = await bus.publish("patient.registered", {
+        "omrs_id":   p.get("id", ""),
+        "oe_id":     oe_id,
+        "mrn":       patient_mrn(p),
+        "firstname": demo["firstname"],
+        "lastname":  demo["lastname"],
+        "birthdate": demo["birthdate"],
+        "sex":       demo["sex"],
+    })
+    if published:
+        await _mark_delivered("patients-mpi", p.get("id", ""))
 
 
-def _schedule_retry(
-    coro_factory: Callable,
-    resource_type: str,
-    resource_id: str,
-    direction: str,
-    attempts: int,
-) -> None:
-    backoff = BASE_BACKOFF_S * (2 ** (attempts - 1))
-    _retry_queue.append(
-        (time.monotonic() + backoff, coro_factory,
-         resource_type, resource_id, direction, attempts)
-    )
-    log.info(
-        "Retry scheduled for %s/%s in %ds (attempt %d)",
-        resource_type, resource_id, backoff, attempts,
-    )
+# ── routes ────────────────────────────────────────────────────────────────────
+# send() looks the adapter up at call time, on_delivered() marks first: a crash
+# after that loses an event at worst, not the "already sent" information.
 
+async def _patient_in_openelis(pid: str, p: dict, oe_id: str) -> None:
+    await _mark_delivered("patients", pid)
+    await _register_patient(p, oe_id)
+
+
+async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
+    await _mark_delivered("patients-odoo", pid)
+    await bus.publish("odoo.patient.synced", {
+        "omrs_id":  pid,
+        "odoo_id":  odoo_id,
+        "mrn":      patient_mrn(p),
+    })
+
+
+# Where an order goes, by the class OpenMRS gives to what is ordered:
+# (profile, delivery route).
+_DEPARTMENTS = {
+    "Test":   ("laboratory", "lab-orders"),
+    "LabSet": ("laboratory", "lab-orders"),
+    "Radiology/Imaging Procedure": ("imaging", "imaging-orders"),
+}
+
+
+async def _read_order(sr: dict) -> tuple[str, str]:
+    concept = (await openmrs.get_order(sr["id"]))["concept"]
+    return concept["display"], concept["conceptClass"]["name"]
+
+
+async def _route_order(oid: str, sr: dict, concept: tuple[str, str]) -> None:
+    name, concept_class = concept
+    profile, route = _DEPARTMENTS.get(concept_class, (None, None))
+    if profile and not is_deployed(profile):
+        return
+    refused = None
+    if not route:
+        refused = f"OpenMRS classes it as {concept_class}, which no department takes"
+    elif route == "lab-orders" and not any(
+            c.get("system") == "http://loinc.org" for c in sr["code"]["coding"]):
+        # This class also holds what no laboratory does, such as an ECG.
+        refused = "it has no LOINC code, by which OpenELIS knows its tests"
+    if refused:
+        await audit.log_event("order_not_routed", "ServiceRequest", oid, "omrs→hub",
+                              "not_supported", f"{name}: {refused}")
+    else:
+        await delivery.deliver(route, oid, sr)
+    await _mark_delivered("orders", oid)
+
+
+async def _check_still_active(sr: dict) -> None:
+    """A retry can come days after the order."""
+    if (await openmrs.get_resource("ServiceRequest", sr["id"]))["status"] != "active":
+        raise delivery.NotSupported("this order is no longer active in OpenMRS")
+
+
+async def _send_lab_order(sr: dict) -> str:
+    await _check_still_active(sr)
+    if (await openmrs.get_order(sr["id"]))["urgency"] == "STAT":
+        sr = {**sr, "priority": "stat"}
+    openmrs_id = sr["subject"]["reference"].split("/")[-1]
+    try:
+        patient_id = await openelis.get_linked_patient_id(openmrs_id)
+    except LookupError:
+        # Not among the patients polled lately, maybe: the retry will find it.
+        await _deliver_new("patients", await openmrs.get_resource("Patient", openmrs_id))
+        raise
+    return await openelis.put_service_request(sr, patient_id)
+
+
+async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:
+    state.orders_synced += 1
+    await bus.publish("lab_order.routed", {
+        "omrs_id": oid,
+        "oe_id": oe_id,
+    })
+
+
+async def _send_imaging_order(sr: dict) -> str | None:
+    """The RIS takes its orders from the bus: the event is the delivery."""
+    await _check_still_active(sr)
+    order   = await openmrs.get_order(sr["id"])
+    patient = await openmrs.get_resource("Patient", sr["subject"]["reference"].split("/")[-1])
+    return await bus.publish("imaging_order.routed", to_imaging_order_event(sr, order, patient))
+
+
+async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
+    state.orders_synced += 1
+
+
+async def _send_result(dr: dict) -> bool:
+    openmrs_id = await openelis.get_openmrs_id(dr)
+    # OpenMRS accepts a report about a patient it does not have, and files it
+    # under nobody.
+    await openmrs.get_resource("Patient", openmrs_id)
+    return await openmrs.post_diagnostic_report(
+        {**dr, "subject": {"reference": f"Patient/{openmrs_id}"}})
+
+
+async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
+    await _mark_delivered("reports", rid)
+    await bus.publish("lab_result.ready", {
+        "oe_id": rid,
+        "subject": dr.get("subject", {}).get("reference"),
+    })
+
+
+# The keys double as names of the "hub:dedup:*" delivered sets.
+delivery.ROUTES.update({
+    "patients": Route(
+        "Patient", "omrs→oe", "patient_synced", "patient_sync_failed",
+        lambda p: openelis.upsert_patient(p), _patient_in_openelis),
+    "patients-odoo": Route(
+        "Patient", "omrs→odoo", "patient_synced", "patient_sync_failed",
+        lambda p: odoo.upsert_patient(p), _patient_in_odoo),
+    "orders": Route(
+        "ServiceRequest", "omrs→hub", None, "order_not_routed", _read_order, _route_order),
+    "lab-orders": Route(
+        "ServiceRequest", "omrs→oe", "order_routed", "order_route_failed",
+        _send_lab_order, _order_in_openelis),
+    "imaging-orders": Route(
+        "ServiceRequest", "omrs→ris", "order_routed", "order_route_failed",
+        _send_imaging_order, _order_in_ris),
+    "reports": Route(
+        "DiagnosticReport", "oe→omrs", "result_routed", "result_route_failed",
+        _send_result, _result_in_openmrs),
+})
+
+
+async def _deliver_new(kind: str, item: dict) -> bool:
+    """Deliver a polled item unless it was already sent or awaits a retry."""
+    rid = item.get("id", "")
+    if await _is_delivered(kind, rid) or await retry_queue.refresh(kind, rid, item):
+        return False
+    return await delivery.deliver(kind, rid, item)
+
+
+# ── poll stages ───────────────────────────────────────────────────────────────
 
 async def _sync_patients() -> int:
-    patients = await openmrs.get_recent_patients()
     count = 0
-    for p in patients:
-        pid = p.get("id", "")
-        if await _dedup_check("patients", pid):
-            continue
-
-        mrn  = _extract_mrn(p)
-        demo = _patient_demographics(p)
-
-        # ── 1. OpenELIS sync — primary; failure triggers retry
-        oe_id = None
-        try:
-            oe_id = await openelis.upsert_patient(p)
-            if oe_id:
-                count += 1
-                await audit.log_event(
-                    "patient_synced", "Patient", pid, "omrs→oe", "ok",
-                )
-        except Exception as exc:
-            await audit.log_event(
-                "patient_sync_failed", "Patient", pid, "omrs→oe", "failed",
-                str(exc),
-            )
-            _schedule_retry(
-                lambda _p=p: openelis.upsert_patient(_p),
-                "Patient", pid, "omrs→oe", 1,
-            )
-
-        # ── 2. Publish enriched event — MPI bus consumer handles the upsert.
-        #       Full demographics are included so MPI can create or update the
-        #       master record without any direct HTTP call back to this service.
-        await bus.publish("patient.registered", {
-            "omrs_id":   pid,
-            "oe_id":     oe_id,
-            "mrn":       mrn,
-            "firstname": demo["firstname"],
-            "lastname":  demo["lastname"],
-            "birthdate": demo["birthdate"],
-            "sex":       demo["sex"],
-        })
-
-        # ── 3. Odoo sync — independent; failure does not block other systems
-        try:
-            odoo_id = await odoo.upsert_patient(p)
-            await audit.log_event(
-                "patient_synced", "Patient", pid, "omrs→odoo", "ok",
-            )
-            await bus.publish("odoo.patient.synced", {
-                "omrs_id":  pid,
-                "odoo_id":  odoo_id,
-                "mrn":      mrn,
-            })
-        except Exception as exc:
-            await audit.log_event(
-                "patient_sync_failed", "Patient", pid, "omrs→odoo", "failed",
-                str(exc),
-            )
-
+    for p in await openmrs.get_recent_patients():
+        # Independent targets: one being down does not hold back the others.
+        if is_deployed("laboratory"):
+            count += await _deliver_new("patients", p)
+        if not await _is_delivered("patients-mpi", p.get("id", "")):
+            # Not announced with its OpenELIS id above — do not make the MPI wait.
+            await _register_patient(p, None)
+        if is_deployed("erp"):
+            await _deliver_new("patients-odoo", p)
     return count
+
+
+# Time of the latest order seen. The next cycle starts a little before it, for an
+# order whose transaction ended after those of later ones.
+_ORDERS_CURSOR   = "hub:cursor:orders"
+_ORDERS_OVERLAP  = 600
+_ORDERS_LOOKBACK = _DEDUP_TTL   # the first time
 
 
 async def _sync_orders() -> int:
-    """Pick lab ServiceRequests from OpenMRS and route them to OpenELIS."""
-    orders = await openmrs.get_active_service_requests()
-    count = 0
-    for sr in orders:
-        oid = sr.get("id", "")
-        if await _dedup_check("orders", oid):
-            continue
-
-        try:
-            oe_id = await openelis.create_service_request(sr)
-            if oe_id:
-                count += 1
-                await audit.log_event(
-                    "order_routed", "ServiceRequest", oid, "omrs→oe", "ok",
-                )
-                await bus.publish("lab_order.routed", {
-                    "omrs_id": oid,
-                    "oe_id": oe_id,
-                })
-        except Exception as exc:
-            await audit.log_event(
-                "order_route_failed", "ServiceRequest", oid, "omrs→oe", "failed",
-                str(exc),
-            )
-            _schedule_retry(
-                lambda _sr=sr: openelis.create_service_request(_sr),
-                "ServiceRequest", oid, "omrs→oe", 1,
-            )
-    return count
+    """Read the new orders of OpenMRS and send each to its department."""
+    r = _get_redis()
+    seen = await r.get(_ORDERS_CURSOR) if r else None
+    now = time.time()
+    latest = min(float(seen), now) if seen else now - _ORDERS_LOOKBACK
+    before = state.orders_synced
+    for sr in await openmrs.get_service_requests(latest - _ORDERS_OVERLAP):
+        if sr["status"] == "active":
+            await _deliver_new("orders", sr)
+        latest = max(latest, datetime.fromisoformat(sr["meta"]["lastUpdated"]).timestamp())
+    if r:
+        await r.set(_ORDERS_CURSOR, latest)
+    return state.orders_synced - before
 
 
 async def _sync_results() -> int:
-    reports = await openelis.get_completed_reports()
     count = 0
-    for dr in reports:
-        rid = dr.get("id", "")
-        if await _dedup_check("reports", rid):
-            continue
-        try:
-            ok = await openmrs.post_diagnostic_report(dr)
-            if ok:
-                count += 1
-                await audit.log_event(
-                    "result_routed", "DiagnosticReport", rid, "oe→omrs", "ok",
-                )
-                await bus.publish("lab_result.ready", {
-                    "oe_id": rid,
-                    "subject": dr.get("subject", {}).get("reference"),
-                })
-        except Exception as exc:
-            await audit.log_event(
-                "result_route_failed", "DiagnosticReport", rid, "oe→omrs", "failed",
-                str(exc),
-            )
-            _schedule_retry(
-                lambda _dr=dr: openmrs.post_diagnostic_report(_dr),
-                "DiagnosticReport", rid, "oe→omrs", 1,
-            )
+    for dr in await openelis.get_completed_reports():
+        count += await _deliver_new("reports", dr)
     return count
 
 
-async def _drain_retries() -> int:
-    """Process all retry items whose back-off delay has elapsed."""
-    now = time.monotonic()
-
-    # Split queue into due vs still-pending without mutating during iteration
-    due, pending = [], []
-    while _retry_queue:
-        item = _retry_queue.popleft()
-        (due if item[0] <= now else pending).append(item)
-    _retry_queue.extend(pending)
-
-    processed = 0
-    for (_, coro_factory, resource_type, resource_id, direction, attempts) in due:
-        try:
-            await coro_factory()
-            await audit.log_event(
-                "retry_ok", resource_type, resource_id, direction, "ok",
-                attempts=attempts,
-            )
-            processed += 1
-        except Exception as exc:
-            if attempts < MAX_RETRY_ATTEMPTS:
-                _schedule_retry(
-                    coro_factory, resource_type, resource_id, direction, attempts + 1,
-                )
-                await audit.log_event(
-                    "retry_rescheduled", resource_type, resource_id, direction,
-                    "retry_scheduled", str(exc), attempts=attempts,
-                )
-            else:
-                state.errors += 1
-                await audit.log_event(
-                    "retry_exhausted", resource_type, resource_id, direction,
-                    "failed", str(exc), attempts=attempts,
-                )
-    return processed
+async def _retry() -> int:
+    r = _get_redis()
+    if r is not None:
+        await r.ping()   # what cannot be marked as delivered would be sent twice
+    return await delivery.drain()
 
 
-async def poll_once() -> dict:
-    """Run one full sync cycle. Returns a summary dict."""
-    patients = await _sync_patients()
-    orders   = await _sync_orders()
-    results  = await _sync_results()
-    retried  = await _drain_retries()
-    summary  = {
-        "patients": patients, "orders": orders,
-        "results": results,   "retried": retried,
-    }
+# Stages whose last run failed: an outage is audited once, not every minute.
+_failing: set[str] = set()
+
+
+async def _stage(resource_type: str, run: Callable[[], Awaitable[int]]) -> int:
+    """Run one stage so that its failure leaves the others alone.
+
+    A failure here (source unreachable, Redis down) loses nothing: the items
+    are not marked and the next cycle reads them again.
+    """
+    try:
+        count = await run()
+    except Exception as exc:
+        state.errors += 1
+        detail = delivery.describe(exc)
+        log.error("Poll of %s failed: %s", resource_type or "retry queue", detail)
+        if resource_type not in _failing:
+            _failing.add(resource_type)
+            await audit.log_event("poll_error", resource_type, status="failed", detail=detail)
+        return 0
+    _failing.discard(resource_type)
+    return count
+
+
+# The manual trigger can overlap the loop; two cycles at once would both see an
+# item as new and send it twice.
+_cycle = asyncio.Lock()
+
+
+async def poll_once(requeue_failed: bool = False) -> dict:
+    """Run one full sync cycle. Returns a summary dict.
+
+    requeue_failed gives the items that exhausted their retries a new round.
+    """
+    summary = {"patients": 0, "orders": 0, "results": 0}
+    async with _cycle:
+        if requeue_failed:
+            await retry_queue.requeue_exhausted()
+        if is_deployed("emr"):
+            summary["patients"] = await _stage("Patient", _sync_patients)
+            if is_deployed("laboratory") or is_deployed("imaging"):
+                summary["orders"]  = await _stage("ServiceRequest", _sync_orders)
+            if is_deployed("laboratory"):
+                summary["results"] = await _stage("DiagnosticReport", _sync_results)
+        summary["retried"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
     return summary
 
@@ -282,7 +348,6 @@ async def poll_loop() -> None:
         try:
             summary = await poll_once()
             state.patients_synced += summary["patients"]
-            state.orders_synced   += summary["orders"]
             state.reports_synced  += summary["results"]
             state.last_poll_at     = datetime.now(timezone.utc).isoformat()
         except Exception as e:

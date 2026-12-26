@@ -13,7 +13,8 @@ Bus topology under test (from openhis.service.json + bus_consumer.py):
                                        publish patient.synced
 
 All tests run with REDIS_URL='' (set in conftest) so no real Redis connection is
-attempted; publish_event is patched on a per-test basis.
+attempted; publish_event is patched on a per-test basis. The client passed to it
+is stubbed for the whole module: redis-py rejects an empty URL.
 """
 import asyncio
 import json
@@ -21,6 +22,13 @@ import uuid
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def stub_redis_client(fresh_db, monkeypatch):
+    """_get_redis() is evaluated before the patched publish_event is called."""
+    import bus_consumer
+    monkeypatch.setattr(bus_consumer, "_get_redis", lambda: None)
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -256,6 +264,76 @@ async def test_audit_row_recorded_for_new_master():
         ).fetchall()
     actions = [r["action"] for r in rows]
     assert "created-from-bus" in actions
+
+
+# ── DEF-025: events for a merged (retired) record ─────────────────────────────
+
+
+def _rows(sql, params=()):
+    from database import get_db
+    with get_db() as db:
+        return [dict(r) for r in db.execute(sql, params).fetchall()]
+
+
+def _retire(pid, into):
+    from database import get_db
+    with get_db() as db:
+        db.execute("UPDATE master_patients SET status='merged', merged_into=? WHERE id=?",
+                   (into, pid))
+
+
+async def _deliver(**payload):
+    """Handle one patient.registered event; return the patient.synced payload."""
+    import bus_consumer
+    with patch("bus_consumer.publish_event", new=AsyncMock()) as pub:
+        await bus_consumer._handle_patient_registered(payload)
+    (_, event_type, synced), _ = pub.await_args
+    assert event_type == "patient.synced"
+    return synced
+
+
+@pytest.mark.asyncio
+async def test_event_for_a_merged_mrn_goes_to_the_survivor(client):
+    kept = _seed_master_patient("KEEP", firstname="Zoe", birthdate=None)
+    gone = _seed_master_patient("GONE", firstname="Zoe", phone="keep-me-out")
+    r = client.post(f"/api/patients/{kept}/merge", json={"merge_id": gone})
+    assert r.status_code == 200
+    retired = _rows("SELECT * FROM master_patients WHERE id=?", (gone,))
+
+    synced = await _deliver(mrn="GONE", omrs_id="omrs-new", oe_id="oe-new",
+                            firstname="Other", birthdate="1980-01-01")
+
+    assert (synced["master_id"], synced["mrn"]) == (kept, "KEEP")
+    assert _rows("SELECT system, master_id FROM cross_references ORDER BY system") == [
+        {"system": "openelis", "master_id": kept}, {"system": "openmrs", "master_id": kept}]
+    # Same rule as for any event: fill the gaps, never overwrite.
+    (survivor,) = _rows("SELECT * FROM master_patients WHERE id=?", (kept,))
+    assert (survivor["firstname"], survivor["birthdate"]) == ("Zoe", "1980-01-01")
+    assert _rows("SELECT * FROM master_patients WHERE id=?", (gone,)) == retired
+    assert len(_rows("SELECT id FROM master_patients")) == 2
+
+
+@pytest.mark.asyncio
+async def test_event_follows_a_chain_of_merges(client):
+    a, b, c = (_seed_master_patient(m) for m in ("CH-A", "CH-B", "CH-C"))
+    client.post(f"/api/patients/{b}/merge", json={"merge_id": a})
+    client.post(f"/api/patients/{c}/merge", json={"merge_id": b})
+    synced = await _deliver(mrn="CH-A", omrs_id="omrs-chain")
+    assert (synced["master_id"], synced["mrn"]) == (c, "CH-C")
+    assert _rows("SELECT master_id FROM cross_references") == [{"master_id": c}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["loop", "self", "no-target"])
+async def test_event_is_refused_when_no_survivor_can_be_found(broken):
+    """Fail with a readable reason (the bus parks it) rather than loop or guess."""
+    a, b = _seed_master_patient("BR-A"), _seed_master_patient("BR-B")
+    _retire(a, {"loop": b, "self": a, "no-target": None}[broken])
+    if broken == "loop":
+        _retire(b, a)
+    with pytest.raises(LookupError, match="BR-A.*no active record"):
+        await asyncio.wait_for(_deliver(mrn="BR-A", omrs_id="omrs-br"), timeout=5)
+    assert _rows("SELECT * FROM cross_references") == []
 
 
 # ── consume_loop disabled when REDIS_URL empty ────────────────────────────────

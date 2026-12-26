@@ -11,12 +11,14 @@ services:
 
   keycloak:
     # Switch from start-dev to production mode (requires valid TLS cert)
-    command: ["start", "--optimized"]
+    command: ["start", "--import-realm"]
     environment:
-      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME}
+      # Replaces the http://localhost address of base.yml.
+      KC_HOSTNAME_URL: https://${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME}/keycloak
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/tls.crt
       KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/tls.key
-      KC_HTTP_ENABLED: "false"
+      # nginx and the services reach Keycloak over http inside the Docker network.
+      KC_HTTP_ENABLED: "true"
     volumes:
       - ../infra/ssl/tls.crt:/opt/keycloak/conf/tls.crt:ro
       - ../infra/ssl/tls.key:/opt/keycloak/conf/tls.key:ro
@@ -34,7 +36,7 @@ services:
   # The image is repeated so `base.yml + production.yml` alone stays a valid
   # compose project.
   orthanc:
-    image: orthancteam/orthanc
+    image: orthancteam/orthanc:26.12.0
     volumes:
       - ../infra/orthanc/orthanc.production.json:/etc/orthanc/orthanc.json:ro
 

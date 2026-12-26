@@ -95,3 +95,24 @@ def test_ensure_stream_is_idempotent_and_adds_no_entries(bus):
         return await r.xlen(bus.STREAM)
 
     assert asyncio.run(scenario()) == 0
+
+
+def test_groups_are_created_when_redis_was_down_at_boot(bus):
+    """The groups start at 0 so that no consumer misses an event published
+    before its own start. A hub that booted before Redis must still do it."""
+    server = fakeredis.FakeServer()
+    bus._client = fakeredis.aioredis.FakeRedis(server=server, decode_responses=True)
+
+    async def scenario():
+        server.connected = False
+        await bus.ensure_stream()
+        assert await bus.publish("patient.registered", {"mrn": "M1"}) is None
+
+        server.connected = True
+        entry_id = await bus.publish("patient.registered", {"mrn": "M2"})
+        r = await bus.get_client()
+        [(_, entries)] = await r.xreadgroup("mpi", "mpi-1", {bus.STREAM: ">"})
+        return entry_id, [i for i, _ in entries]
+
+    entry_id, received = asyncio.run(scenario())
+    assert received == [entry_id]

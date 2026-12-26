@@ -33,7 +33,9 @@ def export_domain(domain: str, limit: int = 90):
             pass
 
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=records[0].keys() if records else ['captured_at'])
+    # Snapshots do not all hold the same metrics: take every column seen.
+    columns = dict.fromkeys(k for record in records for k in record)
+    writer = csv.DictWriter(buf, fieldnames=list(columns) or ['captured_at'])
     writer.writeheader()
     writer.writerows(records)
     return Response(

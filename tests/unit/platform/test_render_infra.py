@@ -137,7 +137,7 @@ def test_realm_template_exists_and_uses_placeholders():
     assert REALM_TEMPLATE.exists()
     text = REALM_TEMPLATE.read_text()
     for var in infra_render.DEV_DEFAULTS:
-        assert "{{ " + var + " }}" in text, f"template lacks placeholder for {var}"
+        assert "{{ " + var in text, f"template lacks placeholder for {var}"
     for leaked in LEAKED_LITERALS:
         assert leaked not in text, f"template still contains literal '{leaked}'"
 
@@ -310,6 +310,8 @@ def test_protocol_mapper_ids_are_unique(dev_realm):
     # orthanc plugin posts dicom-stored to the hub (require_roles internal-sync)
     ("service-account-orthanc-sa", "internal-sync"),
     ("service-account-integration-hub-sa", "internal-sync"),
+    # patient-portal reads one patient's results and imaging through the hub
+    ("service-account-patient-portal-sa", "patient-context"),
 ])
 def test_service_account_realm_role_grants(dev_realm, username, role):
     users = [u for u in dev_realm["users"] if u["username"] == username]
@@ -317,6 +319,53 @@ def test_service_account_realm_role_grants(dev_realm, username, role):
     assert role in users[0]["realmRoles"], (
         f"{username} lacks realm role {role!r}: {users[0]['realmRoles']}"
     )
+
+
+@pytest.mark.parametrize("role, client", [
+    ("patient-context", "patient-portal-sa"),   # DEF-043
+    ("platform-counts", "analytics-sa"),        # DEF-049
+])
+def test_narrow_role_is_for_one_client_only(dev_realm, role, client):
+    """Least privilege: this account gets this role and no wider one."""
+    assert [r["composite"] for r in dev_realm["roles"]["realm"] if r["name"] == role] == [False]
+    holders = {u["username"]: u["realmRoles"] for u in dev_realm["users"]
+               if role in u.get("realmRoles", [])}
+    assert holders == {f"service-account-{client}": ["default-roles-openhis", role]}
+
+
+def test_platform_admin_password_comes_from_env(tmp_path):
+    """The realm used to ship the same admin/admin account to every site."""
+    password = 'Aa1-quote"and\\slash'
+    infra_render.render_templates(_context(ADMIN_PASS=password), out_root=tmp_path)
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    admin = next(u for u in realm["users"] if u["username"] == "admin")
+    assert admin["credentials"] == [
+        {"type": "password", "value": password, "temporary": False}
+    ]
+
+
+def test_realm_ships_no_other_human_account_and_no_password_hash(dev_realm):
+    humans = [u["username"] for u in dev_realm["users"] if not u.get("serviceAccountClientId")]
+    assert humans == ["admin"]
+    assert "secretData" not in REALM_TEMPLATE.read_text()
+
+
+def test_clients_only_redirect_to_the_platform(dev_realm):
+    """A wildcard redirect lets any site receive an authorization code."""
+    for client in dev_realm["clients"]:
+        for uri in client.get("redirectUris", []):
+            assert uri.startswith(("/", "http://localhost/", "https://localhost/")), (
+                f"{client['clientId']} redirects to {uri!r}"
+            )
+
+
+def test_admin_service_account_can_manage_users(dev_realm):
+    """services/admin/keycloak_client.py drives the Admin REST API with it."""
+    user = next(u for u in dev_realm["users"]
+                if u["username"] == "service-account-openhis-platform")
+    assert set(user["clientRoles"]["realm-management"]) == {
+        "manage-users", "view-users", "view-realm",
+    }
 
 
 # ── repo hygiene ──────────────────────────────────────────────────────────────
@@ -343,3 +392,12 @@ def test_rendered_artifact_is_not_git_tracked(artifact):
 def test_gitignore_covers_rendered_artifact(artifact):
     gitignore = (REPO_ROOT / ".gitignore").read_text().splitlines()
     assert f"infra/{artifact}" in gitignore
+
+
+@pytest.mark.parametrize("client", ["hl7-sa", "integration-hub-sa", "orthanc-sa", "ris-sa"])
+def test_machine_clients_calling_the_hub_have_its_role(tmp_path, client):
+    """The hub answers 403 to an event or a context read without internal-sync."""
+    infra_render.render_templates(_context(), out_root=tmp_path)
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    user = next(u for u in realm["users"] if u["username"] == f"service-account-{client}")
+    assert "internal-sync" in user["realmRoles"]

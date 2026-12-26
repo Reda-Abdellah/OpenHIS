@@ -76,10 +76,14 @@ def build_adt_a40(surviving: dict, retired: dict) -> str:
 
 def build_ack(control_id: str, ack_code: str = 'AA',
               text: str = 'Message accepted',
-              sending_app: str = SENDING_APP) -> str:
-    """Build an ACK message. ack_code: AA | AE | AR"""
+              sending_app: str = SENDING_APP, charset: str = '') -> str:
+    """Build an ACK message. ack_code: AA | AE | AR. charset: MSH-18 to repeat."""
+    # The text can quote an error: keep it inside MSA-3 (80 characters), in
+    # ASCII so that any character set of the sender can carry it.
+    text = ' '.join(text.replace('|', ' ').split())[:80]
+    text = text.encode('ascii', 'replace').decode()
     segs = [
-        _msh('ACK', sending_app),
+        _msh('ACK', sending_app) + (f"||||||{charset}" if charset else ''),
         f"MSA|{ack_code}|{control_id}|{text}",
     ]
     return '\r'.join(segs) + '\r'

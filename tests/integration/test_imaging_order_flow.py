@@ -2,8 +2,9 @@
 Integration: imaging order cross-service flow (new architecture).
 
 Flow:
-  OpenMRS imaging ServiceRequest (category=imaging)
-    → RIS OpenMRS sync worker polls FHIR, auto-creates RIS order
+  OpenMRS imaging order
+    → Hub polls OpenMRS, publishes imaging_order.routed on the bus
+    → RIS consumer creates the RIS order
     → Radiologist finalises report in RIS
       → RIS fires POST /api/events/report-final to integration-hub
         → Hub queues FHIR DiagnosticReport push to OpenMRS
@@ -110,7 +111,7 @@ class TestRISAcceptsImagingOrder:
         assert stat_idx < routine_idx, "STAT should precede ROUTINE in worklist"
 
     def test_ris_report_finalize_triggers_hub_notification(self, ris_client):
-        """Finalising a report fires a best-effort POST to FHIR_BRIDGE_URL (integration-hub)."""
+        """Finalising a report queues a notification for FHIR_BRIDGE_URL (integration-hub)."""
         pid = self._setup_patient(ris_client)
         order = ris_client.post("/api/orders", json={
             "patient_id": pid, "modality": "CR", "priority": "ROUTINE",

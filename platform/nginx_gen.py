@@ -88,10 +88,12 @@ def render(active_profiles: list[str], output: Optional[Path] = None) -> str:
     return rendered
 
 
-def reload_nginx(container: str = "nginx") -> bool:
+def reload_nginx() -> bool:
     """Send nginx -s reload inside the running container. Returns True on success."""
     result = subprocess.run(
-        ["docker", "exec", container, "nginx", "-s", "reload"],
+        ["docker", "compose", "-f", "compose/base.yml",
+         "exec", "-T", "nginx", "nginx", "-s", "reload"],
+        cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
     )

@@ -78,9 +78,9 @@ On first run the suite creates three Keycloak service-account clients:
   gates, e.g. the nginx njs guard on `/orthanc/`, return 403 for an
   authenticated-but-unauthorised caller — S4.9).
 
-Override the Keycloak master admin credentials with
-`KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS` if your stack differs
-from the default `admin/admin`.
+The Keycloak master admin password is read from `.env`
+(`KEYCLOAK_ADMIN_PASSWORD`), else `admin`. Override it with
+`KEYCLOAK_MASTER_USER` / `KEYCLOAK_MASTER_PASS`.
 
 ---
 
@@ -116,6 +116,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.5 | `GET /mpi/api/audit` | Row `action="created"` for the master id | No row |
 | S1.6 | **OpenELIS FHIR** `GET /OpenELIS-Global/fhir/R4/Patient?identifier=…` | Bundle ≥ 1 entry | Empty bundle (DEF-006 resolved 2026-04-19 — redirect loop gone) |
 | S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
+| S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
 
 ---
 
@@ -124,7 +125,8 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 **Purpose:** Verify the integration hub ingests FINAL results and queues
 them for push to OpenMRS, and exposes an atomfeed sync trigger.
 
-**Covers:** Integration Hub (atomfeed, events/report-final, audit)
+**Covers:** Integration Hub (atomfeed, events/report-final, audit), OpenMRS
+orders → OpenELIS, OpenELIS results → OpenMRS
 
 **Automated by:** [`tests/e2e/test_s02_lab_flow.py`](../../tests/e2e/test_s02_lab_flow.py)
 
@@ -134,8 +136,8 @@ them for push to OpenMRS, and exposes an atomfeed sync trigger.
 | S2.2 | `POST /integration-hub/api/atomfeed/trigger` | `{"status":"triggered"}` | Non-200 |
 | S2.3 | `POST /integration-hub/api/events/report-final {report_id, order_id, impression, status}` | `{"status":"queued"}` | 4xx |
 | S2.4 | Hub audit row for the queued report | `DiagnosticReport` push row **or** `retry_queue_depth > 0` within 6 s | — (soft xfail) |
-| S2.5 | OpenMRS ServiceRequest picked up by the hub (`hub→openelis`) | `ServiceRequest` audit row with `status=ok` | No audit row (DEF-006 resolved 2026-04-19) |
-| S2.6 | OpenELIS DiagnosticReport polled by the hub (`openelis→hub`) | `DiagnosticReport` audit row with direction `openelis→hub` | No audit row (DEF-006 resolved 2026-04-19) |
+| S2.5 | Create a STAT haemoglobin order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS | The first is there: active, `stat`, with its LOINC code and for the right patient; the hub audit has `order_not_routed` for the ECG | No order in the store (DEF-052), or the ECG sent to the laboratory |
+| S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports of that patient in OpenMRS | One report, final, with its LOINC code; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054) |
 
 ---
 
@@ -147,7 +149,7 @@ OpenMRS, and an auto-triggered AI pipeline run whose Observation flows
 back into OpenMRS.
 
 **Covers:** Simulator → Orthanc → Integration Hub → OpenMRS FHIR → AI
-Controller → back to hub → OpenMRS Observation
+Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bus → RIS
 
 **Automated by:** [`tests/e2e/test_s03_dicom_imaging.py`](../../tests/e2e/test_s03_dicom_imaging.py)
 
@@ -157,9 +159,10 @@ Controller → back to hub → OpenMRS Observation
 | S3.2 | `GET /ai-controller/api/pipelines` | Includes `poc-xray` | Missing |
 | S3.3 | `POST /simulator/api/generate` (CR / Chest / PA) | 200 + `instance_ids` | Non-200 |
 | S3.4 | Orthanc `/statistics` increments by 1 within ~3 s; instance fetchable | `CountInstances` ↑ 1 | No store |
-| S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy fhir_pushed ok` | Both rows present | Webhook / FHIR push broken |
+| S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy` with status `ok`, or `not_supported` (the OpenMRS of the `emr` profile has no ImagingStudy resource; the study stays in Orthanc) | Both rows present | Webhook / FHIR push broken |
 | S3.6 | AI Controller `/api/jobs` gains a `poc-xray` CR job within 12 s | 1 job appears | Not auto-triggered |
 | S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
+| S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
 
 ---
 
@@ -186,6 +189,7 @@ of the DICOM store)
 | S4.7 | No token → `GET /orthanc/system` | 401 (njs gate fails closed) | 200 / 5xx (DICOM store exposed — **critical**) |
 | S4.8 | `admin_token` → `GET /orthanc/system` | 200 + `Version` key (admin passes every guard) | 401 / 403 |
 | S4.9 | `e2e-patient-sa` token → `GET /orthanc/system` | 403 (valid signature, wrong role) | 200 (fail-open — **critical**) / 401 (gate misreads a valid token); self-skips if the patient SA unexpectedly carries a gate-passing role |
+| S4.10 | No token → `GET /oe-fhir-store/fhir/metadata` and `/openelis-fhir/metadata`, from the host | 403 (containers only) | 200 (laboratory data exposed — **critical**) |
 
 ---
 
@@ -244,8 +248,9 @@ restarts.
 ## SCENARIO 7 — HL7 v2 gateway
 
 **Purpose:** Verify the HL7 gateway builds and stores ADT / ORU messages
-via HTTP, keeps a searchable history, aggregates stats correctly, and
-accepts an MLLP TCP connection on port 2575.
+via HTTP, keeps a searchable history, aggregates stats correctly,
+accepts an MLLP TCP connection on port 2575, and that received results
+and admissions reach OpenMRS.
 
 **Covers:** HL7 Gateway SPA + `/api/send/adt`, `/api/send/oru`,
 `/api/messages`, `/api/messages/stats`, MLLP socket
@@ -261,6 +266,9 @@ accepts an MLLP TCP connection on port 2575.
 | S7.5 | `GET /hl7/` | 200 + SPA title | SPA broken |
 | S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `compose/overrides/mllp-public.yml` is applied** — on a default stack the port is not host-published (T-08) and the test self-skips | Socket accepts on a default stack (the override leaked into the base compose) |
 | S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
+| S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020) | 200 (fail-open — **critical**) |
+| S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044) | A value is missing, changed or duplicated |
+| S7.10 | `POST /hl7/api/messages/inbound` with, for a patient unknown to OpenMRS: ADT^A04, ADT^A01 twice, ADT^A08 (new family name and birth date, empty sex), ADT^A03 twice | Read back from OpenMRS after each message: the patient exists; one open visit; the new name and birth date, the same sex; the visit is closed. All `AA`, except the last A03: `AR`, no visit is open (DEF-050) | `AE`, or an `AA` that OpenMRS does not reflect |
 
 ---
 
@@ -279,6 +287,7 @@ trends, an on-demand refresh endpoint, and CSV export.
 | S8.4 | `GET /analytics/api/metrics/trends` | Time-series list/dict | Non-200 (DEF-007 fixed in code — see S8.3) |
 | S8.5 | `POST /analytics/api/metrics/refresh` | 200 / 202 | Non-200 (DEF-007 fixed in code — see S8.3) |
 | S8.6 | `GET /analytics/api/export/patients` | 200 + `Content-Type: text/csv` | Non-200 (DEF-007 fixed in code — see S8.3) |
+| S8.7 | `POST /analytics/api/metrics/refresh`, then read the summary once a new snapshot is stored (DEF-049) | No metric is `null` | A `null` metric: the collector could not read its source (see the WARNING in its log) |
 
 ---
 
@@ -292,7 +301,9 @@ patient experience boots cleanly even without a real OpenMRS-resident
 user to log in as.
 
 **Covers:** landing page card + patient-portal SPA + `/api/health` +
-`/api/auth/{login,logout,validate}` + `/api/me` 401 path
+`/api/auth/{login,logout,validate}` + `/api/me` 401 path + lab results and
+imaging read through the hub (`emr`, `laboratory`, `imaging` and `analytics`
+profiles)
 
 **Automated by:** [`tests/e2e/test_s09_patient_portal.py`](../../tests/e2e/test_s09_patient_portal.py)
 
@@ -302,11 +313,13 @@ user to log in as.
 | S9.2 | `GET /patient-portal/` | 200 + `Patient Portal` title + `login-wrap` / `portal-wrap` shell | SPA broken |
 | S9.3 | `GET /patient-portal/api/health` | `{status:"ok", service:"patient-portal", active_sessions:int, appointment_requests:int}` | Wrong shape |
 | S9.4 | `POST /patient-portal/api/auth/login` with `{}` / `{mrn}` only / `{birthdate}` only | All 400 | 401 / 5xx |
-| S9.5 | `POST /patient-portal/api/auth/login` `{mrn:"DOES-NOT-EXIST-E2E", birthdate:"1900-01-01"}` | 401 (clean lookup) **or** 503 (OpenMRS unreachable) — both fail-closed | 200 (would mean blank login succeeds) |
+| S9.5 | `POST /patient-portal/api/auth/login` `{mrn:"DOES-NOT-EXIST-E2E-<random>", birthdate:"1900-01-01"}` | 401 (clean lookup) **or** 503 (OpenMRS unreachable) — both fail-closed | 200 (would mean blank login succeeds) |
 | S9.6 | `GET /patient-portal/api/me` (no Bearer) | 401 + `WWW-Authenticate: Bearer` | 200 (fail-open — **critical**) |
 | S9.7 | `GET /patient-portal/api/auth/validate` (no Bearer) | 401 | 200 / 5xx |
 | S9.8 | `POST /patient-portal/api/auth/logout` with `{}` then `{token:"not-a-real-session"}` | Both 200 + `{status:"ok"}` (idempotent) | 5xx |
-| S9.9 | Full happy-path session: `login` → `GET /api/me` → `logout` | 200 / patient payload / 200 — **xfail: needs a deterministic OpenMRS-resident demo identity** | — |
+| S9.9 | Full session of a patient created in OpenMRS: `login` → `GET /api/me`, `/appointments`, `/diagnoses`, `/allergies` → `logout` → `GET /api/me` | 200 with the patient's MRN / 200 for each section / 200 / 401 | 503 on a section (OpenMRS refuses the portal, DEF-042) or a session that survives the logout |
+| S9.10 | `POST /patient-portal/api/auth/login` 6 times with a wrong birth date for one MRN | 5 × 401 then 429 + `Retry-After`; self-skips on 503 (OpenMRS unreachable) | 6 × 401 (birth date can be guessed) |
+| S9.11 | Create two patients in OpenMRS, wait for the hub to send them to OpenELIS, give the first a final lab report (FHIR store) and a corrected imaging report (RIS), sign both in and read `/api/me/results` and `/api/me/imaging` | The first sees the lab report, and the imaging report with its addendum; the second sees two empty lists; the hub audit has a `context_read` row for each source | 503 (on an existing site: role `patient-context` missing, DEF-043) or a record shown to the other patient (**critical**) |
 
 ---
 

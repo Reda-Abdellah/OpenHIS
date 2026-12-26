@@ -2,6 +2,12 @@
 Phase 6 — HL7 v2 Tests (30 tests)
 Covers: parser, builder, MLLP framing, message API, send API, inbound API.
 """
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+import yaml
 
 # ── Sample messages ───────────────────────────────────────────────────────────
 ADT_A01 = (
@@ -463,7 +469,7 @@ class TestInboundAPI:
         r = client.post("/api/messages/inbound", json={"raw": ADT_A01})
         assert r.status_code == 202
 
-    def test_inbound_response_has_ack(self, client):
+    def test_inbound_response_has_ack(self, client, openmrs):
         r = client.post("/api/messages/inbound", json={"raw": ADT_A01})
         j = r.json()
         assert "ack"      in j
@@ -513,3 +519,37 @@ class TestHealthHL7:
         assert j["total"]    >= 2
         assert j["outbound"] >= 1
         assert j["inbound"]  >= 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TestEnvGuard (DEF-020)
+# Without KEYCLOAK_URL the SDK middleware lets every request through, so the
+# service must refuse to start without it and compose must provide it.
+# ─────────────────────────────────────────────────────────────────────────────
+class TestEnvGuard:
+    def test_guard_matches_service_manifest(self):
+        import main
+        manifest = json.loads(
+            (Path(main.__file__).parent / "openhis.service.json").read_text())
+        assert "KEYCLOAK_URL" in main._REQUIRED_ENV
+        assert set(manifest["env"]["required"]) == set(main._REQUIRED_ENV)
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_service_refuses_to_start_without_keycloak_url(self, monkeypatch, value):
+        import main
+        if value is None:
+            monkeypatch.delenv("KEYCLOAK_URL", raising=False)
+        else:
+            monkeypatch.setenv("KEYCLOAK_URL", value)
+        with pytest.raises(SystemExit) as exc:
+            asyncio.run(main.lifespan(main.app).__aenter__())
+        assert "KEYCLOAK_URL" in str(exc.value.code)
+
+    def test_compose_provides_every_required_variable(self):
+        """tests/auth injects KEYCLOAK_URL itself: only this sees a compose gap."""
+        import main
+        compose = yaml.safe_load(
+            (Path(main.__file__).parents[2] / "compose" / "base.yml").read_text())
+        env = compose["services"]["hl7"]["environment"]
+        missing = [k for k in main._REQUIRED_ENV if not env.get(k)]
+        assert missing == []
