@@ -59,6 +59,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-071: Keycloak is reported healthy only when it answers and has its realm; `make health` always said that it was
 - DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over
 - DEF-068: the DICOM viewer and Orthanc Explorer say why they cannot read the studies (session over, account not allowed, server stopped) instead of showing an empty list. The viewer and the HL7, analytics, AI controller and simulator pages now sign the user in and stay signed in while they are open, with or without the portal
 - DEF-062: the DICOM viewer (OHIF) opens; it was a blank page

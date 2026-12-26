@@ -67,7 +67,7 @@ pytest tests/unit/ -v
 pytest tests/integration/ -v
 
 # Full smoke test (requires Docker stack to be running)
-pytest tests/smoke/ -v
+pytest tests/smoke/ --smoke -v
 ```
 
 ---
