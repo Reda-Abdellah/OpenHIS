@@ -16,6 +16,9 @@ http {
     resolver 127.0.0.11 valid=10s ipv6=off;
     resolver_timeout 2s;
 
+    # Type of the files that nginx serves itself: /session.js must be JavaScript.
+    include /etc/nginx/mime.types;
+
     js_import jwt from njs/jwt-auth.js;
     js_fetch_timeout 5s;
 
