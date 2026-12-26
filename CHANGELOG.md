@@ -63,6 +63,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - DEF-063: a Keycloak sign-in to OpenELIS ends on its home page instead of `{"success":true}`
 - DEF-064: OpenELIS is no longer reported healthy when it failed to start
 - DEF-065: patients reach Odoo; every one of them was refused. **Existing sites:** `POST /integration-hub/api/atomfeed/trigger` sends those that were given up
+- DEF-067: the set-up of Odoo no longer gives up when the machine is slow to create its database. **Existing sites:** if `odoo-init` ended in error, `make up` finishes it
 - DEF-047: sign-in works from any computer, on the address chosen by the site, in all applications; it used to work only in a browser on the server itself
 - DEF-061: users can sign in to OpenMRS right after an installation; it had to be restarted first. Its container is now healthy only once its sign-in page answers
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
