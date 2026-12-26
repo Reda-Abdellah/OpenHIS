@@ -1635,15 +1635,25 @@ on a busy workstation, and nothing tries again.
 
 ---
 
-### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(OPEN)*
+### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(FIXED 2026-12-26 — validated on a local stack)*
 
-**Affected:** `infra/portal/index.html`, `infra/nginx/njs/jwt-auth.js`; OHIF, Orthanc and the
-pages that use the token of the portal (HL7, analytics, AI controller, simulator)
+**Affected:** `infra/portal/`, `infra/ohif/app-config.js`, `infra/nginx/nginx.conf.j2`; OHIF,
+Orthanc Explorer and the pages that use the token of the portal (HL7, analytics, AI
+controller, simulator)
 **Symptom:** a user who closed the tab of the portal, or opens the viewer from a bookmark,
 sees an empty list of studies and no error. A clinician may believe that there is no image.
 **Root cause:** the `openhis_token` cookie holds a token valid for 5 minutes, and only the
-page of the portal writes and renews it. After that `/orthanc/` answers 401, which OHIF
-shows as an empty list.
+page of the portal wrote and renewed it. After that `/orthanc/` answers 401, which OHIF and
+Orthanc Explorer show as an empty list. They do the same with any other failure.
+**Fix:**
+- `/session.js` signs the user in and renews the cookie while the page is open. The portal,
+  the viewer and the four pages load it. A message appears when the session ends.
+- The viewer and Orthanc Explorer show a message when a request for the studies is refused
+  or gets no answer.
+**Limits:** Orthanc Explorer does not renew the cookie by itself: without the portal, its
+message comes after 5 minutes. When Keycloak has just stopped, the viewer can stay blank for
+up to one minute before its message.
+**Tests:** `tests/unit/platform/test_page_session.py` (needs Node), e2e S3.10
 
 ---
 
@@ -1653,6 +1663,16 @@ shows as an empty list.
 **Symptom:** the hub retries, then gives up: "OpenELIS refused the patient, maybe for a name…".
 **Root cause:** OpenELIS fails on a FHIR Patient that has no `gender`; the hub leaves the
 field out when the sex is not known.
+
+---
+
+### DEF-070 — RIS, MPI and admin sign the user out after 5 minutes  *(OPEN)*
+
+**Affected:** `services/{ris,mpi,admin}/static/index.html`
+**Symptom:** the first action after 5 minutes brings back the sign-in page. In the RIS, the
+report being written is lost.
+**Root cause:** these pages have a sign-in of their own, which never renews its token.
+**Lead:** use `/session.js`, as the other pages do (DEF-068).
 
 ---
 
