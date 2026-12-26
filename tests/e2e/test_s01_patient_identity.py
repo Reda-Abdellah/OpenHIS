@@ -11,6 +11,7 @@ Current coverage:
             reference is visible from the patient detail view
   ✅ S1.5 — MPI-side audit_log records the "created" action
   ✅ S1.8 — a patient registered in OpenMRS is in the MPI under its MRN
+  ✅ S1.9 — a patient registered in OpenMRS is in Odoo (DEF-065)
 
 Known gaps (intentional xfails, tied to open defects — will flip to PASSED
 when the defect is fixed):
@@ -202,3 +203,17 @@ class TestS1_PatientIdentity:
             found = [e["resource"] for e in r.json().get("entry", [])]
         assert len(found) == 1, f"MPI records with this MRN: {found}"
         assert openmrs_patient["uuid"] in [i["value"] for i in found[0]["identifier"]]
+
+    def test_s1_9_openmrs_patient_is_in_odoo(self, http, hub_api, openmrs_patient):
+        """DEF-065: Odoo refused every patient, for one unknown field."""
+        if http.get("/odoo/web/login").status_code in (404, 502):
+            pytest.skip("the erp profile is not running")
+        rows: list[dict] = []
+        deadline = time.monotonic() + 90
+        while not rows and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            events = hub_api.get("/audit", params={"limit": 200}).json()["events"]
+            rows = [e for e in events if e["direction"] == "omrs→odoo"
+                    and e["resource_id"] == openmrs_patient["uuid"]]
+        assert rows and rows[-1]["status"] == "ok", rows

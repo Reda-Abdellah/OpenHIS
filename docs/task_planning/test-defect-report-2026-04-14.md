@@ -1564,44 +1564,51 @@ the page is missing (up to one minute). The health check now asks for that page 
 
 ---
 
-### DEF-062 — The DICOM viewer (OHIF) is a blank page  *(OPEN)*
+### DEF-062 — The DICOM viewer (OHIF) is a blank page  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `infra/nginx/nginx.conf.j2`, `imaging` profile
 **Symptom:** `/ohif/` loads and shows nothing.
 **Root cause:** OHIF asks for its files at the root of the site, and nginx forwards only
 some of them: not `lib-react.bundle.*`, `lib-router.bundle.*`, `compute.bundle.*`,
 `sw.js`, `manifest.json`, `assets/`, `ort/` or `dicom-microscopy-viewer/`.
-**Fix direction:** widen that route.
+**Fix:** the route takes every `*.bundle.*` file and these folders. `sw.js` stays closed:
+a service worker at the root of the site would control every application.
+**Tests:** `tests/unit/platform/test_module_access.py`, e2e S3.9
 
 ---
 
-### DEF-063 — OpenELIS shows `{"success":true}` after a Keycloak sign-in  *(OPEN)*
+### DEF-063 — OpenELIS shows `{"success":true}` after a Keycloak sign-in  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `infra/openelis/CustomSSOAuthenticationSuccessHandler.java`
 **Symptom:** the user is signed in but stays on that raw text. `/OpenELIS-Global/`, the
 link of the portal, then shows the login page; `/OpenELIS-Global/Home` works.
-**Fix direction:** redirect to `/Home` at the end of a browser sign-in.
+**Fix:** a browser sign-in ends on `/OpenELIS-Global/Home`, and the portal opens that page.
+**Tests:** `tests/unit/platform/test_module_access.py`
 
 ---
 
-### DEF-064 — OpenELIS is reported healthy when it is dead  *(OPEN)*
+### DEF-064 — OpenELIS is reported healthy when it is dead  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `compose/profiles/laboratory.yml`
 **Symptom:** when the application fails to start, its container stays "healthy".
 `openelis-init` then runs too early and changes no password, and the hub is refused (401).
 **Root cause:** the health check accepts any redirect, and a dead OpenELIS redirects
 every request.
-**Fix direction:** ask for `/OpenELIS-Global/health` and require 200, and let
-`openelis-init` fail when the account does not exist yet.
+**Fix:** the check reads `/OpenELIS-Global/health` and wants `"UP"`. `openelis-init` ends
+in error when the account does not exist.
+**Tests:** `tests/unit/platform/test_module_access.py`
 
 ---
 
-### DEF-065 — No patient ever reaches Odoo  *(OPEN)*
+### DEF-065 — No patient ever reaches Odoo  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `services/integration-hub/app/services/odoo.py`
 **Symptom:** each patient is audited as failed for Odoo, retried five times, then given up.
 **Root cause:** the hub writes a field `patient_rank`, which Odoo does not have.
-**Fix direction:** remove the field, and test against a real Odoo.
+**Fix:** the field is removed.
+**Existing sites:** the patients already given up are still in the queue of the hub. An
+administrator sends them with `POST /integration-hub/api/atomfeed/trigger`.
+**Tests:** `tests/unit/integration-hub/test_patient_mrn.py`, e2e S1.9
 
 ---
 
@@ -1609,8 +1616,43 @@ every request.
 
 **Affected:** `infra/odoo/setup_oidc.py`, `infra/odoo/auth_oauth_main.py`
 **Symptom:** the sign-in succeeds, then the user is sent to the OpenHIS portal.
-**Root cause:** Odoo creates them as external (portal) users.
-**To decide first:** which roles are internal users of Odoo.
+**Root cause:** Odoo creates them as external (portal) users. `setup_oidc.py` announces a
+mapping of the Keycloak roles, but only writes it in its log.
+**To decide first:** which roles are internal users of Odoo, and with which rights.
+
+---
+
+### DEF-067 — Odoo is left without its set-up on a slow machine  *(FIXED 2026-12-26 — validated on a local full stack)*
+
+**Affected:** `infra/odoo/setup_oidc.py`
+**Symptom:** after an installation, `odoo-init` has ended in error ("Failed to create
+database") and Odoo has no Keycloak sign-in.
+**Root cause:** the script waited 30 seconds for Odoo to create its database. It took 37
+on a busy workstation, and nothing tries again.
+**Fix:** it waits up to 5 minutes.
+**Existing sites:** `make up` runs `odoo-init` again, which finishes the set-up.
+**Tests:** `tests/unit/platform/test_module_access.py`
+
+---
+
+### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(OPEN)*
+
+**Affected:** `infra/portal/index.html`, `infra/nginx/njs/jwt-auth.js`; OHIF, Orthanc and the
+pages that use the token of the portal (HL7, analytics, AI controller, simulator)
+**Symptom:** a user who closed the tab of the portal, or opens the viewer from a bookmark,
+sees an empty list of studies and no error. A clinician may believe that there is no image.
+**Root cause:** the `openhis_token` cookie holds a token valid for 5 minutes, and only the
+page of the portal writes and renews it. After that `/orthanc/` answers 401, which OHIF
+shows as an empty list.
+
+---
+
+### DEF-069 — A patient without a sex never reaches OpenELIS  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/services/openelis.py`
+**Symptom:** the hub retries, then gives up: "OpenELIS refused the patient, maybe for a name…".
+**Root cause:** OpenELIS fails on a FHIR Patient that has no `gender`; the hub leaves the
+field out when the sex is not known.
 
 ---
 

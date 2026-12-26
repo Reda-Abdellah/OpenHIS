@@ -108,7 +108,7 @@ def create_database(db_proxy):
         )
         # Odoo responds with a redirect (303) on success — urllib follows it
         # which may return a 200 on the login page, or raise on HTTP errors.
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=300) as r:
             status = r.status
             log(f"  Database create response: HTTP {status}")
             return True
