@@ -387,7 +387,7 @@ part was applied, the text of the `AA` says which):
 | ADT^A08 | Updates name, birth date and sex in OpenMRS, or registers an unknown patient. An empty field changes nothing; `""` (delete) is not applied |
 | ADT^A03 | Closes the open visit in OpenMRS. `AR` when none is open |
 | ADT^A02 | Registers an unknown patient. The transfer is stored with the message only: OpenHIS keeps no ward, so OpenMRS does not show it |
-| ADT^A40 | Merges two patients in the MPI, then in OpenMRS. Refused by the MPI today (DEF-021) |
+| ADT^A40 | Sends the two patients to the review queue of the MPI, where an administrator merges them or not. Merges nothing by itself |
 | ORU^R01 | Publishes the results as `observation.received` |
 
 ---
@@ -406,7 +406,7 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
 | `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
 | `observation.synced` | integration-hub | analytics | `message_id`, `omrs_id` |
-| `patient.merged` | hl7 | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |
+| `patient.merged` | mpi | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |
 
 ### Delivery semantics & dead-letter queue
 
