@@ -393,7 +393,8 @@
       }
 
       function _setCookie(token) {
-        document.cookie = 'openhis_token=' + token + '; path=/; SameSite=Lax';
+        document.cookie = 'openhis_token=' + token + '; path=/; SameSite=Lax' +
+          (location.protocol === 'https:' ? '; Secure' : '');
       }
 
       function _clearCookie() {

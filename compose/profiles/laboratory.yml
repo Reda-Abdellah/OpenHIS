@@ -110,6 +110,8 @@ services:
       - "localhost:172.28.255.80"
     entrypoint: ["/entrypoint-wrapper.sh"]
     environment:
+      # Only so that `make up` recreates OpenELIS, and re-reads extra.properties, when it changes.
+      OPENHIS_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}
       # OPENELIS_DB_PASSWORD must match openelis-db's DB_PASSWORD above.
       OE_DB_PASSWORD: "${OPENELIS_DB_PASSWORD:-clinlims}"
       CATALINA_OPTS: >-
@@ -126,6 +128,8 @@ services:
       - ../infra/openelis/odoo-test-product-mapping.csv:/var/lib/openelis-global/odoo/odoo-test-product-mapping.csv:ro
       - ../infra/openelis/CustomFormAuthenticationSuccessHandler.class:/opt/patches/CustomFormAuthenticationSuccessHandler.class:ro
       - ../infra/openelis/CustomSSOAuthenticationSuccessHandler.class:/opt/patches/CustomSSOAuthenticationSuccessHandler.class:ro
+      # Replaces one Spring class of the pinned image: check it when moving the image.
+      - ../infra/openelis/ClientRegistrations.class:/opt/patches/ClientRegistrations.class:ro
       - ../infra/openelis/web.xml:/opt/patches/web.xml:ro
       - ../infra/openelis/Catalina/localhost/OpenELIS-Global.xml:/usr/local/tomcat/conf/Catalina/localhost/OpenELIS-Global.xml:ro
       - openelis-lucene:/opt/tomcat/lucene/index

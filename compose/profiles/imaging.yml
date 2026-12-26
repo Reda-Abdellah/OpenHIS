@@ -90,7 +90,7 @@ services:
       ROOT_PATH: /ris
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       KEYCLOAK_URL: http://keycloak:8080/keycloak
-      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost/keycloak}
+      KEYCLOAK_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
       KEYCLOAK_REALM: openhis
       KEYCLOAK_AUDIENCE: openhis-platform
       KEYCLOAK_SPA_CLIENT_ID: ${KEYCLOAK_SPA_CLIENT_ID:-openhis-spa}

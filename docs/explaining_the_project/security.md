@@ -35,7 +35,10 @@ clinical environment with real patient data.
 
 ### TLS / Network
 
-- [ ] Configure TLS termination at the nginx layer using valid certificates
+- [ ] Give the platform an `https://` address (`opm set-address`) and replace the
+      self-signed certificate of `infra/ssl/` with a valid one
+- [ ] Close ports 8082 (OpenELIS) and 8069 (Odoo) in the firewall: they serve
+      plain HTTP, and everything is available through nginx
 - [ ] Restrict the Docker network to the hospital intranet / VPN
 - [ ] Do not expose Keycloak admin console (port 9000) externally
 - [ ] Enable Postgres `ssl = on` and provide `sslcert`/`sslkey`

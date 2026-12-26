@@ -9,7 +9,7 @@ Steps:
   2. Create the database if it does not exist (via /web/database/create)
   3. Wait for the database to appear in db.list()
   4. Install the auth_oauth module
-  5. Set web.base.url = http://localhost
+  5. Set web.base.url = OPENHIS_PUBLIC_URL
   6. Upsert the Keycloak OAuth provider record
 
 Environment variables:
@@ -20,6 +20,7 @@ Environment variables:
   ODOO_LANG                 en_US
   KEYCLOAK_URL              http://keycloak:8080
   KEYCLOAK_REALM            openhis
+  OPENHIS_PUBLIC_URL        address users type in their browser
   ODOO_OIDC_CLIENT_ID       odoo-oidc
   ODOO_OIDC_CLIENT_SECRET   (no default — supplied by compose from ODOO_OIDC_SECRET)
 """
@@ -46,8 +47,8 @@ CLIENT_ID     = os.environ.get("ODOO_OIDC_CLIENT_ID",    "odoo-oidc")
 CLIENT_SEC    = os.environ.get("ODOO_OIDC_CLIENT_SECRET", "")
 
 KC_BASE       = f"{KC_URL}/realms/{KC_REALM}/protocol/openid-connect"
-KC_PUBLIC_URL = os.environ.get("KEYCLOAK_PUBLIC_URL", "http://localhost")
-AUTH_ENDPOINT  = f"{KC_PUBLIC_URL}/keycloak/realms/{KC_REALM}/protocol/openid-connect/auth"
+PUBLIC_URL    = os.environ.get("OPENHIS_PUBLIC_URL", "http://localhost")
+AUTH_ENDPOINT  = f"{PUBLIC_URL}/keycloak/realms/{KC_REALM}/protocol/openid-connect/auth"
 USERINFO_URL  = f"{KC_BASE}/userinfo"
 
 STARTUP_RETRIES = 30   # wait up to 150s for Odoo HTTP
@@ -203,8 +204,8 @@ def main():
         else:
             call("ir.config_parameter", "create", {"key": key, "value": value})
 
-    set_param("web.base.url", "http://localhost")
-    log("  web.base.url = http://localhost")
+    set_param("web.base.url", PUBLIC_URL)
+    log(f"  web.base.url = {PUBLIC_URL}")
 
     # ── Step 5c: upsert Keycloak OAuth provider ────────────────────────────
     log("\n[5/5] Configuring Keycloak OAuth provider...")
@@ -263,7 +264,7 @@ def main():
     log("")
     log("=" * 60)
     log("Done — Odoo is fully bootstrapped.")
-    log("  http://localhost/odoo/web/login → 'Keycloak (OpenHIS)' button")
+    log(f"  {PUBLIC_URL}/odoo/web/login → 'Keycloak (OpenHIS)' button")
     log("  First login auto-creates the Odoo user from the Keycloak username.")
     log("  Role mapping: admin→System Administrator, pharmacist→Inventory/User")
     log("=" * 60)

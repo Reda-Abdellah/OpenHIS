@@ -12,6 +12,7 @@ the local demo stack.
 nginx/nginx.conf.j2 is deliberately excluded — it is profile-driven and
 rendered by nginx_gen.py instead.
 """
+import re
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -42,8 +43,38 @@ DEV_DEFAULTS: dict[str, str] = {
 }
 
 
+#: .env variable holding the one address users type in their browser.
+PUBLIC_URL_KEY = "OPENHIS_PUBLIC_URL"
+DEFAULT_PUBLIC_URL = "http://localhost"
+
+
 class InfraRenderError(RuntimeError):
-    """A template references variables missing from the render context."""
+    """The templates cannot be rendered with the values given."""
+
+
+def public_url(value: Optional[str]) -> str:
+    """
+    Normalise the public address; empty means this computer only.
+
+    Raises:
+        InfraRenderError: if nobody could sign in on that address.
+    """
+    url = (value or DEFAULT_PUBLIC_URL).strip().rstrip("/").lower()
+    if "://" not in url:
+        url = DEFAULT_PUBLIC_URL if url == "localhost" else f"https://{url}"
+    if url == DEFAULT_PUBLIC_URL:
+        return url
+    if url.startswith("http://"):
+        raise InfraRenderError(
+            f"{PUBLIC_URL_KEY}={value}: use https://. Browsers refuse to sign in "
+            "over http://, except on http://localhost."
+        )
+    if not re.fullmatch(r"https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?", url):
+        raise InfraRenderError(
+            f"{PUBLIC_URL_KEY}={value}: give https:// and a name or an IPv4 "
+            "address only, without a port or a path."
+        )
+    return url
 
 
 def _jinja_env() -> Environment:
@@ -87,8 +118,10 @@ def render_templates(
         The output paths (written, or planned when write=False).
 
     Raises:
-        InfraRenderError: if any template needs a variable absent from context.
+        InfraRenderError: if any template needs a variable absent from context,
+            or if the public address cannot work.
     """
+    context = {**context, PUBLIC_URL_KEY: public_url(context.get(PUBLIC_URL_KEY))}
     templates = find_templates(infra_dir)
 
     problems: list[str] = []
