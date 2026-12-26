@@ -12,6 +12,7 @@ Current coverage:
   ✅ S1.5 — MPI-side audit_log records the "created" action
   ✅ S1.8 — a patient registered in OpenMRS is in the MPI under its MRN
   ✅ S1.9 — a patient registered in OpenMRS is in Odoo (DEF-065)
+  ✅ S1.10 — a patient whose sex is not known is in OpenELIS (DEF-069)
 
 Known gaps (intentional xfails, tied to open defects — will flip to PASSED
 when the defect is fixed):
@@ -23,6 +24,8 @@ when the defect is fixed):
   ❌ S1.7 — admin /api/audit records `patient.synced` (blocked by DEF-002:
             admin registry/identity mutations not audited)
 """
+import random
+import string
 import time
 
 import pytest
@@ -217,3 +220,27 @@ class TestS1_PatientIdentity:
             rows = [e for e in events if e["direction"] == "omrs→odoo"
                     and e["resource_id"] == openmrs_patient["uuid"]]
         assert rows and rows[-1]["status"] == "ok", rows
+
+    def test_s1_10_patient_without_a_sex_is_in_openelis(
+            self, mpi_api, hub_api, http, fresh_mrn, stack_secret):
+        """DEF-069: OpenELIS refused a patient whose sex is not known."""
+        family = "Probe" + "".join(random.choices(string.ascii_lowercase, k=10))
+        r = mpi_api.post("/patients", json={
+            "mrn": fresh_mrn, "firstname": "Nosex", "lastname": family,
+            "birthdate": "1990-02-01"})
+        assert r.status_code == 201, r.text
+        rows: list[dict] = []
+        deadline = time.monotonic() + 30
+        while not rows and time.monotonic() < deadline:
+            time.sleep(1)
+            events = hub_api.get("/audit", params={"limit": 200}).json()["events"]
+            rows = [e for e in events
+                    if e["direction"] == "mpi→oe" and e["resource_id"] == r.json()["id"]]
+        assert rows and rows[-1]["status"] == "ok", rows
+
+        r = http.get("/OpenELIS-Global/fhir/Patient", params={"family": family},
+                     auth=(stack_secret("OPENELIS_USER", "admin"),
+                           stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
+        assert r.status_code == 200, r.text[:200]
+        found = [e["resource"] for e in r.json().get("entry", [])]
+        assert [p["gender"] for p in found] == ["unknown"], found
