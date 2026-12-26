@@ -1635,6 +1635,27 @@ on a busy workstation, and nothing tries again.
 
 ---
 
+### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(OPEN)*
+
+**Affected:** `infra/portal/index.html`, `infra/nginx/njs/jwt-auth.js`; OHIF, Orthanc and the
+pages that use the token of the portal (HL7, analytics, AI controller, simulator)
+**Symptom:** a user who closed the tab of the portal, or opens the viewer from a bookmark,
+sees an empty list of studies and no error. A clinician may believe that there is no image.
+**Root cause:** the `openhis_token` cookie holds a token valid for 5 minutes, and only the
+page of the portal writes and renews it. After that `/orthanc/` answers 401, which OHIF
+shows as an empty list.
+
+---
+
+### DEF-069 — A patient without a sex never reaches OpenELIS  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/services/openelis.py`
+**Symptom:** the hub retries, then gives up: "OpenELIS refused the patient, maybe for a name…".
+**Root cause:** OpenELIS fails on a FHIR Patient that has no `gender`; the hub leaves the
+field out when the sex is not known.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
