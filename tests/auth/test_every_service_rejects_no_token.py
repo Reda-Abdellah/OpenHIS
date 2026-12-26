@@ -10,7 +10,7 @@ active, JWKS mocked in-memory) and assert:
   * a require_roles route returns 403 when the token lacks the role,
   * the same routes return 200 (or at least clear the auth layers) with a
     valid harness-minted token,
-  * known-public routes (/api/health, /docs, /api/auth/config) stay open.
+  * known-public routes (/api/health, /docs) stay open.
 
 The per-service probe paths live in ``harness.SERVICES`` — extend that
 catalog (e.g. with new RoleGate entries) as T-02/T-03/T-05/T-06 add role

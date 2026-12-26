@@ -59,6 +59,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over
 - DEF-068: the DICOM viewer and Orthanc Explorer say why they cannot read the studies (session over, account not allowed, server stopped) instead of showing an empty list. The viewer and the HL7, analytics, AI controller and simulator pages now sign the user in and stay signed in while they are open, with or without the portal
 - DEF-062: the DICOM viewer (OHIF) opens; it was a blank page
 - DEF-063: a Keycloak sign-in to OpenELIS ends on its home page instead of `{"success":true}`
@@ -110,6 +111,9 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - DEF-053: laboratory results read by the hub, the patient portal and the dashboard survive a restart; the OpenELIS FHIR store uses the shared Postgres instead of memory
 - DEF-056: the AI and simulator pages work again for signed-in staff
 - DEF-058: the hub no longer reports itself as degraded when OpenELIS works
+
+### Removed
+- RIS, MPI and admin: `GET /api/auth/config`, the variable `KEYCLOAK_SPA_CLIENT_ID` and the Keycloak client `openhis-admin-spa`; their pages sign in with `openhis-spa`, like the portal (DEF-070)
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only

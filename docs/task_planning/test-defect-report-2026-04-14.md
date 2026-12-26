@@ -1666,14 +1666,20 @@ field out when the sex is not known.
 
 ---
 
-### DEF-070 — RIS, MPI and admin sign the user out after 5 minutes  *(OPEN)*
+### DEF-070 — RIS, MPI and admin sign the user out after 5 minutes  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `services/{ris,mpi,admin}/static/index.html`
-**Symptom:** the first action after 5 minutes brings back the sign-in page. In the RIS, the
-report being written is lost. Opened without the portal, the RIS also says "Orthanc
-unreachable" when Orthanc is running.
-**Root cause:** these pages have a sign-in of their own, which never renews its token.
-**Lead:** use `/session.js`, as the other pages do (DEF-068).
+**Symptom:** the first action after 5 minutes brought back the sign-in page. In the RIS, the
+report being written was lost. Opened without the portal, the RIS also said "Orthanc
+unreachable" when Orthanc was running.
+**Root cause:** these pages had a sign-in of their own, which never renewed its token.
+**Fix:** they use `/session.js` (DEF-068) and renew the token before each request. When the
+session is over, the page stays on screen so that the text can be copied. The settings of the
+old sign-in are removed: `GET /api/auth/config`, `KEYCLOAK_SPA_CLIENT_ID` and the Keycloak
+client `openhis-admin-spa`.
+**Existing sites:** nothing to do. The client `openhis-admin-spa` can be deleted in Keycloak.
+**Limit:** the text of a report is not kept if the user reloads the page without copying it.
+**Tests:** `tests/unit/platform/test_page_session.py`
 
 ---
 

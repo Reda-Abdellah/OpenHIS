@@ -66,9 +66,6 @@ def test_address_that_cannot_work_is_refused(typed):
 
 @pytest.mark.parametrize("path,name,variable,suffix", [
     ("base.yml", "keycloak", "KC_HOSTNAME_URL", "/keycloak"),
-    ("base.yml", "admin", "KEYCLOAK_PUBLIC_URL", "/keycloak"),
-    ("base.yml", "mpi", "KEYCLOAK_PUBLIC_URL", "/keycloak"),
-    ("profiles/imaging.yml", "ris", "KEYCLOAK_PUBLIC_URL", "/keycloak"),
     ("profiles/erp.yml", "odoo-init", "OPENHIS_PUBLIC_URL", ""),
 ])
 def test_services_follow_the_public_address(path, name, variable, suffix):
