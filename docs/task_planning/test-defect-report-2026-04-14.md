@@ -1655,12 +1655,19 @@ up to one minute before its message.
 
 ---
 
-### DEF-069 — A patient without a sex never reaches OpenELIS  *(OPEN)*
+### DEF-069 — A patient without a sex never reaches OpenELIS  *(FIXED 2026-12-26 — validated on a local full stack)*
 
-**Affected:** `services/integration-hub/app/services/openelis.py`
+**Affected:** `services/integration-hub/app/services/openelis.py`; patients created in the MPI,
+where the sex is optional (OpenMRS requires one, and sends `unknown` itself)
 **Symptom:** the hub retries, then gives up: "OpenELIS refused the patient, maybe for a name…".
-**Root cause:** OpenELIS fails on a FHIR Patient that has no `gender`; the hub leaves the
-field out when the sex is not known.
+**Root cause:** OpenELIS fails on a FHIR Patient that has no `gender`; the hub left the field
+out when the sex is not known. OpenELIS has fixed this in a later version than ours.
+**Fix:** the hub creates the patient with the FHIR value `unknown`, which OpenELIS keeps as "no
+sex". It is not sent on an update, where it would erase the sex that the laboratory knows.
+**Existing sites:** to send a patient refused before this fix, save its record again in the MPI.
+**Limit:** when the sex becomes known later, the laboratory enters it in OpenELIS: the hub does
+not change a record that OpenELIS already has.
+**Tests:** `tests/unit/integration-hub/test_openelis_patient_link.py`, e2e S1.10
 
 ---
 

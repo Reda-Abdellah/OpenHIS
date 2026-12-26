@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.4 · **Last updated:** 2026-12-26
+**Version:** 2.5 · **Last updated:** 2026-12-26
 **Scope:** `base` + `emr` + `laboratory` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -118,6 +118,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
 | S1.9 | Create a patient in OpenMRS, wait for the hub, read its audit | Row `omrs→odoo` with `status=ok`; self-skips without the `erp` profile | `failed` or `retry_scheduled` (DEF-065) |
+| S1.10 | Create a patient without a sex in the MPI, wait for the hub, read its audit, then `GET /OpenELIS-Global/fhir/Patient?family=…` | Row `mpi→oe` with `status=ok`; one patient, `gender=unknown` | `failed` (DEF-069) |
 
 ---
 
