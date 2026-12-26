@@ -670,8 +670,7 @@ hashes stay in the public git history: do not reuse those passwords anywhere.
 administrator to a third-party site.
 **Root cause:** `redirectUris: ["*"]`.
 **Fix:** `http://localhost/*` only.
-**Existing sites, or a public host name:** set the redirect URI of
-`openhis-admin-spa` to the site's own address in the Keycloak console.
+**Existing sites:** delete this client, nothing uses it since DEF-070. The command is there.
 **Tests:** `tests/unit/platform/test_render_infra.py`
 
 ---
@@ -1208,7 +1207,6 @@ while read -r id path; do
   $KC update "clients/$id" -r openhis -s "redirectUris=[\"$path\"]" -s 'webOrigins=["+"]' < /dev/null
 done <<'END'
 0ba53a06-2360-48ad-a6ae-9d9bc2b54f65 /*
-002d5c78-5a38-41d3-be09-88ba10e6af8b /*
 3037a821-dab9-43d8-a49c-07b274fefd2e /*
 83131522-0bcf-4ff3-b870-8e7cb5588420 /openmrs/*
 5eeacc24-5194-407e-a73e-079e78e44b62 /OpenELIS-Global/*
@@ -1666,14 +1664,29 @@ field out when the sex is not known.
 
 ---
 
-### DEF-070 — RIS, MPI and admin sign the user out after 5 minutes  *(OPEN)*
+### DEF-070 — RIS, MPI and admin sign the user out after 5 minutes  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `services/{ris,mpi,admin}/static/index.html`
-**Symptom:** the first action after 5 minutes brings back the sign-in page. In the RIS, the
-report being written is lost. Opened without the portal, the RIS also says "Orthanc
-unreachable" when Orthanc is running.
-**Root cause:** these pages have a sign-in of their own, which never renews its token.
-**Lead:** use `/session.js`, as the other pages do (DEF-068).
+**Symptom:** the first action after 5 minutes brought back the sign-in page. In the RIS, the
+report being written was lost. Opened without the portal, the RIS also said "Orthanc
+unreachable" when Orthanc was running.
+**Root cause:** these pages had a sign-in of their own, which never renewed its token.
+**Fix:** they use `/session.js` (DEF-068) and renew the token before each request. When the
+session is over, the page stays on screen so that the text can be copied. The settings of the
+old sign-in are removed: `GET /api/auth/config`, `KEYCLOAK_SPA_CLIENT_ID` and the Keycloak
+client `openhis-admin-spa`.
+**Existing sites:** the pages work without any change, but delete the client
+`openhis-admin-spa` in Keycloak. Nothing uses it any more, and on a site installed with
+v0.6.0-alpha or earlier it redirects to any address (DEF-034):
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+$KC delete clients/002d5c78-5a38-41d3-be09-88ba10e6af8b -r openhis
+```
+
+**Limit:** the text of a report is not kept if the user reloads the page without copying it.
+**Tests:** `tests/unit/platform/test_page_session.py`
 
 ---
 

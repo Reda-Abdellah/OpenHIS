@@ -33,14 +33,3 @@ def test_health_counts_reflect_seeded_data(client, db):
     assert body["master_patients"] == 2
     assert body["cross_references"] == 1
     assert body["pending_matches"] == 1
-
-
-def test_auth_config_exposes_oidc_settings(client, monkeypatch):
-    monkeypatch.setenv("KEYCLOAK_PUBLIC_URL", "https://kc.example.com")
-    monkeypatch.setenv("KEYCLOAK_REALM", "openhis")
-    monkeypatch.setenv("KEYCLOAK_SPA_CLIENT_ID", "openhis-admin-spa")
-    body = client.get("/api/auth/config").json()
-    assert body["realm"] == "openhis"
-    assert body["client_id"] == "openhis-admin-spa"
-    # keycloak_url is read at request time so the override applies
-    assert body["keycloak_url"] == "https://kc.example.com"

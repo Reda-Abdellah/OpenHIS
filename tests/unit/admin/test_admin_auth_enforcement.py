@@ -12,7 +12,7 @@ against an in-memory JWKS — no Keycloak, no network) and asserts per router:
     audit) accept any valid platform JWT — intentional, OPM's
     client-credentials token carries no admin realm role.
 
-Public paths (/, /api/health, /api/auth/config) must stay open.
+Public paths (/, /api/health) must stay open.
 """
 import sys
 from pathlib import Path
@@ -165,7 +165,7 @@ def test_profiles_mutations_require_token(admin_real_auth, monkeypatch, tmp_path
 
 def test_public_paths_need_no_token(admin_real_auth):
     _, client = admin_real_auth
-    for path in ("/", "/api/health", "/api/auth/config", "/docs"):
+    for path in ("/", "/api/health", "/docs"):
         resp = client.get(path)
         assert resp.status_code == 200, (
             f"{path}: public route must stay open, got {resp.status_code}"

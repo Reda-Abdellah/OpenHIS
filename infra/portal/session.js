@@ -1,9 +1,9 @@
 /**
  * Signs the user in and keeps the openhis_token cookie valid while the page is open.
  *
- * The guards of nginx, and the pages that have no sign-in of their own, read this
- * cookie. Its token lasts 5 minutes, so every page that relies on it loads this
- * script and waits for `openhisSession.ready`.
+ * The guards of nginx and some pages read this cookie. Its token lasts 5 minutes, so
+ * every staff page loads this script and waits for `openhisSession.ready`, which gives
+ * the Keycloak session. The patient portal has a sign-in of its own.
  */
 window.openhisSession = (() => {
   let kc;
@@ -30,13 +30,14 @@ window.openhisSession = (() => {
     document.body.append(bar);
   }
 
+  /** Call it before a request: the token may have expired while the computer slept. */
   async function renew() {
     try {
       if (await kc.updateToken(120)) setCookie(kc.token);
     } catch {
       // Keycloak may be out of reach for a moment only: the token is still valid then.
       if (!kc.token || kc.isTokenExpired()) {
-        warn('Your session is over. What you see may be incomplete or out of date.');
+        warn('Your session is over. Copy any unsaved text before you reload the page.');
       }
     }
   }
@@ -66,5 +67,5 @@ window.openhisSession = (() => {
     kc.logout({ redirectUri: location.href });
   }
 
-  return { ready: start(), warn, logout };
+  return { ready: start(), renew, warn, logout };
 })();
