@@ -138,8 +138,8 @@ services:
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-sf",
-             "http://127.0.0.1:8080/OpenELIS-Global/LoginPage"]
+      # A dead OpenELIS redirects every request, which `curl -f` accepts.
+      test: ["CMD-SHELL", "curl -s http://127.0.0.1:8080/OpenELIS-Global/health | grep -q '\"UP\"'"]
       interval: 30s
       timeout: 10s
       retries: 20

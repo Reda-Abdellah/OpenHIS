@@ -123,10 +123,10 @@
 | DEF-059 | No laboratory result leaves by HL7 | `OPEN` | — |
 | DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `OPEN` | — |
 | DEF-061 | Nobody can sign in to OpenMRS after a fresh installation, until it is restarted | `FIXED 2026-12-26 — validated on a local full stack` | `fix/public-address` |
-| DEF-062 | The DICOM viewer (OHIF) is a blank page | `OPEN` | — |
-| DEF-063 | OpenELIS shows `{"success":true}` after a Keycloak sign-in | `OPEN` | — |
-| DEF-064 | OpenELIS is reported healthy when it is dead | `OPEN` | — |
-| DEF-065 | No patient ever reaches Odoo (unknown field `patient_rank`) | `OPEN` | — |
+| DEF-062 | The DICOM viewer (OHIF) is a blank page | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
+| DEF-063 | OpenELIS shows `{"success":true}` after a Keycloak sign-in | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
+| DEF-064 | OpenELIS is reported healthy when it is dead | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
+| DEF-065 | No patient ever reaches Odoo (unknown field `patient_rank`) | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-066 | Staff who sign in to Odoo with Keycloak do not get into Odoo | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).

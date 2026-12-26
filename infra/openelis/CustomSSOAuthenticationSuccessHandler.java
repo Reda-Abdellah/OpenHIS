@@ -167,7 +167,7 @@ implements IActionConstants {
             this.getRedirectStrategy().sendRedirect(request, response, "/Home");
         } else if (oauthLogin) {
             request.getSession().setAttribute("login_method", (Object)"oauthLogin");
-            this.handleApiLogin(request, response);
+            this.getRedirectStrategy().sendRedirect(request, response, "/Home");
         } else {
             super.onAuthenticationSuccess(request, response, authentication);
             this.clearCustomAuthenticationAttributes(request);

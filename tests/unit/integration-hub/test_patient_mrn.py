@@ -33,6 +33,8 @@ def test_every_system_gets_the_same_mrn(world, start, identifiers, mrn):
         if method == "search":
             assert args == [[["ref", "=", mrn]]]
             return []
+        # Odoo refuses the whole record for one field it does not have (DEF-065).
+        assert set(args[0]) <= {"name", "ref", "is_company"}
         created.append(args[0]["ref"])
         return 7
     world.execute_kw = odoo
