@@ -19,9 +19,22 @@ Covers:
   ✅ S4.8 — /orthanc/ njs gate: admin token → 200 (admin passes every guard)
   ✅ S4.9 — /orthanc/ njs gate: patient-role token → 403 (wrong role)
   ✅ S4.10 — machine-only laboratory FHIR routes: 403 from outside the containers
+  ✅ S4.11 — sign-in returns to the public address, and to no other
+  ✅ S4.12 — OpenMRS sign-in on the public address
+  ✅ S4.13 — OpenELIS sign-in on the public address
+  ✅ S4.14 — plain HTTP goes to the https:// address
 """
+import html
+import re
+import socket
+import ssl
+from http.cookiejar import DefaultCookiePolicy
+from pathlib import Path
+
 import pytest
 import httpx
+
+from .conftest import env_secret
 
 
 pytestmark = pytest.mark.e2e
@@ -147,3 +160,83 @@ class TestS4_KeycloakDiscovery:
         body = r.json()
         assert body["issuer"].endswith("/realms/openhis")
         assert body["token_endpoint"].endswith("/protocol/openid-connect/token")
+
+
+# ── Sign-in on the public address (DEF-047) ──────────────────────────────────
+
+PUBLIC_URL = env_secret("OPENHIS_PUBLIC_URL", "http://localhost")
+HOST = PUBLIC_URL.partition("://")[2]
+
+
+@pytest.fixture
+def browser(monkeypatch):
+    """HTTP client that opens the public address like a browser on another computer.
+
+    The name may only be known to the hospital's network: here it is this server.
+    """
+    resolve = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *args, **kwargs: resolve(
+        "127.0.0.1" if host == HOST else host, *args, **kwargs))
+    trusted = ssl.create_default_context()
+    certificate = Path(__file__).parents[2] / "infra/ssl/tls.crt"
+    if certificate.exists():
+        trusted.load_verify_locations(certificate)
+    # Browsers send "Secure" cookies to http://localhost too; Python does not.
+    monkeypatch.setattr(DefaultCookiePolicy, "return_ok_secure", lambda *_: True)
+    with httpx.Client(verify=trusted, follow_redirects=True, timeout=30) as client:
+        yield client
+
+
+def _needs(profile_url: str) -> None:
+    if httpx.get(f"{PORTAL}{profile_url}", timeout=10).status_code in (404, 502):
+        pytest.skip(f"{profile_url} is not part of the running profiles")
+
+
+def _sign_in(browser: httpx.Client, start: str) -> httpx.Response:
+    """Follow *start* to the login page, sign in as admin, return where it ends."""
+    page = browser.get(f"{PUBLIC_URL}{start}")
+    assert str(page.url).startswith(f"{PUBLIC_URL}/keycloak/"), page.url
+    assert page.status_code == 200, "Keycloak refuses the return address"
+    form = re.search(r'id="kc-form-login"[^>]*action="([^"]+)"', page.text)
+    assert form, "no login form"
+    done = browser.post(html.unescape(form[1]), data={
+        "username": "admin", "password": env_secret("ADMIN_PASS", "admin123")})
+    if "kc-form-login" in done.text:
+        pytest.skip("ADMIN_PASS is no longer the password of the admin user")
+    return done
+
+
+class TestS4_PublicAddress:
+
+    @pytest.mark.parametrize("client_id", ["openhis-spa", "openhis-admin-spa"])
+    @pytest.mark.parametrize("back,expected", [
+        (f"{PUBLIC_URL}/admin/", 200),
+        ("https://elsewhere.example.org/admin/", 400),
+        (f"{PUBLIC_URL}.example.org/admin/", 400),
+    ])
+    def test_s4_11_sign_in_returns_to_the_public_address_only(
+            self, browser, client_id, back, expected):
+        r = browser.get(f"{PUBLIC_URL}/keycloak/realms/openhis/protocol/openid-connect/auth", params={
+            "client_id": client_id, "response_type": "code", "scope": "openid",
+            "redirect_uri": back, "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code_challenge_method": "S256"})
+        assert r.status_code == expected, f"{client_id} -> {back}: {r.status_code}"
+
+    def test_s4_12_openmrs_sign_in(self, browser):
+        _needs("/openmrs/health/started")
+        _sign_in(browser, "/openmrs/oauth2login")
+        session = browser.get(f"{PUBLIC_URL}/openmrs/ws/rest/v1/session").json()
+        assert session["authenticated"] is True
+
+    def test_s4_13_openelis_sign_in(self, browser):
+        _needs("/OpenELIS-Global/LoginPage")
+        done = _sign_in(browser, f"/OpenELIS-Global/oauth2/authorization/{HOST}")
+        assert str(done.url).startswith(f"{PUBLIC_URL}/OpenELIS-Global/"), done.url
+        session = browser.get(f"{PUBLIC_URL}/OpenELIS-Global/session").json()
+        assert session["authenticated"] is True
+
+    @pytest.mark.skipif(PUBLIC_URL == "http://localhost", reason="this site has no https:// address")
+    def test_s4_14_plain_http_goes_to_https(self, browser):
+        r = browser.get(f"http://{HOST}/admin/?a=1", follow_redirects=False)
+        assert r.status_code == 301
+        assert r.headers["location"] == f"{PUBLIC_URL}/admin/?a=1"

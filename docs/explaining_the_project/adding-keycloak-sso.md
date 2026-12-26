@@ -8,8 +8,9 @@ It is based on the working integrations for OpenELIS Global 2 and Odoo 17.
 
 ## Overview
 
-OpenHIS runs Keycloak at `http://localhost/keycloak/realms/openhis` (exposed via
-nginx). Third-party apps authenticate against this realm using the Authorization
+OpenHIS runs Keycloak at `<public address>/keycloak/realms/openhis`, through nginx.
+The public address is `OPENHIS_PUBLIC_URL`: `http://localhost`, or the `https://`
+address given to `opm init`. Third-party apps authenticate against this realm using the Authorization
 Code flow. The two pieces required are:
 
 1. **A Keycloak client** in `infra/keycloak/openhis-realm.json`
@@ -23,7 +24,7 @@ its container.
 
 ## Step 1 — Register a Keycloak client
 
-Add a client entry to `infra/keycloak/openhis-realm.json` in the `"clients"` array:
+Add a client entry to `infra/keycloak/openhis-realm.json.j2` in the `"clients"` array:
 
 ```json
 {
@@ -32,8 +33,8 @@ Add a client entry to `infra/keycloak/openhis-realm.json` in the `"clients"` arr
   "enabled": true,
   "clientAuthenticatorType": "client-secret",
   "secret": "myapp-oidc-secret",
-  "redirectUris": [ "http://localhost/myapp/login/oauth2/code/*" ],
-  "webOrigins": [ "http://localhost" ],
+  "redirectUris": [ "/myapp/login/oauth2/code/*" ],
+  "webOrigins": [ "+" ],
   "standardFlowEnabled": true,
   "directAccessGrantsEnabled": false,
   "protocol": "openid-connect",
@@ -41,8 +42,12 @@ Add a client entry to `infra/keycloak/openhis-realm.json` in the `"clients"` arr
 }
 ```
 
-**Redirect URIs must match exactly** what the app puts in the `redirect_uri`
-parameter of the authorization request. Check the app's documentation or its
+**Write redirect URIs without an address**: Keycloak completes a path that starts
+with `/` with the public address. The realm is imported once, so an address written
+there would not follow `opm set-address`.
+
+**The path must match** what the app puts in the `redirect_uri` parameter of the
+authorization request. Check the app's documentation or its
 startup logs to find the exact callback path.
 
 The realm JSON is imported at Keycloak startup. To update a live running stack
@@ -64,7 +69,7 @@ curl -s -X PUT \
   "http://localhost/keycloak/admin/realms/openhis/clients/<UUID>" \
   -H "Authorization: Bearer $KC_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"redirectUris": ["http://localhost/myapp/login/oauth2/code/*"]}'
+  -d '{"redirectUris": ["/myapp/login/oauth2/code/*"]}'
 ```
 
 ---
@@ -84,7 +89,7 @@ location /auth_oauth/ {
     proxy_pass         http://odoo_be;
     proxy_set_header   Host               $host;
     proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-    proxy_set_header   X-Forwarded-Proto  $scheme;
+    proxy_set_header   X-Forwarded-Proto  $public_scheme;
     proxy_set_header   X-Forwarded-Host   $host;
     proxy_read_timeout 300s;
 }
@@ -94,39 +99,23 @@ Always edit `nginx.conf.j2` and regenerate — never hand-edit `nginx.conf`.
 
 ---
 
-## Step 3 — Make Keycloak reachable from inside the container
+## Step 3 — Give the app the right address for each call
 
-The app needs to fetch the OIDC discovery document from
-`http://localhost/keycloak/realms/openhis/.well-known/openid-configuration`
-at startup. Inside a container, `localhost` resolves to `127.0.0.1` (the
-container itself), not to the host running nginx.
+| Call | Made by | Address |
+|---|---|---|
+| Authorization, logout | the browser | `{{ OPENHIS_PUBLIC_URL }}/keycloak/realms/openhis/protocol/openid-connect/…` |
+| Token, keys (JWKS), user info | the app | `http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/…` |
+| Issuer, compared with the `iss` of the tokens | nobody: only text | `{{ OPENHIS_PUBLIC_URL }}/keycloak/realms/openhis` |
 
-Fix: add `extra_hosts` to the service in its compose profile:
+Put the browser addresses in a `.j2` template next to the app's other settings
+(`infra/openmrs/oauth2.properties.j2` is the simplest example), or read
+`OPENHIS_PUBLIC_URL` from the environment (`infra/odoo/setup_oidc.py`).
 
-```yaml
-# compose/profiles/<profile>.yml
-services:
-  myapp:
-    extra_hosts:
-      - "localhost:host-gateway"   # resolves to Docker host IP where nginx listens
-```
-
-The JVM has a hardcoded glibc override that always maps `localhost` → `127.0.0.1`
-regardless of `/etc/hosts`. For Java apps, pass a custom hosts file to the JVM:
-
-```sh
-# In entrypoint-wrapper.sh or similar
-GATEWAY_IP=$(awk '/host-gateway|localhost/ && !/^127\./ && !/^::/' /etc/hosts | awk '{print $1}' | head -1)
-cat > /tmp/java-hosts <<EOF
-$GATEWAY_IP localhost
-EOF
-# Add Docker service names too
-for svc in keycloak openelis-db redis; do
-    ip=$(getent hosts "$svc" | awk '{print $1}')
-    [ -n "$ip" ] && echo "$ip $svc" >> /tmp/java-hosts
-done
-export CATALINA_OPTS="$CATALINA_OPTS -Djdk.net.hosts.file=/tmp/java-hosts"
-```
+**Never let the app call the public address.** From a container it can fail for
+reasons that have nothing to do with the app: unknown name, self-signed
+certificate, firewall, nginx not started. An app that only accepts an issuer and
+downloads the rest (OIDC discovery) does exactly that. For OpenELIS,
+`infra/openelis/ClientRegistrations.java` replaces the Spring class that does it.
 
 ---
 
@@ -139,9 +128,9 @@ Each app has its own way to accept OIDC settings. Common patterns:
 OpenELIS Global 2 reads OIDC config from `/run/secrets/extra.properties`:
 
 ```properties
-# infra/openelis/extra.properties
+# infra/openelis/extra.properties.j2
 org.itech.login.oauth=true
-org.itech.login.oauth.config=http://localhost/keycloak/realms/openhis
+org.itech.login.oauth.config={{ OPENHIS_PUBLIC_URL }}/keycloak/realms/openhis
 org.itech.login.oauth.clientID=openelis-oidc
 org.itech.login.oauth.clientSecret=openelis-oidc-secret
 ```
@@ -155,16 +144,16 @@ volumes:
 
 The registration ID Spring Security derives from
 `ClientRegistrations.fromOidcIssuerLocation()` defaults to the **issuer
-hostname** (e.g., `localhost`). The authorization endpoint is therefore:
+hostname** (e.g., `localhost`), and so does our replacement. The authorization endpoint is therefore:
 
 ```
-/OpenELIS-Global/oauth2/authorization/localhost
+/OpenELIS-Global/oauth2/authorization/<host of the public address>
 ```
 
 And the callback is:
 
 ```
-/OpenELIS-Global/login/oauth2/code/localhost
+/OpenELIS-Global/login/oauth2/code/<host of the public address>
 ```
 
 Make sure the Keycloak `redirectUris` match the callback path exactly.
@@ -286,13 +275,14 @@ endpoint is not necessary once the CONFIDENTIAL redirect is fixed.
 
 | Symptom | Root cause | Fix |
 |---|---|---|
-| Browser: "unable to connect" on portal link | `redirect_uri=https://...` generated; no TLS listener | Fix `web.xml` CONFIDENTIAL + use `X-Forwarded-Proto: $scheme` in nginx |
+| Browser: "unable to connect" on portal link | `redirect_uri=https://...` generated; no TLS listener | Fix `web.xml` CONFIDENTIAL + use `X-Forwarded-Proto: $public_scheme` in nginx |
+| Keycloak: "Invalid parameter: redirect_uri" | Page opened on another address than `OPENHIS_PUBLIC_URL` | Open the public address, or change it with `opm set-address` |
 | Tomcat redirects to `:8443` | `CONFIDENTIAL` transport-guarantee in `web.xml` still active | Use `altDDName` to load patched `web.xml` before WAR extraction |
 | `connect URL 'null'` / `No suitable driver` at startup | External context descriptor replaced `META-INF/context.xml`; JNDI resource lost | Re-declare `<Resource>` in the external descriptor |
-| `Unable to resolve Configuration with Issuer` at startup | App started before Keycloak was ready | Add `depends_on: keycloak: condition: service_healthy` |
+| `Unable to resolve Configuration with Issuer` at startup | The app downloads its settings from the public address | See step 3 |
 | `Invalid Client Registration with Id: keycloak` | Wrong registration ID in the authorization URL | Use the issuer hostname as the ID (e.g., `/oauth2/authorization/localhost`) |
 | OAuth callback returns 404 or SPA page | Callback path not routed through nginx | Add a dedicated `location` block for the callback prefix |
-| OIDC discovery fails inside container | `localhost` resolves to `127.0.0.1`, not the Docker host | Add `extra_hosts: ["localhost:host-gateway"]` + JVM hosts file override |
+| OIDC discovery fails inside container | The app calls the public address | See step 3 |
 | WAR deployed in 87 ms (extraction skipped) | Pre-created directory under `webapps/` prevented WAR extraction | Never `mkdir` under `webapps/` before Tomcat starts; use `altDDName` instead |
 | Session cookie not sent after login | `<secure>true</secure>` in `web.xml` blocks cookies over HTTP | Remove or conditionally set `<secure>` in the patched `web.xml` |
 

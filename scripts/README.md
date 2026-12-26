@@ -104,4 +104,5 @@ pytest tests/unit/platform/test_backup_scripts.py -q
 
 ## Other committed scripts
 
-- `gen_dev_certs.sh` — self-signed TLS material for local development.
+- `gen_dev_certs.sh [name or IP]` — self-signed certificate for the public address
+  (`opm init` and `opm set-address` run it when `infra/ssl/` has none).

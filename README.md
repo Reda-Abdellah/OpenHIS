@@ -268,7 +268,10 @@ python platform/opm.py config get maintenance_mode
 
 ## Service URLs
 
-All services are accessed through nginx on **port 80**.
+All services are accessed through nginx. The addresses below are those of a trial
+on one computer. To use OpenHIS from other computers, give `opm init` (or later
+`opm set-address`) the `https://` address of the server, and use it instead of
+`http://localhost`: sign-in works on that address only.
 
 ### Always-on (base stack)
 
