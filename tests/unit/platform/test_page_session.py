@@ -6,6 +6,7 @@ The scripts run for real, in Node, with a pretend page and a pretend Keycloak.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,6 +18,7 @@ REPO_ROOT = Path(__file__).parents[3]
 SESSION = REPO_ROOT / "infra/portal/session.js"
 VIEWER = REPO_ROOT / "infra/ohif/app-config.js"
 EXPLORER = REPO_ROOT / "infra/orthanc/orthanc-errors.js"
+OVER = "Your session is over. Copy any unsaved text before you reload the page."
 
 PAGE = """
 const shown = [], cookies = [], ticks = [], keycloak = { renewed: true, expired: false };
@@ -80,10 +82,10 @@ def test_the_token_is_renewed_while_the_page_is_open(run):
 
 
 @pytest.mark.parametrize("keycloak, message", [
-    ("over = true", ["Your session is over. What you see may be incomplete or out of date."]),
+    ("over = true", [OVER]),
     ("unreachable = true", []),  # the token is still valid: the next try may succeed
     ("unreachable = keycloak.expired = true",
-     ["Your session is over. What you see may be incomplete or out of date."]),
+     [OVER]),
 ])
 def test_the_user_is_told_when_the_session_ends(run, keycloak, message):
     out = run(SESSION, f"await openhisSession.ready; keycloak.{keycloak};"
@@ -136,14 +138,49 @@ def test_orthanc_explorer_never_hides_a_failure(run, answer, message):
     assert out["shown"] == ([message] if message else [])
 
 
-def test_every_page_that_reads_the_cookie_keeps_it_alive():
-    own_sign_in = {"ris"}  # it reads the cookie once, to spare a second sign-in
-    pages = [p for p in (REPO_ROOT / "services").glob("*/static/index.html")
-             if "openhis_token=" in p.read_text() and p.parent.parent.name not in own_sign_in]
-    assert len(pages) == 4
-    for page in pages + [REPO_ROOT / "infra/portal/index.html"]:
-        head = page.read_text().split("</head>")[0]
-        assert '<script src="/session.js"></script>' in head, page
+def _staff_pages() -> dict:
+    pages = {p.parent.parent.name: p.read_text()
+             for p in (REPO_ROOT / "services").glob("*/static/index.html")}
+    del pages["patient-portal"]  # patients have a sign-in of their own
+    return pages
+
+
+def test_every_staff_page_keeps_its_session():
+    """RIS, MPI and admin signed the user out after 5 minutes (DEF-070)."""
+    pages = _staff_pages()
+    assert {"admin", "ai-controller", "analytics", "hl7", "mpi", "ris", "simulator"} == {*pages}
+    pages["portal"] = (REPO_ROOT / "infra/portal/index.html").read_text()
+    for name, page in pages.items():
+        assert '<script src="/session.js"></script>' in page.split("</head>")[0], name
+        assert "openhisSession" in page.split("</head>")[1], name
+        assert "openid-connect" not in page and "localStorage" not in page, f"{name}: own sign-in"
     base = yaml.safe_load((REPO_ROOT / "compose/base.yml").read_text())
     served = [v.split(":")[1] for v in base["services"]["nginx"]["volumes"]]
     assert {"/usr/share/nginx/html/session.js", "/usr/share/nginx/html/orthanc-errors.js"} <= {*served}
+
+
+@pytest.fixture(params=["admin", "mpi", "ris"])
+def api_script(request, tmp_path) -> Path:
+    """session.js, then the api() function of one page."""
+    (api,) = re.findall(r"^async function api\(.*?^(?:}|  return r\.json\(\);})$",
+                        _staff_pages()[request.param], re.M | re.S)
+    script = tmp_path / "api.js"
+    script.write_text(f"{SESSION.read_text()}\nconst BASE = '/';\nlet _kc;\n{api}")
+    return script
+
+
+def test_a_request_uses_a_fresh_token(run, api_script):
+    """Even when the token has expired while the computer slept."""
+    out = run(api_script, "_kc = await openhisSession.ready; let sent;"
+                          "globalThis.fetch = async (url, { headers }) => {"
+                          "  sent = headers.Authorization; return { ok: true, json() {} }; };"
+                          "await api('/x', { method: 'PUT' }); result(sent)")
+    assert out["value"] == "Bearer second"
+
+
+def test_the_page_stays_when_the_session_is_over(run, api_script):
+    """A report being written in the RIS was lost."""
+    out = run(api_script, "_kc = await openhisSession.ready; keycloak.over = true;"
+                          "globalThis.fetch = async () => ({ ok: false, status: 401 });"
+                          "result(await api('/x').catch((e) => e.message))")
+    assert (out["value"], out["shown"]) == (OVER, [OVER])
