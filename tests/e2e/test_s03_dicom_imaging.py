@@ -22,6 +22,7 @@ Covers:
   ✅ S3.7 — AI job completes (status COMPLETED, non-empty result_summary)
   ✅ S3.8 — an imaging order placed in OpenMRS enters the RIS worklist
   ✅ S3.9 — the viewer page finds all its scripts and styles (DEF-062)
+  ✅ S3.10 — the viewer and Orthanc Explorer get the scripts that report a failure (DEF-068)
 """
 import re
 import time
@@ -192,3 +193,11 @@ class TestS3_DICOMImaging:
         wrong = {f: (r.status_code, r.headers.get("content-type")) for f, r in answers.items()
                  if r.status_code != 200 or "html" in r.headers.get("content-type", "")}
         assert not wrong
+
+    def test_s3_10_viewers_report_their_failures(self, http, orthanc):
+        """What the scripts do is in tests/unit/platform/test_page_session.py."""
+        assert "/session.js" in http.get("/app-config.js").text
+        assert "/orthanc-errors.js" in orthanc.get("/app/explorer.html").text
+        for script in ("/session.js", "/orthanc-errors.js"):
+            r = http.get(script)
+            assert r.status_code == 200 and "javascript" in r.headers["content-type"], script

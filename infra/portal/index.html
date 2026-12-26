@@ -84,7 +84,7 @@
 
     footer { margin-top: 56px; font-size: .73rem; color: var(--mute); }
   </style>
-  <script src="/keycloak/js/keycloak.min.js"></script>
+  <script src="/session.js"></script>
 </head>
 <body>
 
@@ -321,16 +321,8 @@
 
   <script>
     (function () {
-      var _kc = new Keycloak({
-        url: '/keycloak',
-        realm: 'openhis',
-        clientId: 'openhis-spa'
-      });
-
-      _kc.init({ onLoad: 'login-required', checkLoginIframe: false })
-        .then(function () {
-          _applyAuth(_kc);
-        })
+      openhisSession.ready
+        .then(_applyAuth)
         .catch(function (err) {
           console.warn('Keycloak init failed — running without auth:', err);
           var bar = document.getElementById('user-bar');
@@ -342,16 +334,6 @@
         });
 
       function _applyAuth(kc) {
-        // Store JWT in cookie so nginx-njs guards can read it
-        _setCookie(kc.token);
-
-        // Refresh token before it expires (check every 30s, refresh if expiring in 60s)
-        setInterval(function () {
-          kc.updateToken(60)
-            .then(function (refreshed) { if (refreshed) _setCookie(kc.token); })
-            .catch(function () { kc.login(); });
-        }, 30000);
-
         var parsed = kc.tokenParsed || {};
         var name = parsed.name || parsed.preferred_username || '';
         var roles = parsed.roles || [];
@@ -359,10 +341,7 @@
         // Populate user bar
         document.getElementById('ub-name').textContent = name;
         document.getElementById('ub-roles').textContent = roles.length ? '(' + roles.join(', ') + ')' : '';
-        document.getElementById('btn-logout').onclick = function () {
-          _clearCookie();
-          kc.logout({ redirectUri: window.location.href });
-        };
+        document.getElementById('btn-logout').onclick = openhisSession.logout;
         document.getElementById('user-bar').style.display = 'flex';
 
         // Filter portal cards based on Keycloak roles
@@ -390,15 +369,6 @@
             grid.style.display = 'none';
           }
         });
-      }
-
-      function _setCookie(token) {
-        document.cookie = 'openhis_token=' + token + '; path=/; SameSite=Lax' +
-          (location.protocol === 'https:' ? '; Secure' : '');
-      }
-
-      function _clearCookie() {
-        document.cookie = 'openhis_token=; path=/; max-age=0; SameSite=Lax';
       }
     }());
   </script>

@@ -129,8 +129,9 @@
 | DEF-065 | No patient ever reaches Odoo (unknown field `patient_rank`) | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-066 | Staff who sign in to Odoo with Keycloak do not get into Odoo | `OPEN` | — |
 | DEF-067 | Odoo is left without its set-up on a slow machine | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
-| DEF-068 | The DICOM viewer says "No studies available" when the portal session is over | `OPEN` | — |
+| DEF-068 | The DICOM viewer says "No studies available" when the portal session is over | `FIXED 2026-12-26 — validated on a local stack` | `fix/image-session` |
 | DEF-069 | A patient without a sex never reaches OpenELIS | `OPEN` | — |
+| DEF-070 | RIS, MPI and admin sign the user out after 5 minutes; a report being written is lost | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

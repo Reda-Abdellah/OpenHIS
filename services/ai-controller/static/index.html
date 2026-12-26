@@ -119,6 +119,7 @@ pre.logs{background:#0a0d12;border:1px solid var(--border);border-radius:5px;pad
 .toggle input:checked+.toggle-slider::before{transform:translateX(16px);background:var(--link)}
 .flex-center{display:flex;align-items:center;gap:8px}
 </style>
+<script src="/session.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -165,9 +166,10 @@ let _refreshTimer = null;
 let _pipelines = [];
 
 // ── utilities ────────────────────────────────────────────────────────────────
-// The portal stores the Keycloak token in this cookie at sign-in.
+// /session.js signs the user in and keeps the Keycloak token in this cookie.
 function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
 async function call(path, opts={}){
+  await window.openhisSession?.ready;
   const r = await fetch(BASE+path, {...opts, headers:{...opts.headers, ...authHeader()}});
   if(r.status===401) throw new Error('Not signed in: sign in on the portal home page, then reload.');
   if(!r.ok){ const t=await r.text(); throw new Error(`${r.status}: ${t}`); }

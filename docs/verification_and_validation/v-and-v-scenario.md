@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.3 · **Last updated:** 2026-12-26
+**Version:** 2.4 · **Last updated:** 2026-12-26
 **Scope:** `base` + `emr` + `laboratory` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -165,6 +165,7 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
 | S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
 | S3.9 | `GET /ohif/`, then every script and style that the page names | All 200, none of them HTML | 404, or the portal page instead of a script: the viewer is blank (DEF-062) |
+| S3.10 | `GET /app-config.js`, `/orthanc/app/explorer.html`, `/session.js` and `/orthanc-errors.js` | The first two name the scripts, which are served | The viewer or Orthanc Explorer shows an empty list of studies, without an error, when the session is over (DEF-068) |
 
 ---
 
