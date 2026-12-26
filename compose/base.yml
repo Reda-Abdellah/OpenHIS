@@ -233,7 +233,8 @@ services:
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "/bin/true"]
+      # The image has no curl. Asking for the realm also tells that it was imported.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /keycloak/realms/openhis HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^HTTP/1.[01] 200' <&3"]
       interval: 15s
       timeout: 5s
       retries: 20
