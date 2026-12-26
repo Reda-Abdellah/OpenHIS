@@ -208,19 +208,18 @@ def _sign_in(browser: httpx.Client, start: str) -> httpx.Response:
 
 class TestS4_PublicAddress:
 
-    @pytest.mark.parametrize("client_id", ["openhis-spa", "openhis-admin-spa"])
     @pytest.mark.parametrize("back,expected", [
         (f"{PUBLIC_URL}/admin/", 200),
         ("https://elsewhere.example.org/admin/", 400),
         (f"{PUBLIC_URL}.example.org/admin/", 400),
     ])
     def test_s4_11_sign_in_returns_to_the_public_address_only(
-            self, browser, client_id, back, expected):
+            self, browser, back, expected):
         r = browser.get(f"{PUBLIC_URL}/keycloak/realms/openhis/protocol/openid-connect/auth", params={
-            "client_id": client_id, "response_type": "code", "scope": "openid",
+            "client_id": "openhis-spa", "response_type": "code", "scope": "openid",
             "redirect_uri": back, "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             "code_challenge_method": "S256"})
-        assert r.status_code == expected, f"{client_id} -> {back}: {r.status_code}"
+        assert r.status_code == expected, f"{back}: {r.status_code}"
 
     def test_s4_12_openmrs_sign_in(self, browser):
         _needs("/openmrs/health/started")

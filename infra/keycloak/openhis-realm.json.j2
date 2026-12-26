@@ -398,7 +398,6 @@
           "attributes": {}
         }
       ],
-      "openhis-admin-spa": [],
       "openmrs": [],
       "openhis-spa": [],
       "admin-cli": [],
@@ -1397,77 +1396,6 @@
             "access.token.claim": "true",
             "userinfo.token.claim": "true",
             "jsonType.label": "String"
-          }
-        }
-      ],
-      "defaultClientScopes": [
-        "openid",
-        "web-origins",
-        "profile",
-        "roles",
-        "email"
-      ],
-      "optionalClientScopes": []
-    },
-    {
-      "id": "002d5c78-5a38-41d3-be09-88ba10e6af8b",
-      "clientId": "openhis-admin-spa",
-      "name": "Admin Dashboard SPA",
-      "description": "Public OIDC client for the Admin Dashboard browser SPA — PKCE-only, no client secret",
-      "surrogateAuthRequired": false,
-      "enabled": true,
-      "alwaysDisplayInConsole": false,
-      "clientAuthenticatorType": "client-secret",
-      "redirectUris": [
-        "/*"
-      ],
-      "webOrigins": [
-        "+"
-      ],
-      "notBefore": 0,
-      "bearerOnly": false,
-      "consentRequired": false,
-      "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": false,
-      "publicClient": true,
-      "frontchannelLogout": false,
-      "protocol": "openid-connect",
-      "attributes": {
-        "post.logout.redirect.uris": "+",
-        "pkce.code.challenge.method": "S256"
-      },
-      "authenticationFlowBindingOverrides": {},
-      "fullScopeAllowed": true,
-      "nodeReRegistrationTimeout": -1,
-      "protocolMappers": [
-        {
-          "id": "7e3b9a0a-d575-4182-9e4f-8841363cee49",
-          "name": "realm-roles",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-realm-role-mapper",
-          "consentRequired": false,
-          "config": {
-            "multivalued": "true",
-            "userinfo.token.claim": "false",
-            "id.token.claim": "false",
-            "access.token.claim": "true",
-            "claim.name": "roles",
-            "jsonType.label": "String"
-          }
-        },
-        {
-          "id": "0aeb53ff-e1c1-4ab5-b154-7426550914f4",
-          "name": "openhis-platform-audience",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "consentRequired": false,
-          "config": {
-            "included.client.audience": "openhis-platform",
-            "id.token.claim": "false",
-            "access.token.claim": "true",
-            "userinfo.token.claim": "false"
           }
         }
       ],
