@@ -133,6 +133,7 @@
 | DEF-069 | A patient without a sex never reaches OpenELIS | `FIXED 2026-12-26 — validated on a local full stack` | `fix/openelis-patient-without-sex` |
 | DEF-070 | RIS, MPI and admin sign the user out after 5 minutes; a report being written is lost | `FIXED 2026-12-26 — validated on a local full stack` | `fix/staff-page-session` |
 | DEF-071 | Keycloak is always reported healthy | `FIXED 2026-12-26 — validated on a local full stack` | `fix/keycloak-health-check` |
+| DEF-072 | The smoke and e2e jobs of CI never test the platform | `FIXED 2026-12-26 — first run on GitHub to come` | `fix/keycloak-health-check` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

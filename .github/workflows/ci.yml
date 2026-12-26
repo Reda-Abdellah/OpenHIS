@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [master, main]
-  pull_request:
-    branches: [master, main]
+  pull_request:      # any base branch, so that stacked PRs are tested too
+  workflow_dispatch:
 
 jobs:
   # ── SDK drift guard ─────────────────────────────────────────────────────────
@@ -148,39 +148,32 @@ jobs:
         run: pytest tests/integration -q --tb=short
 
   # ── Smoke tests ─────────────────────────────────────────────────────────────
-  # Requires a full running stack; runs on push to main/master only.
-  # Waits for all core service health endpoints to return 200.
+  # Installs and starts the base stack, then checks that every core service answers.
   smoke-tests:
     name: Smoke Tests
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     needs: unit-tests
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Copy env file
-        run: cp .env.example .env && sed -i 's/CHANGE_ME_BEFORE_DEPLOY/test_ci_value/g' .env
-
-      - name: Start base stack
-        run: docker compose -f compose/base.yml up -d --wait --wait-timeout 120
-        env:
-          ADMIN_PASS: test_ci_value
-          POSTGRES_PASSWORD: test_ci_value
-          MPI_DB_PASS: test_ci_value
-          KEYCLOAK_ADMIN_PASSWORD: test_ci_value
-          KEYCLOAK_CLIENT_SECRET: test_ci_value
 
       - name: Set up Python for smoke tests
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install smoke test deps
-        run: pip install pytest httpx
+      - name: Install OPM and smoke test deps
+        run: pip install pytest httpx -r platform/requirements.txt
+
+      # Same path as docs/quickstart.md: generated secrets, rendered realm.
+      - name: Initialise the platform
+        run: python platform/opm.py init --non-interactive
+
+      - name: Start base stack
+        run: docker compose -f compose/base.yml up -d --wait --wait-timeout 300
 
       - name: Run smoke tests
-        run: pytest tests/smoke/ -v -m smoke
+        run: pytest tests/smoke/ --smoke -v
 
       - name: Dump logs on failure
         if: failure()
@@ -200,40 +193,37 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
     needs: unit-tests
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # No erp, although opm init enables every profile: the hub must know.
+      OPENHIS_PROFILES: emr,laboratory,imaging,analytics
+      COMPOSE_FILE: "compose/base.yml:\
+        compose/profiles/emr.yml:\
+        compose/profiles/laboratory.yml:\
+        compose/profiles/imaging.yml:\
+        compose/profiles/analytics.yml"
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Copy env file
-        run: cp .env.example .env && sed -i 's/CHANGE_ME_BEFORE_DEPLOY/test_ci_value/g' .env
-
-      - name: Render infra templates (Keycloak realm, OpenELIS properties)
-        # The rendered realm is gitignored (carries client secrets) — a
-        # fresh checkout must render it or Keycloak imports nothing and
-        # every OIDC login fails.
-        run: |
-          pip install jinja2 click requests pyyaml
-          python platform/opm.py demo-render
-
-      - name: Start stack with clinical profiles
-        run: |
-          OPENHIS_PROFILES=emr,laboratory,imaging,analytics \
-          docker compose \
-            -f compose/base.yml \
-            -f compose/profiles/emr.yml \
-            -f compose/profiles/laboratory.yml \
-            -f compose/profiles/imaging.yml \
-            -f compose/profiles/analytics.yml \
-            up -d --wait --wait-timeout 900
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Install e2e deps
-        run: pip install pytest httpx
+      - name: Install OPM and e2e deps
+        run: pip install pytest httpx -r platform/requirements.txt
+
+      # Same path as docs/quickstart.md: generated secrets, rendered realm.
+      - name: Initialise the platform
+        run: python platform/opm.py init --non-interactive
+
+      - name: Start stack with clinical profiles
+        run: |
+          docker compose up -d
+          # Not --wait: it fails on one-shot containers, even when they succeed.
+          timeout 600 bash -c \
+            'while docker ps --format "{{.Names}} {{.Status}}" | grep -E "starting|unhealthy"; do sleep 10; done'
 
       - name: Run e2e scenarios
         run: pytest tests/e2e --e2e -v
@@ -241,19 +231,13 @@ jobs:
       - name: Dump logs on failure
         if: failure()
         run: |
-          docker compose -f compose/base.yml ps
-          docker compose -f compose/base.yml logs --tail=80
+          df -h /
+          docker compose ps -a
+          docker compose logs --tail=80
 
       - name: Tear down
         if: always()
-        run: |
-          docker compose \
-            -f compose/base.yml \
-            -f compose/profiles/emr.yml \
-            -f compose/profiles/laboratory.yml \
-            -f compose/profiles/imaging.yml \
-            -f compose/profiles/analytics.yml \
-            down -v
+        run: docker compose down -v
 
   # ── Docker build check ──────────────────────────────────────────────────────
   docker-build:
