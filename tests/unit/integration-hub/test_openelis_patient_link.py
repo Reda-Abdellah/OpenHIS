@@ -29,13 +29,18 @@ class OpenELIS:
         router.route(host="openelis-hub-test").mock(side_effect=self._servlet)
         self.search = router.get(f"{STORE}/Patient").mock(side_effect=self._search)
         self.refuses = False
+        self.found_by_mrn: list[dict] = []
 
     def _servlet(self, req):
         if req.method == "GET":
-            return httpx.Response(200, json={"resourceType": "Bundle"})
+            return httpx.Response(200, json={"resourceType": "Bundle", "entry": [
+                {"resource": p} for p in self.found_by_mrn]})
         self.methods.append(req.method)
-        self.written.append(json.loads(req.content))
-        if self.refuses:
+        body = json.loads(req.content)
+        self.written.append(body)
+        if req.method == "PUT":
+            return httpx.Response(200 if "gender" in body else 500)
+        if self.refuses or "gender" not in body:
             return httpx.Response(201)
         return httpx.Response(201, json={"resourceType": "Patient", "id": "oe-new"})
 
@@ -78,11 +83,29 @@ def test_mpi_patient_is_linked_by_its_openmrs_cross_reference(oe):
 
 
 def test_patient_unknown_to_openmrs_gets_no_link(oe):
-    patient = {"resourceType": "Patient",
+    patient = {"resourceType": "Patient", "gender": "female",
                "identifier": [{"system": "urn:openhis:mrn", "value": "M-1"}]}
     upsert(patient)
     assert oe.written == [patient]
     assert not oe.search.called
+
+
+@pytest.mark.parametrize("patient", [
+    POLLED, {"identifier": [{"system": "urn:openhis:mrn", "value": "M-1"}]}],
+    ids=["from-openmrs", "from-the-mpi"])
+def test_patient_without_a_sex_is_created(oe, patient):
+    """DEF-069: OpenELIS fails on a patient that has no `gender`."""
+    assert upsert(patient) == "oe-new"
+    assert oe.written[0]["gender"] == "unknown"
+
+
+def test_update_does_not_erase_the_sex_that_the_laboratory_knows(oe):
+    """OpenELIS would replace it by "unknown". It answers 500 without a
+    `gender`, and changes nothing."""
+    oe.found_by_mrn = [{"id": "oe-1", "gender": "female"}]
+    with pytest.raises(httpx.HTTPStatusError):
+        upsert({"identifier": [{"system": "urn:openhis:mrn", "value": "M-1"}]})
+    assert "gender" not in oe.written[0]
 
 
 def test_linked_patient_is_left_as_the_laboratory_keeps_it(oe):
