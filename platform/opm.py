@@ -31,6 +31,7 @@ __version__ = "0.6.0-alpha.1"
 REPO_ROOT = Path(__file__).parent.parent
 COMPOSE_DIR = REPO_ROOT / "compose"
 ENV_FILE = REPO_ROOT / ".env"
+SSL_DIR = REPO_ROOT / "infra" / "ssl"
 ADMIN_URL = os.environ.get("ADMIN_URL", "http://localhost/admin")
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -41,13 +42,20 @@ from profile_engine import (
     resolve_compose_files,
 )
 from nginx_gen import render as nginx_render, reload_nginx
-from infra_render import DEV_DEFAULTS, InfraRenderError, render_templates
+from infra_render import (
+    DEV_DEFAULTS,
+    PUBLIC_URL_KEY,
+    InfraRenderError,
+    public_url,
+    render_templates,
+)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _read_env(path: Path = ENV_FILE) -> dict:
-    """Parse a .env-style file into a dict."""
+def _read_env(path: Optional[Path] = None) -> dict:
+    """Parse a .env-style file (default: the repo's) into a dict."""
+    path = path or ENV_FILE
     env: dict = {}
     if path.exists():
         for line in path.read_text().splitlines():
@@ -58,15 +66,16 @@ def _read_env(path: Path = ENV_FILE) -> dict:
     return env
 
 
-def _write_env(env: dict, path: Path = ENV_FILE) -> None:
+def _write_env(env: dict, path: Optional[Path] = None) -> None:
     """
-    Write *env* to *path*, preserving comments and blank lines.
+    Write *env* to *path* (default: the repo's .env), preserving comments and blank lines.
 
     The existing file (or .env.example on first run) is used as the layout:
     assignment lines whose key appears in *env* get the new value in place;
     every other line — comments, blanks, untouched assignments — is kept
     verbatim.  Keys not present in the layout are appended at the end.
     """
+    path = path or ENV_FILE
     layout = path if path.exists() else REPO_ROOT / ".env.example"
     base_lines = layout.read_text().splitlines() if layout.exists() else []
 
@@ -115,6 +124,52 @@ def _run(cmd: list[str], **kwargs) -> int:
     click.echo(f"  $ {' '.join(cmd)}")
     result = subprocess.run(cmd, cwd=str(REPO_ROOT), **kwargs)
     return result.returncode
+
+
+def _checked_public_url(value: Optional[str]) -> str:
+    """The public address, normalised; exits with the reason if it cannot work."""
+    try:
+        return public_url(value)
+    except InfraRenderError as exc:
+        click.echo(f"\n  ERROR: {exc}", err=True)
+        sys.exit(1)
+
+
+def _address_settings(url: str, env: dict) -> dict:
+    """The .env values that go with a public address."""
+    https_port = env.get("OPENHIS_HTTPS_PORT") or "443"
+    return {
+        PUBLIC_URL_KEY: url,
+        "OPENHIS_HTTPS_PORT": https_port if url.startswith("https://") else "",
+    }
+
+
+def _prepare_certificate(url: str, ssl_dir: Path) -> None:
+    """Give an https:// address a certificate; never replaces an existing one."""
+    if not url.startswith("https://"):
+        return
+    host = url.removeprefix("https://")
+    script = REPO_ROOT / "scripts" / "gen_dev_certs.sh"
+    crt = ssl_dir / "tls.crt"
+    try:
+        if crt.exists() or (ssl_dir / "tls.key").exists():
+            is_ip = host.replace(".", "").isdigit()
+            check = subprocess.run(
+                ["openssl", "x509", "-noout", "-checkip" if is_ip else "-checkhost", host, "-in", str(crt)],
+                capture_output=True, text=True)
+            if "does match" not in check.stdout:
+                click.echo(f"  WARNING: {crt} is not a certificate for {host}: browsers will "
+                           f"complain.\n  Replace it, or run: bash scripts/gen_dev_certs.sh {host}")
+            return
+        subprocess.run(["bash", str(script), host], check=True, capture_output=True, text=True,
+                       env={**os.environ, "SSL_DIR": str(ssl_dir)})
+    except (OSError, subprocess.CalledProcessError) as exc:
+        click.echo(f"\n  ERROR: no certificate for {host}: {getattr(exc, 'stderr', '') or exc}\n"
+                   f"  Put yours in {ssl_dir} (tls.crt and tls.key), then run this command again.",
+                   err=True)
+        sys.exit(1)
+    click.echo(f"  Generated a self-signed certificate in {ssl_dir}. Browsers will warn about it:\n"
+               "  replace tls.crt and tls.key with the site's own certificate when you have one.")
 
 
 def _notify_registry(profiles: list[str]) -> None:
@@ -233,6 +288,9 @@ def _validate_env_file(path: Path) -> list[str]:
               help="Keycloak admin password (optional; overrides auto-generation).")
 @click.option("--keycloak-secret", envvar="OPENHIS_KEYCLOAK_SECRET", default=None,
               help="Keycloak client secret (optional; overrides auto-generation).")
+@click.option("--public-url", "address", envvar=PUBLIC_URL_KEY, default=None,
+              help="Address users type in their browser: https://<name or IP address>, or "
+                   "http://localhost (default) to use this computer only.")
 @click.option("--validate/--no-validate", "validate", default=True,
               help="After writing, re-read .env from disk and fail on empty, "
                    "sentinel or weak secret values (default: on).")
@@ -240,7 +298,8 @@ def _validate_env_file(path: Path) -> list[str]:
               help="Write .env and rendered infra files under this directory instead "
                    "of the repo root (dry-run / testing; skips nginx render).")
 def init(non_interactive: bool, auto_generate: bool, postgres_pass, admin_pass,
-         keycloak_pass, keycloak_secret, validate: bool, output_dir: Optional[Path]):
+         keycloak_pass, keycloak_secret, address: Optional[str], validate: bool,
+         output_dir: Optional[Path]):
     """First-run wizard: choose profiles, set ALL secrets, write .env, render infra."""
     click.echo("\n  OpenHIS Platform Manager — first-run setup\n")
 
@@ -254,6 +313,18 @@ def init(non_interactive: bool, auto_generate: bool, postgres_pass, admin_pass,
             return
 
     env: dict = {}
+
+    # Public address — keeps the one already in .env unless told otherwise
+    previous = _read_env(env_path)
+    if address is None:
+        address = previous.get(PUBLIC_URL_KEY) or "http://localhost"
+        if not non_interactive:
+            click.echo("  Address users will type in their browser: https:// and the name or IP\n"
+                       "  address of this server, or http://localhost to use this computer only.")
+            address = click.prompt("  Address", default=address)
+            click.echo()
+    address = _checked_public_url(address)
+    env.update(_address_settings(address, previous))
 
     # Profile selection
     click.echo("  Available profiles:")
@@ -348,11 +419,13 @@ def init(non_interactive: bool, auto_generate: bool, postgres_pass, admin_pass,
             sys.exit(1)
         click.echo("  Validation passed: no empty, sentinel, or weak secret values.")
 
+    _prepare_certificate(address, (output_dir / "infra" / "ssl") if output_dir else SSL_DIR)
+
     # Render nginx config (in-place only — meaningless for a dry-run dir)
     if output_dir is not None:
         click.echo("  Skipped nginx render (--output-dir set).")
     else:
-        nginx_render(chosen)
+        nginx_render(chosen, public_url=address)
         click.echo("  Rendered infra/nginx/nginx.conf")
 
     # Render secret-bearing infra templates (Keycloak realm + the matching
@@ -368,7 +441,37 @@ def init(non_interactive: bool, auto_generate: bool, postgres_pass, admin_pass,
     for path in rendered:
         click.echo(f"  Rendered {path}")
 
-    click.echo("\n  Done. Run `opm up` or `make up` to start the stack.\n")
+    click.echo("\n  Done. Run `opm up` or `make up` to start the stack.")
+    click.echo(f"  Then open {address}/\n")
+
+
+# ── opm set-address ──────────────────────────────────────────────────────────
+
+@cli.command("set-address")
+@click.argument("address")
+def set_address(address: str):
+    """Change the address users type in their browser.
+
+    ADDRESS is https://<name or IP address of this server>, or http://localhost
+    to use this computer only. Passwords and secrets are left as they are.
+    """
+    env = _read_env()
+    if not env:
+        click.echo(f"  ERROR: {ENV_FILE} not found — run `opm init` first.", err=True)
+        sys.exit(1)
+    url = _checked_public_url(address)
+    settings = _address_settings(url, env)
+
+    _prepare_certificate(url, SSL_DIR)
+    try:
+        render_templates({**env, **settings})
+    except InfraRenderError as exc:
+        click.echo(f"\n  ERROR: {exc}", err=True)
+        sys.exit(1)
+    nginx_render(_active_profiles(), public_url=url)
+    _write_env(settings)
+    click.echo(f"  The public address is now {url}\n"
+               "  Run `make up` to apply it. OpenMRS and OpenELIS restart, which takes several minutes.")
 
 
 # ── opm enable ───────────────────────────────────────────────────────────────
@@ -378,6 +481,7 @@ def init(non_interactive: bool, auto_generate: bool, postgres_pass, admin_pass,
 @click.option("--no-start", is_flag=True, help="Update config only, do not start containers")
 def enable(profiles: tuple, no_start: bool):
     """Enable one or more profiles and start their containers."""
+    address = _checked_public_url(_read_env().get(PUBLIC_URL_KEY))
     active = _active_profiles()
     to_add = [p for p in profiles if p not in active]
 
@@ -404,7 +508,7 @@ def enable(profiles: tuple, no_start: bool):
     _set_profiles(new_active)
     click.echo(f"  Updated OPENHIS_PROFILES: {','.join(new_active)}")
 
-    nginx_render(new_active)
+    nginx_render(new_active, public_url=address)
     click.echo("  Regenerated nginx config")
 
     if not no_start:
@@ -436,6 +540,7 @@ def enable(profiles: tuple, no_start: bool):
 @click.option("--remove-volumes", is_flag=True, help="Also remove named volumes (destructive!)")
 def disable(profiles: tuple, remove_volumes: bool):
     """Disable one or more profiles and stop their containers."""
+    address = _checked_public_url(_read_env().get(PUBLIC_URL_KEY))
     active = _active_profiles()
     to_remove = [p for p in profiles if p in active]
 
@@ -468,7 +573,7 @@ def disable(profiles: tuple, remove_volumes: bool):
             _run(cmd + ["rm", "-f", "-v"] + all_services)
 
     _set_profiles(new_active)
-    nginx_render(new_active)
+    nginx_render(new_active, public_url=address)
     reload_nginx()
 
     _notify_registry(new_active)
@@ -652,6 +757,7 @@ def config_list():
 @click.option("--dry-run", is_flag=True, help="Print to stdout, do not write file")
 def nginx(reload: bool, dry_run: bool):
     """Regenerate nginx.conf from active profiles."""
+    address = _checked_public_url(_read_env().get(PUBLIC_URL_KEY))
     active = _active_profiles()
     if dry_run:
         from nginx_gen import build_context, TEMPLATE_PATH
@@ -662,10 +768,10 @@ def nginx(reload: bool, dry_run: bool):
             lstrip_blocks=True,
         )
         template = env.get_template(TEMPLATE_PATH.name)
-        click.echo(template.render(**build_context(active)))
+        click.echo(template.render(**build_context(active, address)))
         return
 
-    nginx_render(active)
+    nginx_render(active, public_url=address)
     click.echo(f"  Wrote infra/nginx/nginx.conf (profiles: {', '.join(active)})")
 
     if reload:
@@ -728,7 +834,9 @@ def demo_render(out_dir: Optional[Path]):
             )
             sys.exit(1)
     try:
-        outputs = render_templates(DEV_DEFAULTS, out_root=out_dir)
+        outputs = render_templates(
+            {**DEV_DEFAULTS, PUBLIC_URL_KEY: _read_env().get(PUBLIC_URL_KEY, "")},
+            out_root=out_dir)
     except InfraRenderError as exc:
         click.echo(f"  ERROR: {exc}", err=True)
         sys.exit(1)

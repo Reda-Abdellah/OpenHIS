@@ -102,7 +102,7 @@ services:
       ODOO_OIDC_CLIENT_ID: odoo-oidc
       ODOO_OIDC_CLIENT_SECRET: ${ODOO_OIDC_SECRET:-odoo-oidc-secret}
       KEYCLOAK_URL: http://keycloak:8080/keycloak
-      KEYCLOAK_PUBLIC_URL: http://localhost
+      OPENHIS_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}
       KEYCLOAK_REALM: openhis
     networks: [openhis-net]
     restart: "no"

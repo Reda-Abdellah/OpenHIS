@@ -4,7 +4,7 @@
 accessTokenUri=http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/token
 
 # Authorization endpoint — browser-facing (public nginx URL)
-userAuthorizationUri=http://localhost/keycloak/realms/openhis/protocol/openid-connect/auth
+userAuthorizationUri={{ OPENHIS_PUBLIC_URL }}/keycloak/realms/openhis/protocol/openid-connect/auth
 
 # Userinfo endpoint — internal container-to-container
 userInfoUri=http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/userinfo
@@ -17,7 +17,7 @@ clientSecret={{ OPENMRS_KC_CLIENT_SECRET }}
 scope=openid profile email
 
 # Redirect URI after login — must match Keycloak client's Valid Redirect URIs
-redirectUri=http://localhost/openmrs/oauth2login
+redirectUri={{ OPENHIS_PUBLIC_URL }}/openmrs/oauth2login
 
 # Which JWT claim maps to the OpenMRS username
 userNameClaim=preferred_username

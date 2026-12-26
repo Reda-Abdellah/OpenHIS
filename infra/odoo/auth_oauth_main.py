@@ -138,7 +138,8 @@ class OAuthController(http.Controller):
             try:
                 provider_rec = request.env['auth.oauth.provider'].sudo().browse(provider)
                 token_endpoint = provider_rec.validation_endpoint.replace('/userinfo', '/token')
-                redirect_uri = 'http://localhost/auth_oauth/signin'
+                # The same address as in list_providers(): Keycloak compares them.
+                redirect_uri = request.httprequest.url_root + 'auth_oauth/signin'
                 _logger.info("OpenHIS code exchange: endpoint=%s redirect_uri=%s",
                              token_endpoint, redirect_uri)
                 data = urllib.parse.urlencode({

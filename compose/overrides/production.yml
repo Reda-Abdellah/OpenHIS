@@ -13,8 +13,8 @@ services:
     # Switch from start-dev to production mode (requires valid TLS cert)
     command: ["start", "--import-realm"]
     environment:
-      # Replaces the http://localhost address of base.yml.
-      KC_HOSTNAME_URL: https://${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME}/keycloak
+      # As in base.yml, but refuses to start without the site's address.
+      KC_HOSTNAME_URL: ${OPENHIS_PUBLIC_URL:?set it with "opm set-address https://<name>"}/keycloak
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/tls.crt
       KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/tls.key
       # nginx and the services reach Keycloak over http inside the Docker network.
@@ -24,7 +24,8 @@ services:
       - ../infra/ssl/tls.key:/opt/keycloak/conf/tls.key:ro
 
   nginx:
-    # In production, TLS termination happens at the load balancer; remove debug port
+    # nginx serves HTTPS itself (OPENHIS_HTTPS_PORT), or a load balancer does and
+    # forwards to port 80 with the Host and X-Forwarded-Proto headers.
     ports:
       - "80:80"
 
