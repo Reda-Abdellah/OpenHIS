@@ -28,3 +28,11 @@ def test_service_is_healthy(path: str, service: str) -> None:
     assert body["service"] == service
     # The hub reports "degraded" when no clinical profile is running.
     assert body["status"] in ("ok", "degraded")
+
+
+@pytest.mark.smoke
+def test_keycloak_has_the_realm() -> None:
+    """Nobody can sign in without it, and no service above needs it to be healthy."""
+    resp = httpx.get(f"{BASE}/keycloak/realms/openhis", timeout=10)
+    assert resp.status_code == 200, f"Keycloak realm not found: {resp.status_code}"
+    assert resp.json()["realm"] == "openhis"

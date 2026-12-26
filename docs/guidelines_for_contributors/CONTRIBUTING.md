@@ -67,7 +67,7 @@ pytest tests/unit/ -v
 pytest tests/integration/ -v
 
 # Full smoke test (requires Docker stack to be running)
-pytest tests/smoke/ -v
+pytest tests/smoke/ --smoke -v
 ```
 
 ---
@@ -140,7 +140,7 @@ See [docs/explaining_the_project/adding-a-module.md](../explaining_the_project/a
 - Require full Docker stack (`make up`)
 - Check all `/api/health` endpoints return 200
 - Check Redis streams exist and have correct consumer groups
-- Run only on merge to `main` in CI
+- Run on every pull request in CI, on the `base` profile
 
 ---
 
