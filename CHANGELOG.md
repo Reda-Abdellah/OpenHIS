@@ -15,7 +15,14 @@ database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
 to keep reading values it encrypted, copy the old `encryption.key` and
 `encryption.vector` into the file in the `openmrs-data` volume.
 
+**To open the platform from another computer** on an existing site, five Keycloak
+clients must be updated once, before `opm set-address`: see DEF-047 in the
+[defect registry](docs/task_planning/test-defect-report-2026-04-14.md).
+`KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`:
+`OPENHIS_PUBLIC_URL` replaces both.
+
 ### Added
+- opm: `opm init --public-url` and `opm set-address` choose the address users type in their browser, `https://<name or IPv4 address>` or `http://localhost`. It is kept in `OPENHIS_PUBLIC_URL`; nginx serves HTTPS itself, with a self-signed certificate if the site has none in `infra/ssl/` (DEF-047)
 - RIS: `POST /api/reports/{id}/addendum` to correct or complete a final report; author, time and text are kept in `report_addenda` and the original text is never rewritten
 - RIS: `GET /api/reports/{id}`; single reports are readable by the `internal-sync` machine role
 - RIS: `/api/health` reports `hub_notifications_pending`
@@ -27,6 +34,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- nginx: with an `https://` public address, requests for any other address are redirected to it, except `http://localhost` (DEF-047)
+- `compose/overrides/production.yml` requires `OPENHIS_PUBLIC_URL` instead of `KEYCLOAK_HOSTNAME` (DEF-047)
 - analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
 - analytics: `OPENMRS_URL` and `OPENELIS_URL` are no longer read; new optional `INTEGRATION_HUB_URL` and `OPENHIS_PROFILES`
 - integration-hub: event `imaging_order.routed`, published for each imaging order of OpenMRS and consumed by the RIS (DEF-051)
@@ -50,6 +59,8 @@ to keep reading values it encrypted, copy the old `encryption.key` and
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-047: sign-in works from any computer, on the address chosen by the site, in all applications; it used to work only in a browser on the server itself
+- DEF-061: users can sign in to OpenMRS right after an installation; it had to be restarted first. Its container is now healthy only once its sign-in page answers
 - DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
 - DEF-031: the shared Postgres initialises with any `POSTGRES_USER` and uses `MPI_DB_PASS`
 - DEF-032: nginx starts when a service is absent or still booting (502 on its routes only), follows recreated services, and is reloaded by `opm enable`/`disable`; image moved to nginx 1.28

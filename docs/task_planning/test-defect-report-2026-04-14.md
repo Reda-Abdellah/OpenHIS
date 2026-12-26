@@ -1170,23 +1170,62 @@ needs an image built beforehand, the realm was not imported, and with http
 disabled no service could have reached Keycloak.
 **Fix:** `KC_HOSTNAME_URL=https://$KEYCLOAK_HOSTNAME/keycloak`, `start
 --import-realm`, http kept inside the Docker network.
-**Remaining:** DEF-047.
 **Tests:** `tests/unit/platform/test_keycloak_compose.py`
 
 ---
 
-### DEF-047 — Sign-in only works from a browser on the server itself  *(OPEN)*
+### DEF-047 — Sign-in only works from a browser on the server itself  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** every deployment used from another computer, or under a host name
 **Symptom:** the login page redirects to `http://localhost/…`, which is the user's
 own computer.
-**Root cause:** `http://localhost` is hardcoded as the public address:
-`KC_HOSTNAME_URL` (`compose/base.yml`), the redirect URIs of the realm,
-`infra/openmrs/oauth2.properties.j2`, `infra/openelis/extra.properties.j2` and
-`KEYCLOAK_PUBLIC_URL` (`compose/profiles/erp.yml`).
-**Fix direction:** one public address in `.env`, asked by `opm init` and used by
-every template.
-**Workaround:** an SSH tunnel to port 80 of the server.
+**Root cause:** `http://localhost` was hardcoded as the public address in Compose, in
+the Keycloak realm and in the sign-in settings of OpenMRS, OpenELIS and Odoo.
+**Fix:** one public address, `OPENHIS_PUBLIC_URL`, that every file follows.
+- `opm init` asks for it. `opm set-address <address>` changes it later and leaves the
+  passwords and secrets alone.
+- It is `http://localhost` or `https://<name or IPv4 address>`. Other `http://`
+  addresses are refused: browsers disable there the cryptography that the sign-in of
+  the admin, MPI and RIS pages needs.
+- nginx serves HTTPS itself with `infra/ssl/tls.crt` and `tls.key`, self-signed if the
+  site has none. Requests for any other address are sent to the public one, except
+  `http://localhost`, which keeps working on the server.
+- The realm holds no address any more. Its return addresses are relative, and Keycloak
+  completes them with the public address and refuses the others.
+- OpenELIS reads the settings of Keycloak inside the Docker network
+  (`infra/openelis/ClientRegistrations.java`), so it no longer needs nginx, or a trusted
+  certificate, to start.
+- OpenMRS takes the scheme from nginx (`OMRS_TRUSTED_PROXIES`). Without it, it asked
+  Keycloak to come back on `http://`.
+
+**Existing sites** that stay on `http://localhost` have nothing to do. The others tell
+Keycloak once, because it imports the realm at first boot only:
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+while read -r id path; do
+  $KC update "clients/$id" -r openhis -s "redirectUris=[\"$path\"]" -s 'webOrigins=["+"]' < /dev/null
+done <<'END'
+0ba53a06-2360-48ad-a6ae-9d9bc2b54f65 /*
+002d5c78-5a38-41d3-be09-88ba10e6af8b /*
+3037a821-dab9-43d8-a49c-07b274fefd2e /*
+83131522-0bcf-4ff3-b870-8e7cb5588420 /openmrs/*
+5eeacc24-5194-407e-a73e-079e78e44b62 /OpenELIS-Global/*
+END
+opm set-address https://his.example.org
+make up
+```
+
+`KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`. A site that uses
+`compose/overrides/production.yml` must set `OPENHIS_PUBLIC_URL` instead.
+
+**Validated with:** a browser that cannot reach `localhost`, signing in to the portal,
+admin, MPI, RIS, OpenMRS, OpenELIS, Odoo and Orthanc on an IP address and on a host name;
+then the whole e2e suite.
+**Limits:** no port and no IPv6 address in the public address. Ports 8082 (OpenELIS) and
+8069 (Odoo) are still published without HTTPS: close them in the firewall.
+**Tests:** `tests/unit/platform/test_public_address.py`, e2e S4.11 to S4.14
 
 ---
 
@@ -1508,6 +1547,70 @@ types each order in.
 next to each order, two settings in `infra/openelis/extra.properties.j2`
 (`remote.source.uri` and `remote.source.identifier`), the site option "external
 orders", and LOINC codes on the OpenELIS tests: 36 of the 180 active ones have one.
+
+---
+
+### DEF-061 — Nobody can sign in to OpenMRS after a fresh installation  *(FIXED 2026-12-26 — validated on a local full stack)*
+
+**Affected:** `emr` profile, first boot and OpenMRS upgrades that change its database
+**Symptom:** `/openmrs/oauth2login` answers 404 until OpenMRS is restarted, although its
+container is healthy.
+**Root cause:** the `oauth2login` module can add its page only while Tomcat starts. When
+OpenMRS installs itself, it loads its modules after that; the module logs one
+unreadable line and goes on.
+**Fix:** `infra/openmrs/start.sh` starts OpenMRS once more, in the same container, when
+the page is missing (up to one minute). The health check now asks for that page too.
+**Tests:** `tests/unit/platform/test_openmrs_start.py`, e2e S4.12
+
+---
+
+### DEF-062 — The DICOM viewer (OHIF) is a blank page  *(OPEN)*
+
+**Affected:** `infra/nginx/nginx.conf.j2`, `imaging` profile
+**Symptom:** `/ohif/` loads and shows nothing.
+**Root cause:** OHIF asks for its files at the root of the site, and nginx forwards only
+some of them: not `lib-react.bundle.*`, `lib-router.bundle.*`, `compute.bundle.*`,
+`sw.js`, `manifest.json`, `assets/`, `ort/` or `dicom-microscopy-viewer/`.
+**Fix direction:** widen that route.
+
+---
+
+### DEF-063 — OpenELIS shows `{"success":true}` after a Keycloak sign-in  *(OPEN)*
+
+**Affected:** `infra/openelis/CustomSSOAuthenticationSuccessHandler.java`
+**Symptom:** the user is signed in but stays on that raw text. `/OpenELIS-Global/`, the
+link of the portal, then shows the login page; `/OpenELIS-Global/Home` works.
+**Fix direction:** redirect to `/Home` at the end of a browser sign-in.
+
+---
+
+### DEF-064 — OpenELIS is reported healthy when it is dead  *(OPEN)*
+
+**Affected:** `compose/profiles/laboratory.yml`
+**Symptom:** when the application fails to start, its container stays "healthy".
+`openelis-init` then runs too early and changes no password, and the hub is refused (401).
+**Root cause:** the health check accepts any redirect, and a dead OpenELIS redirects
+every request.
+**Fix direction:** ask for `/OpenELIS-Global/health` and require 200, and let
+`openelis-init` fail when the account does not exist yet.
+
+---
+
+### DEF-065 — No patient ever reaches Odoo  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/services/odoo.py`
+**Symptom:** each patient is audited as failed for Odoo, retried five times, then given up.
+**Root cause:** the hub writes a field `patient_rank`, which Odoo does not have.
+**Fix direction:** remove the field, and test against a real Odoo.
+
+---
+
+### DEF-066 — Staff who sign in to Odoo with Keycloak do not get into Odoo  *(OPEN)*
+
+**Affected:** `infra/odoo/setup_oidc.py`, `infra/odoo/auth_oauth_main.py`
+**Symptom:** the sign-in succeeds, then the user is sent to the OpenHIS portal.
+**Root cause:** Odoo creates them as external (portal) users.
+**To decide first:** which roles are internal users of Odoo.
 
 ---
 
