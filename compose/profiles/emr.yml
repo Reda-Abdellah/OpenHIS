@@ -91,8 +91,11 @@ services:
       OMRS_TRUSTED_PROXIES: "*.*.*.*"
       # Only so that `make up` recreates OpenMRS, and re-reads oauth2.properties, when it changes.
       OPENHIS_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}
+    # The image's own /openmrs/startup.sh, run again when the sign-in page is missing.
+    command: ["bash", "/openhis/start.sh"]
     volumes:
       - openmrs-data:/openmrs/data
+      - ../infra/openmrs/start.sh:/openhis/start.sh:ro
       - ../infra/openmrs/modules/oauth2login-1.5.0.omod:/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod:ro
       # Mask out the authentication module shipped by the base image — it conflicts
       # with oauth2login (dual-registration causes DaemonToken null bug).
@@ -106,7 +109,8 @@ services:
     networks: [openhis-net]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8080/openmrs/health/started"]
+      # Started, and with its sign-in page (see start.sh).
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/openmrs/health/started && curl -sf -o /dev/null http://localhost:8080/openmrs/oauth2login"]
       interval: 30s
       timeout: 10s
       # The first boot takes 10 minutes on a fast machine: allow 30.
