@@ -158,6 +158,7 @@
     ::-webkit-scrollbar{width:5px}
     ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
   </style>
+  <script src="/session.js"></script>
 </head>
 <body>
 <div class="app">
@@ -239,9 +240,10 @@ const sbLast    = document.getElementById('sb-last');
 const drawer    = document.getElementById('job-drawer');
 
 /* ── init ── */
-// The portal stores the Keycloak token in this cookie at sign-in.
+// /session.js signs the user in and keeps the Keycloak token in this cookie.
 function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
 async function init() {
+  await window.openhisSession?.ready;
   const [p] = await Promise.all([
     fetch('api/presets',{headers:authHeader()}).then(r=>r.json()).catch(()=>({})),
     checkOrthanc(),

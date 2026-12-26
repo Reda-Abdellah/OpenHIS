@@ -77,7 +77,7 @@ td{padding:7px 10px;vertical-align:middle;max-width:180px;
   font-size:.78rem;border:1px solid;z-index:500;max-width:320px;display:none}
 .toast.ok{background:#0d180d;border-color:#2a3d2a;color:var(--green)}
 .toast.err{background:#180d0d;border-color:#3d1a1a;color:var(--red)}
-</style></head>
+</style><script src="/session.js"></script></head>
 <body>
 <div class="shell">
   <nav class="sidebar">
@@ -106,9 +106,10 @@ let _view='dashboard';
 function esc(s){const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;}
 function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
 function toast(msg,type='ok'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
-// The portal stores the Keycloak token in this cookie at sign-in.
+// /session.js signs the user in and keeps the Keycloak token in this cookie.
 function authHeader(){const m=document.cookie.match(/(?:^|;\s*)openhis_token=([^;]+)/);return m?{Authorization:'Bearer '+m[1]}:{};}
 async function api(path,opts){
+  await window.openhisSession?.ready;
   const r=await fetch(BASE+path,{...opts,headers:{...(opts||{}).headers,...authHeader()}});
   if(r.status===401)throw new Error('Not signed in: sign in on the portal home page, then reload.');
   if(!r.ok)throw new Error(r.status+' '+r.statusText);
