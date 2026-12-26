@@ -30,7 +30,8 @@ data/
 .env.backup
 .env*.backup
 # Locally generated TLS material (scripts/gen_dev_certs.sh)
-infra/ssl/
+infra/ssl/*
+!infra/ssl/.gitkeep
 # Rendered from infra/keycloak/openhis-realm.json.j2 by `opm init` /
 # `opm render-infra` / `opm demo-render` — per-deployment artifact that
 # carries real client secrets; never commit it.

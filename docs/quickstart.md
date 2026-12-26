@@ -72,6 +72,9 @@ opm --help
 
 L'assistant de premier lancement fait tout le travail de configuration :
 
+- **adresse de la plateforme** : `https://` suivi du nom ou de l'adresse IP du
+  serveur, ou `http://localhost` pour un essai sur ce seul ordinateur
+  (voir [l'adresse de la plateforme](#ladresse-de-la-plateforme)) ;
 - choix des profils à activer (avec estimation RAM) ;
 - génération de **secrets forts** pour chaque mot de passe et secret client
   Keycloak (rien ne reste à la valeur sentinelle `CHANGE_ME_BEFORE_DEPLOY`) ;
@@ -86,7 +89,7 @@ L'assistant de premier lancement fait tout le travail de configuration :
 opm init
 
 # Mode non interactif : tous les secrets sont auto-générés puis validés
-opm init --non-interactive
+opm init --non-interactive --public-url https://192.168.1.10
 ```
 
 Pour fournir certains secrets vous-même en mode non interactif, utilisez les
@@ -97,6 +100,35 @@ variables d'environnement `OPENHIS_POSTGRES_PASS`, `OPENHIS_ADMIN_PASS`,
 > **Alternative manuelle** : `cp .env.example .env` puis édition à la main.
 > Dans ce cas vous DEVEZ remplacer toutes les valeurs
 > `CHANGE_ME_BEFORE_DEPLOY` vous-même — `opm init` est la voie sûre.
+
+### L'adresse de la plateforme
+
+Tout le personnel doit utiliser **la même adresse**, celle donnée à `opm init` :
+la connexion ne fonctionne que sur elle.
+
+- `https://his.monhopital.org` ou `https://192.168.1.10` : utilisable depuis tous
+  les postes qui joignent le serveur. nginx sert le HTTPS sur le port 443 ;
+  ouvrez les ports 80 et 443 dans le pare-feu. Un nom doit être connu des
+  postes (DNS de l'hôpital).
+- `http://localhost` : cet ordinateur seulement.
+- `http://` suivi d'autre chose est refusé : les navigateurs interdisent la
+  connexion sans HTTPS, et les données médicales circuleraient en clair.
+
+**Certificat.** Sans certificat dans `infra/ssl/`, `opm init` en crée un
+auto-signé, valable un an : chaque navigateur affiche alors un avertissement.
+Pour l'éviter, remplacez `infra/ssl/tls.crt` et `infra/ssl/tls.key` par un
+certificat reconnu par les postes, puis lancez `opm nginx`.
+
+**Changer d'adresse** plus tard, sans toucher aux mots de passe ni aux données :
+
+```bash
+opm set-address https://his.monhopital.org
+make up          # OpenMRS et OpenELIS redémarrent : plusieurs minutes
+```
+
+**Derrière un répartiteur de charge** qui fait déjà le HTTPS, donnez son adresse
+et envoyez-le vers le port 80 du serveur, avec les en-têtes `Host` (inchangé) et
+`X-Forwarded-Proto: https`.
 
 Les secrets générés ne sont jamais affichés ; ils sont consultables dans le
 `.env` (par exemple `grep ADMIN_PASS .env` pour le mot de passe du tableau
@@ -155,7 +187,8 @@ Attendez que les services affichent `(healthy)` — OpenMRS est le plus long
 
 ### URLs par défaut
 
-Tout passe par nginx sur le **port 80**.
+Tout passe par nginx. Remplacez `http://localhost` par l'adresse donnée à
+`opm init`.
 
 | Service | URL |
 |---|---|
@@ -225,7 +258,7 @@ manifeste sha256 — détails dans `scripts/README.md`.
 ## 7. Passage en production
 
 La pile par défaut est une pile de **développement** (Keycloak en
-`start-dev`, HTTP en clair). Avant toute donnée patient réelle :
+`start-dev`). Avant toute donnée patient réelle :
 
 1. **Appliquer la surcouche production** — Keycloak en mode `start` + TLS,
    suppression des ports de débogage :
@@ -235,18 +268,11 @@ La pile par défaut est une pile de **développement** (Keycloak en
      -f compose/overrides/production.yml up -d
    ```
 
-   Elle exige `KEYCLOAK_HOSTNAME` dans l'environnement et un certificat TLS
-   monté dans Keycloak.
+   Elle exige une [adresse `https://`](#ladresse-de-la-plateforme) et son
+   certificat.
 
-2. **Certificats TLS** — pour tester la surcouche en local, générez un
-   certificat auto-signé :
-
-   ```bash
-   bash scripts/gen_dev_certs.sh    # écrit infra/ssl/tls.{crt,key}
-   ```
-
-   ⚠ Auto-signé = développement uniquement. En production, utilisez des
-   certificats émis par une AC.
+2. **Certificat TLS** — remplacez le certificat auto-signé de `infra/ssl/` par
+   un certificat émis par une AC ou par l'autorité de l'hôpital.
 
 3. **Dérouler la checklist de sécurité** —
    [`docs/explaining_the_project/security.md`](explaining_the_project/security.md) :

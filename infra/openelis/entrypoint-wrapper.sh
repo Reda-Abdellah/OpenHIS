@@ -2,8 +2,7 @@
 # Wrapper entrypoint for OpenELIS — creates a JVM-level hosts file so that
 # Java resolves "localhost" to the nginx container.
 #
-# Spring Security's OIDC discovery fetches
-# http://localhost/keycloak/realms/openhis/.well-known/openid-configuration
+# OpenELIS reaches its FHIR store at http://localhost/oe-fhir-store/fhir.
 # The OS resolver always maps localhost → 127.0.0.1 (glibc hardcoded),
 # but the JVM can use a custom file via -Djdk.net.hosts.file.
 #
@@ -46,28 +45,24 @@ cat "$JAVA_HOSTS"
 
 export CATALINA_OPTS="$CATALINA_OPTS -Djdk.net.hosts.file=$JAVA_HOSTS"
 
-# ── Wait for Keycloak OIDC discovery to be reachable ─────────────────────────
-# OpenELIS's Spring Security calls ClientRegistrations.fromOidcIssuerLocation()
-# synchronously during context init. It does NOT retry. If the call fails, the
-# OpenELIS-Global context is permanently dead and Tomcat falls back to ROOT.war
-# which 302-redirects every path to /OpenELIS-Global/ — the DEF-006 redirect
-# loop. Block the entrypoint until discovery answers 200, so context startup
-# cannot race with nginx/Keycloak readiness.
-OIDC_URL="http://localhost/keycloak/realms/openhis/.well-known/openid-configuration"
-echo "[entrypoint-wrapper] Waiting for OIDC discovery at $OIDC_URL (via $NGINX_IP)..."
-OIDC_READY=0
+# ── Wait for the FHIR store ──────────────────────────────────────────────────
+# OpenELIS sends it a few resources while starting, and does not send them again
+# if nginx or the store is not ready. Past the delay it starts anyway.
+FHIR_URL="http://localhost/oe-fhir-store/fhir/metadata"
+echo "[entrypoint-wrapper] Waiting for the FHIR store at $FHIR_URL (via $NGINX_IP)..."
+FHIR_READY=0
 for i in $(seq 1 180); do
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 \
-        --resolve "localhost:80:$NGINX_IP" "$OIDC_URL" 2>/dev/null || echo 000)
+        --resolve "localhost:80:$NGINX_IP" "$FHIR_URL" 2>/dev/null || echo 000)
     if [ "$code" = "200" ]; then
-        echo "[entrypoint-wrapper] OIDC discovery ready after ${i}s (HTTP 200)"
-        OIDC_READY=1
+        echo "[entrypoint-wrapper] FHIR store ready after ${i}s"
+        FHIR_READY=1
         break
     fi
     sleep 1
 done
-if [ "$OIDC_READY" -ne 1 ]; then
-    echo "[entrypoint-wrapper] WARNING: OIDC discovery did not return 200 within 180s — Spring context may fail to start"
+if [ "$FHIR_READY" -ne 1 ]; then
+    echo "[entrypoint-wrapper] WARNING: the FHIR store did not answer within 180s"
 fi
 
 # ── Apply class patches (background watcher) ─────────────────────────────────

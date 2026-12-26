@@ -81,7 +81,7 @@ services:
     environment:
       ROOT_PATH: /admin
       DB_PATH: /data/admin.db
-      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost/keycloak}
+      KEYCLOAK_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
       KEYCLOAK_SPA_CLIENT_ID: ${KEYCLOAK_SPA_CLIENT_ID:-openhis-admin-spa}
       KEYCLOAK_URL: http://keycloak:8080/keycloak
       KEYCLOAK_REALM: openhis
@@ -114,7 +114,7 @@ services:
       KEYCLOAK_URL: http://keycloak:8080/keycloak
       KEYCLOAK_REALM: openhis
       KEYCLOAK_CLIENT_ID: openhis-platform
-      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost/keycloak}
+      KEYCLOAK_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
       KEYCLOAK_SPA_CLIENT_ID: ${KEYCLOAK_SPA_CLIENT_ID:-openhis-admin-spa}
     depends_on:
       postgres:
@@ -226,7 +226,7 @@ services:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HTTP_RELATIVE_PATH: /keycloak
-      KC_HOSTNAME_URL: http://localhost/keycloak
+      KC_HOSTNAME_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
       KC_HOSTNAME_STRICT: "false"
       KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
       KC_PROXY: edge
@@ -244,7 +244,8 @@ services:
       start_period: 45s
 
   # ── Nginx reverse proxy ────────────────────────────────────────────────────
-  # Single entry point on port 80. Routes to all active profile services.
+  # Single entry point: port 80, and HTTPS on OPENHIS_HTTPS_PORT when the public
+  # address is https:// (see .env.example). Routes to all active profile services.
   # Services not in the active profile return 502 — this is expected.
   nginx:
     build:
@@ -255,10 +256,15 @@ services:
       # Keycloak serves under /keycloak (KC_HTTP_RELATIVE_PATH) — keep the
       # path segment if you override this.
       KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/certs}
+      # Only so that `make up` recreates nginx, and re-reads nginx.conf, when it changes.
+      OPENHIS_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}
     ports:
       - "80:80"
+      # Without OPENHIS_HTTPS_PORT: a free port of this computer, that nothing uses.
+      - "${OPENHIS_HTTPS_PORT:-127.0.0.1:}:443"
     volumes:
       - ../infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../infra/ssl:/etc/nginx/ssl:ro
       - ../infra/nginx/njs:/etc/nginx/njs:ro
       - ../infra/ohif/ai-panel.html:/usr/share/nginx/html/ai-panel.html:ro
       - ../infra/portal/index.html:/usr/share/nginx/html/index.html:ro
@@ -272,6 +278,6 @@ services:
     networks:
       openhis-net:
         # Fixed, outside the range Docker hands out first: OpenELIS reaches
-        # http://localhost/keycloak here (compose/profiles/laboratory.yml).
+        # http://localhost/oe-fhir-store here (compose/profiles/laboratory.yml).
         ipv4_address: 172.28.255.80
     restart: unless-stopped

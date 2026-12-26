@@ -1262,11 +1262,10 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "{{ ODOO_OIDC_SECRET }}",
       "redirectUris": [
-        "http://localhost/auth_oauth/signin",
-        "http://localhost/*"
+        "/*"
       ],
       "webOrigins": [
-        "http://localhost"
+        "+"
       ],
       "notBefore": 0,
       "bearerOnly": false,
@@ -1335,11 +1334,10 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "{{ OPENELIS_OIDC_SECRET }}",
       "redirectUris": [
-        "http://localhost/OpenELIS-Global/*",
-        "https://localhost/OpenELIS-Global/*"
+        "/OpenELIS-Global/*"
       ],
       "webOrigins": [
-        "http://localhost"
+        "+"
       ],
       "notBefore": 0,
       "bearerOnly": false,
@@ -1421,7 +1419,7 @@
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
-        "http://localhost/*"
+        "/*"
       ],
       "webOrigins": [
         "+"
@@ -1591,10 +1589,10 @@
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
-        "http://localhost/*"
+        "/*"
       ],
       "webOrigins": [
-        "http://localhost"
+        "+"
       ],
       "notBefore": 0,
       "bearerOnly": false,
@@ -1661,11 +1659,10 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "{{ OPENMRS_KC_CLIENT_SECRET }}",
       "redirectUris": [
-        "http://localhost/openmrs/oauth2login",
-        "http://localhost/openmrs/*"
+        "/openmrs/*"
       ],
       "webOrigins": [
-        "http://localhost"
+        "+"
       ],
       "notBefore": 0,
       "bearerOnly": false,

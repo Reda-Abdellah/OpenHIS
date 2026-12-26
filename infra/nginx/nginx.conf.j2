@@ -19,6 +19,20 @@ http {
     js_import jwt from njs/jwt-auth.js;
     js_fetch_timeout 5s;
 
+    # Scheme the browser used: a load balancer in front of this server says so in
+    # X-Forwarded-Proto; otherwise it is the scheme of this connection.
+    map $http_x_forwarded_proto $public_scheme { default $scheme; https https; }
+    map $public_scheme $public_port { default 80; https 443; }
+{% if public_url.startswith('https://') %}
+    # Sign-in works on the public address only, so browsers are sent there. The
+    # server itself (opm, make e2e) and OpenELIS keep http://localhost.
+    map "$public_scheme://$host" $other_address {
+        default 1;
+        {{ public_url }} 0;
+        http://localhost 0;
+    }
+{% endif %}
+
     # ── Base service upstreams (always-on) ─────────────────────────────────────
     upstream admin_be      { zone admin_be 64k; server admin:8011 resolve; }
     upstream mpi_be        { zone mpi_be 64k; server mpi:8007 resolve; }
@@ -64,6 +78,12 @@ http {
 
     server {
         listen 80;
+{% if public_url.startswith('https://') %}
+        listen 443 ssl;
+        ssl_certificate     /etc/nginx/ssl/tls.crt;
+        ssl_certificate_key /etc/nginx/ssl/tls.key;
+        if ($other_address) { return 301 {{ public_url }}$request_uri; }
+{% endif %}
         root /usr/share/nginx/html;
 
         # ── Internal JWT guards (njs, RS256-verified against Keycloak JWKS) ────
@@ -100,7 +120,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /admin;
         }
 
@@ -109,7 +129,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /mpi;
         }
 
@@ -118,9 +138,9 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
-            proxy_set_header   X-Forwarded-Port   80;
+            proxy_set_header   X-Forwarded-Port   $public_port;
             proxy_read_timeout 300s;
         }
 
@@ -129,7 +149,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
         }
 
         location /hl7/ {
@@ -137,7 +157,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /hl7;
         }
 
@@ -156,7 +176,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_http_version 1.1;
             proxy_set_header   Upgrade            $http_upgrade;
             proxy_set_header   Connection         "upgrade";
@@ -167,9 +187,9 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
-            proxy_set_header   X-Forwarded-Port   80;
+            proxy_set_header   X-Forwarded-Port   $public_port;
             proxy_read_timeout 300s;
         }
 {% endif %}
@@ -181,8 +201,8 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
-            proxy_redirect     https://$host/ http://$host/;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
+            proxy_redirect     https://$host/ $public_scheme://$host/;
             proxy_hide_header  Strict-Transport-Security;
             proxy_read_timeout 300s;
         }
@@ -198,7 +218,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_read_timeout 300s;
         }
 
@@ -214,7 +234,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_read_timeout 300s;
         }
 
@@ -227,7 +247,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
             proxy_read_timeout 300s;
         }
@@ -237,7 +257,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_http_version 1.1;
             proxy_set_header   Upgrade            $http_upgrade;
             proxy_set_header   Connection         "upgrade";
@@ -248,7 +268,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
             proxy_read_timeout 300s;
         }
@@ -259,7 +279,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_http_version 1.1;
             proxy_set_header   Upgrade            $http_upgrade;
             proxy_set_header   Connection         "upgrade";
@@ -271,7 +291,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
             proxy_redirect     ~^(https?://[^/]+)/(?!odoo/)(.*)$ $1/odoo/$2;
             proxy_read_timeout 300s;
@@ -285,7 +305,7 @@ http {
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Proto $public_scheme;
         }
 
         location /ohif/ {
@@ -293,7 +313,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /ohif;
         }
 
@@ -311,7 +331,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /orthanc;
         }
 
@@ -320,7 +340,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /ris;
         }
 
@@ -329,7 +349,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /ai-controller;
         }
 
@@ -338,7 +358,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /simulator;
         }
 {% endif %}
@@ -350,7 +370,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /analytics;
         }
 
@@ -359,7 +379,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix /patient-portal;
         }
 {% endif %}
@@ -371,7 +391,7 @@ http {
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $scheme;
+            proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Prefix {{ route.path.rstrip('/') }};
         }
 {% endfor %}

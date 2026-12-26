@@ -162,10 +162,12 @@ service and silently breaking another.
 - **`compose/.env` is a link to the root `.env`** — Compose looks for it
   next to `compose/base.yml`, not in the working directory. Never replace it
   with a file.
-- **Boot order matters:** if nginx is down when OpenMRS/OpenELIS boot,
-  their Spring contexts die on the one-shot OIDC discovery call and every
-  request 302-loops (DEF-006 fingerprint) — restart them after nginx is
-  healthy.
+- **One public address, `OPENHIS_PUBLIC_URL`** (`opm set-address`): sign-in works
+  on it only. Never write `http://localhost` where a browser goes; redirect URIs
+  in the realm are relative (`/myapp/*`). Browsers refuse PKCE over plain
+  `http://` outside localhost, hence HTTPS.
+- **OpenELIS: every request 302-loops** when its Spring context died at startup
+  (DEF-006 fingerprint), and its healthcheck stays green — read its log.
 - **Every `*-sa` service needs `KEYCLOAK_AUDIENCE=openhis-platform`** in
   compose: tokens carry the platform audience; the SDK otherwise expects
   `aud=<client_id>` and rejects all valid tokens.

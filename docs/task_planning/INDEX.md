@@ -111,7 +111,7 @@
 | DEF-055 | Patients registered in OpenMRS never reach the MPI (empty MRN) | `FIXED 2026-12-25 — validated on a local full stack` — existing sites must delete two Redis keys | `fix/openmrs-orders` |
 | DEF-045 | Keycloak loses its users when its container is recreated | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
 | DEF-046 | Keycloak does not start with the production override | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
-| DEF-047 | Sign-in only works from a browser on the server itself (`http://localhost` hardcoded) | `OPEN` | — |
+| DEF-047 | Sign-in only works from a browser on the server itself (`http://localhost` hardcoded) | `FIXED 2026-12-26 — validated on a local full stack` — existing sites must update five Keycloak clients to use another address | `fix/public-address` |
 | DEF-044 | HL7 results never reach OpenMRS; radiology reports carry no concept | `FIXED 2026-12-25 — validated on a local full stack`. OpenMRS replaces the laboratory's flag and reference range of numeric results by its own | `fix/hl7-results-to-openmrs` |
 | DEF-043 | Patient portal: lab results and imaging can never be shown; OpenMRS patients never reach OpenELIS | `FIXED 2026-12-25 — validated on a local full stack` — existing sites must add the `patient-context` role | `fix/portal-results-imaging` |
 | DEF-049 | Analytics shows 0 for every number it cannot read | `FIXED 2026-12-25 — validated on a local full stack` | `fix/analytics-sources` |
@@ -122,6 +122,12 @@
 | DEF-058 | The hub always reports itself as degraded | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-health` |
 | DEF-059 | No laboratory result leaves by HL7 | `OPEN` | — |
 | DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `OPEN` | — |
+| DEF-061 | Nobody can sign in to OpenMRS after a fresh installation, until it is restarted | `FIXED 2026-12-26 — validated on a local full stack` | `fix/public-address` |
+| DEF-062 | The DICOM viewer (OHIF) is a blank page | `OPEN` | — |
+| DEF-063 | OpenELIS shows `{"success":true}` after a Keycloak sign-in | `OPEN` | — |
+| DEF-064 | OpenELIS is reported healthy when it is dead | `OPEN` | — |
+| DEF-065 | No patient ever reaches Odoo (unknown field `patient_rank`) | `OPEN` | — |
+| DEF-066 | Staff who sign in to Odoo with Keycloak do not get into Odoo | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

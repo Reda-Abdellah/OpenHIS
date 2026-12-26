@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.2 · **Last updated:** 2026-06-12
+**Version:** 2.3 · **Last updated:** 2026-12-26
 **Scope:** `base` + `emr` + `laboratory` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -174,7 +174,7 @@ return 401.
 
 **Covers:** Keycloak realm config · MPI `require_roles` · audience
 validation · nginx njs gate on `/orthanc/` (the only auth layer in front
-of the DICOM store)
+of the DICOM store) · browser sign-in on the public address
 
 **Automated by:** [`tests/e2e/test_s04_sso_rbac.py`](../../tests/e2e/test_s04_sso_rbac.py)
 
@@ -190,6 +190,10 @@ of the DICOM store)
 | S4.8 | `admin_token` → `GET /orthanc/system` | 200 + `Version` key (admin passes every guard) | 401 / 403 |
 | S4.9 | `e2e-patient-sa` token → `GET /orthanc/system` | 403 (valid signature, wrong role) | 200 (fail-open — **critical**) / 401 (gate misreads a valid token); self-skips if the patient SA unexpectedly carries a gate-passing role |
 | S4.10 | No token → `GET /oe-fhir-store/fhir/metadata` and `/openelis-fhir/metadata`, from the host | 403 (containers only) | 200 (laboratory data exposed — **critical**) |
+| S4.11 | Ask Keycloak for a sign-in that returns to the public address (`OPENHIS_PUBLIC_URL`), then to two other addresses | Login page for the first, 400 for the others | 400 on the public address (nobody can sign in) / 200 on another one (tokens can be stolen — **critical**) |
+| S4.12 | Sign in to OpenMRS as `admin`, on the public address | `authenticated: true`; self-skips without the `emr` profile | 404 on `/openmrs/oauth2login` (DEF-061) or a redirect to another address |
+| S4.13 | Sign in to OpenELIS as `admin`, on the public address | `authenticated: true`; self-skips without the `laboratory` profile | A redirect to another address (DEF-047) |
+| S4.14 | `GET http://<public host>/admin/?a=1` on a site with an `https://` address | 301 to the same page in `https://`; self-skips on `http://localhost` | 200 (passwords would travel unencrypted) |
 
 ---
 

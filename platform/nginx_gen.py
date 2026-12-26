@@ -14,6 +14,7 @@ from typing import Optional
 
 from jinja2 import Environment, FileSystemLoader
 
+from infra_render import DEFAULT_PUBLIC_URL, public_url as check_public_url
 from profile_engine import get_all_profiles
 
 REPO_ROOT = Path(__file__).parent.parent
@@ -29,13 +30,15 @@ def _slug(addr: str) -> str:
     return addr.replace(":", "_").replace("-", "_").replace(".", "_")
 
 
-def build_context(active_profiles: list[str]) -> dict:
+def build_context(active_profiles: list[str], public_url: str = DEFAULT_PUBLIC_URL) -> dict:
     """
-    Build the Jinja2 template context for a given list of active profiles.
+    Build the Jinja2 template context for a given list of active profiles
+    and the address users type in their browser.
 
     Returns:
         dict with keys:
             active_profiles  — list of profile names
+            public_url       — the public address; nginx serves HTTPS if it is https://
             extra_upstreams  — [{name, addr}] for profiles not in NAMED_PROFILES
             extra_routes     — [{name, path, label}] same set
     """
@@ -66,13 +69,15 @@ def build_context(active_profiles: list[str]) -> dict:
 
     return {
         "active_profiles": active_profiles,
+        "public_url": public_url,
         "extra_upstreams": extra_upstreams,
         "extra_routes": extra_routes,
     }
 
 
-def render(active_profiles: list[str], output: Optional[Path] = None) -> str:
-    """Render nginx.conf.j2 for the given profiles. Returns rendered text."""
+def render(active_profiles: list[str], output: Optional[Path] = None,
+           public_url: str = DEFAULT_PUBLIC_URL) -> str:
+    """Render nginx.conf.j2 for the given profiles and address. Returns rendered text."""
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATE_PATH.parent)),
         trim_blocks=True,
@@ -80,7 +85,7 @@ def render(active_profiles: list[str], output: Optional[Path] = None) -> str:
         keep_trailing_newline=True,
     )
     template = env.get_template(TEMPLATE_PATH.name)
-    context = build_context(active_profiles)
+    context = build_context(active_profiles, public_url)
     rendered = template.render(**context)
 
     dest = output or OUTPUT_PATH
@@ -122,6 +127,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Print rendered config to stdout instead of writing to disk",
     )
+    parser.add_argument(
+        "--public-url",
+        type=check_public_url,
+        default=DEFAULT_PUBLIC_URL,
+        help="Address users type in their browser (default: http://localhost)",
+    )
     args = parser.parse_args()
 
     profiles = [p.strip() for p in args.profiles.split(",") if p.strip()]
@@ -134,9 +145,9 @@ if __name__ == "__main__":
             keep_trailing_newline=True,
         )
         template = env.get_template(TEMPLATE_PATH.name)
-        print(template.render(**build_context(profiles)))
+        print(template.render(**build_context(profiles, args.public_url)))
     else:
-        render(profiles)
+        render(profiles, public_url=args.public_url)
         print(f"[nginx_gen] wrote {OUTPUT_PATH}")
         if args.reload:
             ok = reload_nginx()
