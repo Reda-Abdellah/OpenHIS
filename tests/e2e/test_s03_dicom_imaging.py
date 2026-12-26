@@ -21,7 +21,9 @@ Covers:
   ✅ S3.6 — ai-controller /api/jobs shows a job for the new study
   ✅ S3.7 — AI job completes (status COMPLETED, non-empty result_summary)
   ✅ S3.8 — an imaging order placed in OpenMRS enters the RIS worklist
+  ✅ S3.9 — the viewer page finds all its scripts and styles (DEF-062)
 """
+import re
 import time
 
 import pytest
@@ -179,3 +181,14 @@ class TestS3_DICOMImaging:
         hub_api.post("/atomfeed/trigger")
         time.sleep(5)
         assert len(in_ris()) == 1
+
+    def test_s3_9_viewer_finds_its_files(self, http):
+        page = http.get("/ohif/")
+        assert page.status_code == 200
+        html = re.sub(r"<!--.*?-->", "", page.text, flags=re.S)
+        files = re.findall(r'(?:src|href)="(/[^"]+\.(?:js|css))"', html)
+        assert len(files) > 3, files
+        answers = {f: http.get(f) for f in files}
+        wrong = {f: (r.status_code, r.headers.get("content-type")) for f, r in answers.items()
+                 if r.status_code != 200 or "html" in r.headers.get("content-type", "")}
+        assert not wrong

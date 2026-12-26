@@ -80,7 +80,7 @@ def _upsert_patient_sync(patient: dict) -> str:
     partner_id = models.execute_kw(
         ODOO_DB, uid, ODOO_ADMIN_PASS,
         "res.partner", "create",
-        [{"name": full_name, "ref": mrn, "patient_rank": 1, "is_company": False}],
+        [{"name": full_name, "ref": mrn, "is_company": False}],
     )
     log.info("Odoo res.partner/%s created for MRN %s (%s)", partner_id, mrn, full_name)
     return str(partner_id)
