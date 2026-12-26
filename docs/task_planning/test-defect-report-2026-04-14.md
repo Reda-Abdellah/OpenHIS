@@ -858,26 +858,29 @@ compose provides every required variable; e2e S7.8.
 
 ---
 
-### DEF-021 — ADT^A40 merges lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation; merges still refused by the MPI, role decision open)*
+### DEF-021 — ADT^A40 merges lost  *(FIXED 2026-12-26 — validated on a local full stack)*
 
-**Affected service:** `services/hl7/`
-**File:** `handlers.py`
+**Affected services:** `services/hl7/`, `services/mpi/`
 **Symptom:** an ADT^A40 was answered `AA` and no patient was merged.
 **Root cause:** the handler called `POST /api/crossref/merge`, which the MPI
 does not have (405), without a token, and ignored the answer.
-**Fix:** both MRNs are resolved to MPI ids (`GET /fhir/Patient`), then
-`POST /api/patients/{survivor}/merge` is called with the service token. PID-3
-survives, MRG-1 is retired. A refusal, an unknown MRN or an unreachable MPI
-leaves the message in error with the reason, answered `AE`.
-`patient.merged` is published only once the MPI has merged.
-**A40 does not work end to end:** the MPI keeps this route to the `admin` role
-and `hl7-sa` does not have it, so every merge is refused (403) until the
-repository owner decides who may merge. Meanwhile an administrator can merge in
-the MPI; the message is then accepted when the sender sends it again.
-**OpenMRS:** the `Patient/$merge` call is kept, but nothing confirms that
-OpenMRS supports it. If it fails after the MPI has merged, the message is
-answered `AA` and `error_msg` says that OpenMRS did not follow.
-**Tests:** `tests/unit/hl7/test_a40_merge.py`.
+**Decision of the repository owner (2026-12-26):** a message never merges patients.
+Joining the records of two people by mistake cannot be undone, so a person decides.
+**Fix:**
+- *HL7.* The gateway sends the two MRNs to `POST /api/matching/requests`. PID-3 is the
+  patient to keep, MRG-1 the other one. It answers `AA` "Sent for review, not merged
+  yet", or `AE` when the MPI is unreachable or does not know both patients. It no
+  longer touches OpenMRS.
+- *MPI.* The pair goes first in the review queue, with the application that asks, the
+  record it wants to keep and the score of the matcher. A pair that was marked as
+  different goes back to the queue, and the audit log keeps the earlier decision.
+  Only an administrator can confirm, as for any other pair (DEF-022).
+- *Bus.* `patient.merged` is published by the MPI, for every merge, once it is done.
+
+**Limit:** a merge in the MPI does not merge the two charts of OpenMRS. The
+administrator does it there too ("Find Patients to Merge" of the legacy administration).
+**Tests:** `tests/unit/hl7/test_a40_merge.py`, `tests/unit/mpi/test_matching.py`
+(section DEF-021), e2e S7.11
 
 ---
 
@@ -900,10 +903,7 @@ author come from the token. Because it merges, `confirmed_match` requires the
 `admin` role like the merge route; clinicians keep `confirmed_no_match`, and
 the page tells them so. Both records are locked during a merge, and the retired
 record's other pending pairs move to the survivor.
-**Not covered:** `POST /api/patients/{id}/merge` accepts the `admin` role only.
-HL7 A40 merges, sent by a service account holding `internal-sync`, are refused
-(403) until the repository owner decides whether that role may merge records.
-Pairs confirmed before this fix are still two active records; they can be
+**Not covered:** pairs confirmed before this fix are still two active records; they can be
 listed with `?status=confirmed_match` and resolved again with `surviving_id`.
 **Tests:** `tests/unit/mpi/test_matching.py`, section DEF-022 (with real tokens
 for the author and the roles).

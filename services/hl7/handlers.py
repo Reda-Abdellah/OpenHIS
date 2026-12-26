@@ -279,89 +279,28 @@ async def handle_a08_update(parsed: dict) -> str | None:
     return None
 
 
-async def _find_master_id(mrn: str) -> str | None:
-    """Search the MPI for the active patient holding this MRN. Returns its id or None."""
-    bundle = await _request("MPI", "GET", f"{MPI_BASE_URL}/fhir/Patient",
-                            params={"identifier": mrn})
-    entries = bundle.get("entry", [])
-    return entries[0]["resource"]["id"] if entries else None
+async def handle_a40_merge(parsed: dict) -> str:
+    """ADT^A40 — Merge: the MPI queues the pair, and a person decides there.
 
-
-async def _merge_in_mpi(surviving_mrn: str, deprecated_mrn: str, msg_id: int) -> None:
-    """Merge the retired patient into the surviving one, unless already done."""
-    survivor = await _find_master_id(surviving_mrn)
-    if not survivor:
-        raise ProcessingError("Surviving patient (PID-3) not found in the MPI")
-
-    retired = await _find_master_id(deprecated_mrn)
-    if not retired:
-        # Once merged, a patient is no longer found by MRN. If an earlier attempt
-        # at this message had found it, its id tells whether the merge is done
-        # (answer lost, or merged by an administrator since).
-        with get_db() as db:
-            known = db.execute("SELECT ref_id FROM messages WHERE id=?", (msg_id,)).fetchone()
-        if known["ref_id"]:
-            patient = await _request("MPI", "GET", f"{MPI_BASE_URL}/api/patients/{known['ref_id']}")
-            if patient.get("merged_into") == survivor:
-                return
-        raise ProcessingError("Retired patient (MRG-1) not found in the MPI")
-
-    with get_db() as db:
-        db.execute("UPDATE messages SET ref_id=? WHERE id=?", (retired, msg_id))
-    try:
-        await _request("MPI", "POST", f"{MPI_BASE_URL}/api/patients/{survivor}/merge",
-                       json={"merge_id": retired})
-    except ProcessingError as e:
-        if e.http_status == 403:
-            raise ProcessingError("Merge refused by the MPI: needs an administrator", 403) from e
-        raise
-
-
-async def _merge_in_openmrs(surviving_mrn: str, deprecated_mrn: str) -> None:
-    surviving = await _find_patient(surviving_mrn)
-    deprecated = await _find_patient(deprecated_mrn)
-    if not surviving or not deprecated:
-        raise ProcessingError("patient not found in OpenMRS")
-    await _request("OpenMRS", "POST", f"{_FHIR}/Patient/$merge", json={
-        "resourceType": "Parameters",
-        "parameter": [
-            {"name": "source-patient",
-             "valueReference": {"reference": f"Patient/{deprecated['id']}"}},
-            {"name": "target-patient",
-             "valueReference": {"reference": f"Patient/{surviving['id']}"}},
-        ],
-    })
-
-
-async def handle_a40_merge(parsed: dict) -> str | None:
-    """ADT^A40 — Merge: merge in the MPI, then OpenMRS, publish bus event.
-
-    Returns a note when OpenMRS did not follow the MPI.
+    Nothing is merged here, in the MPI or in OpenMRS: joining the records of two
+    people by mistake cannot be undone.
     """
-    surviving_mrn = parsed["mrn"]
-    deprecated_mrn = parsed.get("mrg_mrn")
-    if not deprecated_mrn or parsed["_segments"].count("MRG") > 1:
+    if not parsed.get("mrg_mrn") or parsed["_segments"].count("MRG") > 1:
         raise UnusableMessage("A merge needs exactly one retired patient (MRG-1)")
-
-    # 1. Merge in the MPI (admin only today: refused for the hl7 service account)
-    await _merge_in_mpi(surviving_mrn, deprecated_mrn, parsed["_msg_id"])
-
-    # 2. FHIR $merge on OpenMRS. The MPI owns identity: once it has merged, the
-    #    message is handled, and what OpenMRS answered is kept on the stored row.
-    note = None
     try:
-        await _merge_in_openmrs(surviving_mrn, deprecated_mrn)
+        answer = await _request("MPI", "POST", f"{MPI_BASE_URL}/api/matching/requests", json={
+            "surviving_mrn": parsed["mrn"],
+            "retired_mrn":   parsed["mrg_mrn"],
+            "requested_by":  parsed["sending_app"] or "HL7",
+        })
     except ProcessingError as e:
-        note = f"Merged in the MPI but not in OpenMRS: {e}"
-        log.warning(note)
-
-    # 3. Publish bus event
-    await _bus_publish("patient.merged", {
-        "surviving_mrn": surviving_mrn,
-        "deprecated_mrn": deprecated_mrn,
-        "ts": datetime.datetime.now(timezone.utc).isoformat(),
-    })
-    return note
+        if e.http_status == 404:
+            raise ProcessingError(
+                "The MPI does not know both patients (PID-3 and MRG-1)", 404) from e
+        raise
+    if answer["status"] == "already_merged":
+        return "These patients are already one in the MPI"
+    return "Sent for review, not merged yet: an administrator decides in the MPI"
 
 
 async def handle_oru_r01(parsed: dict):

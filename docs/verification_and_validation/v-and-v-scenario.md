@@ -269,6 +269,7 @@ and admissions reach OpenMRS.
 | S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020) | 200 (fail-open — **critical**) |
 | S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044) | A value is missing, changed or duplicated |
 | S7.10 | `POST /hl7/api/messages/inbound` with, for a patient unknown to OpenMRS: ADT^A04, ADT^A01 twice, ADT^A08 (new family name and birth date, empty sex), ADT^A03 twice | Read back from OpenMRS after each message: the patient exists; one open visit; the new name and birth date, the same sex; the visit is closed. All `AA`, except the last A03: `AR`, no visit is open (DEF-050) | `AE`, or an `AA` that OpenMRS does not reflect |
+| S7.11 | Create two patients in the MPI, then `POST /hl7/api/messages/inbound` with an ADT^A40 that asks to merge them; confirm the pair as an administrator | After the message: `AA` "not merged yet", both patients still active, the pair in `GET /mpi/api/matching/candidates` with the sending application and the record it wants to keep. After the confirmation: one patient (DEF-021) | The patients are merged by the message alone (**critical**), or the pair is not in the queue |
 
 ---
 

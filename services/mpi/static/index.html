@@ -284,7 +284,7 @@ async function renderMatching(){
           <td><strong>${esc(c.name_a)}</strong><br><code style="font-size:.7rem;color:var(--mute)">${esc(c.mrn_a)}</code></td>
           <td><strong>${esc(c.name_b)}</strong><br><code style="font-size:.7rem;color:var(--mute)">${esc(c.mrn_b)}</code></td>
           <td>${scoreBar(c.score)}</td>
-          <td style="font-size:.72rem;color:var(--mute)">${fmtDate(c.createdat)}</td>
+          <td style="font-size:.72rem;color:var(--mute)">${fmtDate(c.createdat)}${c.requested_by?`<br><strong>${esc(c.requested_by)}</strong> asks to merge them and keep ${c.requested_survivor===c.master_id_a?'A':'B'}`:''}</td>
           <td style="display:flex;gap:4px">
             ${admin?`<button class="btn sm danger" onclick="mergeCandidate(${c.id},'${esc(c.master_id_a)}','A','B')">Merge, keep A</button>
             <button class="btn sm danger" onclick="mergeCandidate(${c.id},'${esc(c.master_id_b)}','B','A')">Merge, keep B</button>`:''}
