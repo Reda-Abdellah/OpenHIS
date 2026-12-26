@@ -1622,6 +1622,19 @@ mapping of the Keycloak roles, but only writes it in its log.
 
 ---
 
+### DEF-067 — Odoo is left without its set-up on a slow machine  *(FIXED 2026-12-26 — validated on a local full stack)*
+
+**Affected:** `infra/odoo/setup_oidc.py`
+**Symptom:** after an installation, `odoo-init` has ended in error ("Failed to create
+database") and Odoo has no Keycloak sign-in.
+**Root cause:** the script waited 30 seconds for Odoo to create its database. It took 37
+on a busy workstation, and nothing tries again.
+**Fix:** it waits up to 5 minutes.
+**Existing sites:** `make up` runs `odoo-init` again, which finishes the set-up.
+**Tests:** `tests/unit/platform/test_module_access.py`
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

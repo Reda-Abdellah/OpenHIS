@@ -1,10 +1,14 @@
 """
 Modules that were installed but not usable: the DICOM viewer was a blank page
 (DEF-062), OpenELIS stayed on a raw text after the sign-in (DEF-063) and was
-reported healthy when it was dead (DEF-064).
+reported healthy when it was dead (DEF-064), Odoo stayed without its sign-in when
+its database took long to create (DEF-067).
 """
+import contextlib
+import importlib.util
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -66,3 +70,18 @@ def test_a_dead_openelis_is_not_healthy():
 def test_openelis_init_fails_without_the_account():
     sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
     assert "RAISE EXCEPTION" in sql
+
+
+def test_odoo_has_time_to_create_its_database(monkeypatch):
+    """37 seconds on a busy workstation; the script gave up after 30 (DEF-067)."""
+    spec = importlib.util.spec_from_file_location("setup_oidc", REPO_ROOT / "infra/odoo/setup_oidc.py")
+    setup_oidc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup_oidc)
+
+    def three_minutes(request, timeout):
+        if timeout < 180:
+            raise TimeoutError("timed out")
+        return contextlib.nullcontext(SimpleNamespace(status=200))
+
+    monkeypatch.setattr(setup_oidc.urllib.request, "urlopen", three_minutes)
+    assert setup_oidc.create_database(SimpleNamespace(list=lambda: ["postgres"]))
