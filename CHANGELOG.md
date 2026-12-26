@@ -15,7 +15,7 @@ database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
 to keep reading values it encrypted, copy the old `encryption.key` and
 `encryption.vector` into the file in the `openmrs-data` volume.
 
-**To open the platform from another computer** on an existing site, five Keycloak
+**To open the platform from another computer** on an existing site, four Keycloak
 clients must be updated once, before `opm set-address`: see DEF-047 in the
 [defect registry](docs/task_planning/test-defect-report-2026-04-14.md).
 `KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`:
@@ -117,7 +117,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
-- DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
+- DEF-034: the Keycloak client `openhis-admin-spa` redirected to any address, so a crafted link could steal a sign-in. New sites no longer have it. **Existing sites must delete it by hand**: see DEF-070 in the defect registry
 - DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
 - DEF-020: the hl7 HTTP API answered without a token because `KEYCLOAK_URL` was missing from its container; it is now set, and the service refuses to start without it
 - DEF-057: the laboratory FHIR store no longer answers without a token to IPv6 clients of the server. **Existing sites** must run `opm nginx`, then `make restart SVC=nginx`

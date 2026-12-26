@@ -670,8 +670,7 @@ hashes stay in the public git history: do not reuse those passwords anywhere.
 administrator to a third-party site.
 **Root cause:** `redirectUris: ["*"]`.
 **Fix:** `http://localhost/*` only.
-**Existing sites, or a public host name:** set the redirect URI of
-`openhis-admin-spa` to the site's own address in the Keycloak console.
+**Existing sites:** delete this client, nothing uses it since DEF-070. The command is there.
 **Tests:** `tests/unit/platform/test_render_infra.py`
 
 ---
@@ -1208,7 +1207,6 @@ while read -r id path; do
   $KC update "clients/$id" -r openhis -s "redirectUris=[\"$path\"]" -s 'webOrigins=["+"]' < /dev/null
 done <<'END'
 0ba53a06-2360-48ad-a6ae-9d9bc2b54f65 /*
-002d5c78-5a38-41d3-be09-88ba10e6af8b /*
 3037a821-dab9-43d8-a49c-07b274fefd2e /*
 83131522-0bcf-4ff3-b870-8e7cb5588420 /openmrs/*
 5eeacc24-5194-407e-a73e-079e78e44b62 /OpenELIS-Global/*
@@ -1677,7 +1675,16 @@ unreachable" when Orthanc was running.
 session is over, the page stays on screen so that the text can be copied. The settings of the
 old sign-in are removed: `GET /api/auth/config`, `KEYCLOAK_SPA_CLIENT_ID` and the Keycloak
 client `openhis-admin-spa`.
-**Existing sites:** nothing to do. The client `openhis-admin-spa` can be deleted in Keycloak.
+**Existing sites:** the pages work without any change, but delete the client
+`openhis-admin-spa` in Keycloak. Nothing uses it any more, and on a site installed with
+v0.6.0-alpha or earlier it redirects to any address (DEF-034):
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+$KC delete clients/002d5c78-5a38-41d3-be09-88ba10e6af8b -r openhis
+```
+
 **Limit:** the text of a report is not kept if the user reloads the page without copying it.
 **Tests:** `tests/unit/platform/test_page_session.py`
 
