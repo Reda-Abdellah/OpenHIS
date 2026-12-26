@@ -15,7 +15,7 @@ database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
 to keep reading values it encrypted, copy the old `encryption.key` and
 `encryption.vector` into the file in the `openmrs-data` volume.
 
-**To open the platform from another computer** on an existing site, five Keycloak
+**To open the platform from another computer** on an existing site, four Keycloak
 clients must be updated once, before `opm set-address`: see DEF-047 in the
 [defect registry](docs/task_planning/test-defect-report-2026-04-14.md).
 `KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`:
@@ -59,6 +59,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over
 - DEF-068: the DICOM viewer and Orthanc Explorer say why they cannot read the studies (session over, account not allowed, server stopped) instead of showing an empty list. The viewer and the HL7, analytics, AI controller and simulator pages now sign the user in and stay signed in while they are open, with or without the portal
 - DEF-062: the DICOM viewer (OHIF) opens; it was a blank page
 - DEF-063: a Keycloak sign-in to OpenELIS ends on its home page instead of `{"success":true}`
@@ -111,9 +112,12 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - DEF-056: the AI and simulator pages work again for signed-in staff
 - DEF-058: the hub no longer reports itself as degraded when OpenELIS works
 
+### Removed
+- RIS, MPI and admin: `GET /api/auth/config`, the variable `KEYCLOAK_SPA_CLIENT_ID` and the Keycloak client `openhis-admin-spa`; their pages sign in with `openhis-spa`, like the portal (DEF-070)
+
 ### Security
 - DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
-- DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
+- DEF-034: the Keycloak client `openhis-admin-spa` redirected to any address, so a crafted link could steal a sign-in. New sites no longer have it. **Existing sites must delete it by hand**: see DEF-070 in the defect registry
 - DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
 - DEF-020: the hl7 HTTP API answered without a token because `KEYCLOAK_URL` was missing from its container; it is now set, and the service refuses to start without it
 - DEF-057: the laboratory FHIR store no longer answers without a token to IPv6 clients of the server. **Existing sites** must run `opm nginx`, then `make restart SVC=nginx`

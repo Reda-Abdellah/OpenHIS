@@ -45,16 +45,6 @@ app.add_middleware(MetricsMiddleware, service="ris")
 app.include_router(metrics_router)
 
 
-@app.get("/api/auth/config")
-def auth_config():
-    """Public endpoint: returns OIDC config needed by the browser SPA for PKCE login."""
-    from openhis_sdk.auth import KEYCLOAK_URL, KEYCLOAK_REALM
-    return {
-        "keycloak_url": os.environ.get("KEYCLOAK_PUBLIC_URL", KEYCLOAK_URL),
-        "realm":        KEYCLOAK_REALM,
-        "client_id":    os.environ.get("KEYCLOAK_SPA_CLIENT_ID", "openhis-spa"),
-    }
-
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

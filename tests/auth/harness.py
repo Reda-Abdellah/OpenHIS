@@ -436,7 +436,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
         },
         granted_roles=("radiologist",),
         role_gate=RoleGate(path="/api/orders"),
-        public_paths=("/api/health", "/api/auth/config", "/docs"),
+        public_paths=("/api/health", "/docs"),
     ),
     ServiceSpec(
         name="ris-patients",
@@ -450,7 +450,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
         },
         granted_roles=("lab-tech",),
         role_gate=RoleGate(path="/api/patients"),
-        public_paths=("/api/health", "/api/auth/config", "/docs"),
+        public_paths=("/api/health", "/docs"),
     ),
     ServiceSpec(
         name="simulator",

@@ -70,17 +70,6 @@ async def index():
         return f.read()
 
 
-@app.get('/api/auth/config')
-def auth_config():
-    """Public endpoint: returns OIDC config needed by the browser SPA for PKCE login."""
-    from jwt_auth import KEYCLOAK_URL, KEYCLOAK_REALM
-    return {
-        "keycloak_url": os.environ.get("KEYCLOAK_PUBLIC_URL", KEYCLOAK_URL),
-        "realm":        KEYCLOAK_REALM,
-        "client_id":    os.environ.get("KEYCLOAK_SPA_CLIENT_ID", "openhis-admin-spa"),
-    }
-
-
 @app.get('/api/health')
 def health():
     with get_db() as db:
