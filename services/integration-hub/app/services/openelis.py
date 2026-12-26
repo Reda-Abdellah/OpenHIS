@@ -91,6 +91,9 @@ async def upsert_patient(patient: dict) -> str:
 
 
 async def _create_patient(patient: dict) -> str:
+    # OpenELIS fails without a gender. Not sent on an update, where "unknown"
+    # would erase the sex that the laboratory knows.
+    patient = {"gender": "unknown", **patient}
     async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
         r = await c.post(f"{_FHIR}/Patient", json=patient, headers=await _auth_headers())
         r.raise_for_status()
