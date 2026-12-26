@@ -1635,7 +1635,7 @@ on a busy workstation, and nothing tries again.
 
 ---
 
-### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(FIXED 2026-12-26 — validated on a local stack)*
+### DEF-068 — The DICOM viewer says "No studies available" when the portal session is over  *(FIXED 2026-12-26 — validated on a local full stack)*
 
 **Affected:** `infra/portal/`, `infra/ohif/app-config.js`, `infra/nginx/nginx.conf.j2`; OHIF,
 Orthanc Explorer and the pages that use the token of the portal (HL7, analytics, AI
@@ -1670,7 +1670,8 @@ field out when the sex is not known.
 
 **Affected:** `services/{ris,mpi,admin}/static/index.html`
 **Symptom:** the first action after 5 minutes brings back the sign-in page. In the RIS, the
-report being written is lost.
+report being written is lost. Opened without the portal, the RIS also says "Orthanc
+unreachable" when Orthanc is running.
 **Root cause:** these pages have a sign-in of their own, which never renews its token.
 **Lead:** use `/session.js`, as the other pages do (DEF-068).
 
