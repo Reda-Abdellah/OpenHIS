@@ -1710,7 +1710,7 @@ not wait. In CI the smoke job passed, or not, by chance.
 
 ---
 
-### DEF-072 — The smoke and e2e jobs of CI never test the platform  *(FIXED 2026-12-26 — both jobs replayed on a clean copy; first run on GitHub to come)*
+### DEF-072 — The smoke and e2e jobs of CI never test the platform  *(FIXED 2026-12-26 — both jobs pass on GitHub: 5 smoke tests; 88 e2e tests, 3 skipped)*
 
 **Affected:** `.github/workflows/ci.yml`
 **Symptom:** every build of `master` fails, and a green smoke job proves nothing.
@@ -1718,12 +1718,14 @@ not wait. In CI the smoke job passed, or not, by chance.
 - Smoke: the four tests were skipped, because `--smoke` was not given. The realm was not
   rendered either, so Keycloak crashed in a loop; the job passed when Docker looked at it
   between two crashes (DEF-071).
-- E2E: `opm demo-render` refuses the `.env` that the job writes, since DEF-030.
+- E2E: `opm demo-render` refuses the `.env` that the job writes, since DEF-030. Two test
+  files also imported `tests.e2e.conftest`, which exists with `python -m pytest`, not with
+  `pytest`, the command of the job.
 
 **Fix:** both jobs install the platform as in the quickstart, with `opm init`. The e2e job
 shows the logs of every service when it fails, no longer those of `base` only.
 The smoke job now also runs on every pull request.
-**Limit:** the e2e job runs on `master` and on demand, not on pull requests.
+**Limit:** the e2e job (17 minutes) runs on `master` and on demand, not on pull requests.
 
 ---
 
