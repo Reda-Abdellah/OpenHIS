@@ -10,8 +10,12 @@ The secrets written by `opm init` must reach the containers.
 import ipaddress
 import os
 import re
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -231,3 +235,32 @@ def test_staff_pages_send_the_keycloak_token():
               if "fetch(" in page and name != "patient-portal"
               and "openhis_token=" not in page and "Bearer ${_kc.token}" not in page]
     assert silent == []
+
+
+@pytest.mark.parametrize("answer,healthy", [(200, True), (404, False), (503, False), (None, False)])
+def test_keycloak_is_healthy_only_when_the_realm_answers(answer, healthy):
+    """DEF-071: a Keycloak that crashed on its realm was reported as healthy."""
+    asked = []
+
+    class Keycloak(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(answer)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Keycloak)
+    if answer:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    else:
+        server.server_close()   # nothing listens
+    verb, *command = _base_service("keycloak")["healthcheck"]["test"]
+    assert verb == "CMD"
+    command[-1] = command[-1].replace("/8080", f"/{server.server_port}")
+    result = subprocess.run(command, timeout=5, capture_output=True)
+    if answer:
+        server.shutdown()
+        assert asked == ["/keycloak/realms/openhis"]
+    assert (result.returncode == 0) is healthy
