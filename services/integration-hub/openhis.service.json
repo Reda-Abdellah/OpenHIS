@@ -9,11 +9,14 @@
     "publishes": [
       "patient.registered",
       "lab_order.routed",
+      "imaging_order.routed",
       "lab_result.ready",
-      "odoo.patient.synced"
+      "odoo.patient.synced",
+      "observation.synced"
     ],
     "subscribes": [
-      "patient.synced"
+      "patient.synced",
+      "observation.received"
     ]
   },
   "depends_on": [
@@ -34,7 +37,8 @@
       "ODOO_ADMIN_PASS"
     ],
     "optional": [
-      "OPENELIS_FHIR_STORE_URL"
+      "OPENELIS_FHIR_STORE_URL",
+      "OPENHIS_PROFILES"
     ]
   },
   "description": "Polling sync engine: OpenMRS \u2194 OpenELIS via FHIR R4 with retry queue and audit log."

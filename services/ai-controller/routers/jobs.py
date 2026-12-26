@@ -122,6 +122,19 @@ def list_jobs(pipeline_id: Optional[str] = None, status: Optional[str] = None,
     return rows_to_list(rows)
 
 
+# platform-counts: the analytics collector. Numbers only, so that a machine that
+# needs no patient data gets none.
+@router.get("/stats",
+            dependencies=[Depends(require_roles("admin", "radiologist", "clinician", "platform-counts"))])
+def job_stats() -> dict:
+    with get_db() as db:
+        rows = db.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status").fetchall()
+        avg = db.execute("SELECT AVG(duration_ms) FROM jobs").fetchone()[0]
+    by_status = {r["status"]: r["n"] for r in rows}
+    return {"total": sum(by_status.values()), "by_status": by_status,
+            "avg_duration_ms": None if avg is None else round(avg)}
+
+
 @router.get("/{job_id}",
             dependencies=[Depends(require_roles("admin", "radiologist", "clinician"))])
 def get_job(job_id: str):

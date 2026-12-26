@@ -17,6 +17,7 @@ import contextlib
 import json
 
 import fakeredis.aioredis
+import redis
 import pytest
 
 from openhis_sdk.bus import (
@@ -362,3 +363,82 @@ async def test_run_returns_immediately_without_redis_url():
         handlers={},
     )
     await asyncio.wait_for(consumer.run(), timeout=2.0)
+
+
+# ── start and restart of Redis ─────────────────────────────────────────────────
+
+
+def _retry_quickly(monkeypatch) -> None:
+    # Not by module name: other suites re-import openhis_sdk.
+    monkeypatch.setitem(BusConsumer.run.__globals__, "RETRY_DELAY_S", 0.01)
+
+
+class _RedisStartingLate:
+    """Refuses connections until `up` is set, then behaves like fakeredis."""
+
+    def __init__(self) -> None:
+        self.real = _fake_redis()
+        self.up = asyncio.Event()
+
+    def __getattr__(self, name):
+        command = getattr(self.real, name)
+
+        async def call(*args, **kwargs):
+            if not self.up.is_set():
+                raise redis.exceptions.ConnectionError("Name or service not known")
+            return await command(*args, **kwargs)
+        return call
+
+
+@pytest.mark.asyncio
+async def test_consumer_survives_redis_starting_after_it(monkeypatch):
+    """A service booting before Redis used to stop listening for good."""
+    _retry_quickly(monkeypatch)
+    seen = []
+
+    async def handler(payload):
+        seen.append(payload)
+
+    client = _RedisStartingLate()
+    consumer = BusConsumer("redis://unused", GROUP, CONSUMER, {"x": handler}, block_ms=10)
+    consumer._client = client
+    async with _running(consumer) as task:
+        await asyncio.sleep(0.05)
+        assert not task.done()
+        client.up.set()
+
+        async def group_exists():
+            with contextlib.suppress(redis.exceptions.ResponseError):
+                return bool(await client.real.xinfo_groups(STREAM))
+        assert await _eventually(group_exists)
+        await publish_event(client.real, "x", {"n": 1})
+
+        async def received():
+            return bool(seen)
+        assert await _eventually(received)
+    assert seen == [{"n": 1}]
+
+
+@pytest.mark.asyncio
+async def test_consumer_recreates_its_group_when_redis_lost_it(monkeypatch):
+    """After a flush or a restore, reads failed with NOGROUP forever."""
+    _retry_quickly(monkeypatch)
+    seen = []
+
+    async def handler(payload):
+        seen.append(payload)
+
+    client = _fake_redis()
+    consumer = BusConsumer("redis://unused", GROUP, CONSUMER, {"x": handler}, block_ms=10)
+    consumer._client = client
+    async with _running(consumer):
+        async def group_exists():
+            with contextlib.suppress(redis.exceptions.ResponseError):
+                return bool(await client.xinfo_groups(STREAM))
+        assert await _eventually(group_exists)
+        await client.flushall()
+
+        async def published_and_received():
+            await publish_event(client, "x", {})
+            return bool(seen)
+        assert await _eventually(published_and_received)

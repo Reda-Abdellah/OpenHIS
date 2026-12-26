@@ -9,9 +9,10 @@
     "publishes": [],
     "subscribes": ["*"]
   },
-  "depends_on": ["redis"],
+  "depends_on": ["redis", "integration-hub"],
   "env": {
-    "required": ["KEYCLOAK_URL", "KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET"]
+    "required": ["KEYCLOAK_URL", "KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_CLIENT_SECRET"],
+    "optional": ["INTEGRATION_HUB_URL", "RIS_URL", "AI_CONTROLLER_URL", "OPENHIS_PROFILES"]
   },
   "description": "Periodic metrics collector and dashboard. Subscribes to all bus events for activity tallies."
 }

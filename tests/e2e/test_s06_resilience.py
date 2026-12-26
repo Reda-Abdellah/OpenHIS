@@ -64,7 +64,9 @@ class TestS6_Resilience:
         if not names:
             pytest.skip("no running redis container found")
         container = names[0]
-        r = _docker("exec", container, "redis-cli", "CONFIG", "GET", "appendonly")
+        r = _docker("exec", container, "sh", "-c",
+                    'redis-cli ${REDIS_PASSWORD:+-a "$REDIS_PASSWORD" --no-auth-warning} '
+                    "CONFIG GET appendonly")
         assert r.returncode == 0, r.stderr
         # Output format: "appendonly\nyes\n"
         lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]

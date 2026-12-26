@@ -202,6 +202,25 @@ def test_list_jobs_with_clinician_token_is_200(ai_client):
     assert resp.status_code == 200
 
 
+def test_machine_role_reads_job_stats_and_no_job(ai_client):
+    """The analytics service account needs numbers, not patient names (DEF-049)."""
+    machine = harness.auth_header(["platform-counts"])
+    assert ai_client.get("/api/jobs/stats", headers=machine).status_code == 200
+    assert ai_client.get("/api/jobs", headers=machine).status_code == 403
+    assert ai_client.get("/api/jobs/some-id", headers=machine).status_code == 403
+    assert ai_client.delete("/api/jobs/some-id", headers=machine).status_code == 403
+    assert ai_client.post(
+        "/api/jobs", json={"pipeline_id": "poc-xray"}, headers=machine).status_code == 403
+
+
+def test_job_stats_gate(ai_client):
+    path = "/api/jobs/stats"
+    assert ai_client.get(path).status_code == 401
+    assert ai_client.get(path, headers=harness.auth_header(["patient"])).status_code == 403
+    for role in ("clinician", "radiologist", "admin"):
+        assert ai_client.get(path, headers=harness.auth_header([role])).status_code == 200, role
+
+
 def test_get_job_with_patient_token_is_403(ai_client):
     resp = ai_client.get("/api/jobs/some-id", headers=harness.auth_header(["patient"]))
     assert resp.status_code == 403

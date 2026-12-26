@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 def fresh_db():
     """Setup fresh patient-portal database for each test"""
     portal_path = str(Path(__file__).parent.parent.parent.parent / "services" / "patient-portal")
-    test_db = "/tmp/test_portal.db"
+    # Per-process path: parallel pytest runs must not share a database.
+    test_db = f"/tmp/test_portal_{os.getpid()}.db"
 
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('portal_', 'routers', 'proxy', 'auth'))
@@ -29,10 +30,7 @@ def fresh_db():
     os.environ['OPENMRS_URL']      = 'http://openmrs-test:9999'
     os.environ['OPENMRS_USER']     = 'admin'
     os.environ['OPENMRS_PASS']     = 'Admin123'
-    os.environ['OPENELIS_URL']     = 'http://openelis-test:9999'
-    os.environ['OPENELIS_USER']    = 'admin'
-    os.environ['OPENELIS_PASS']    = 'adminADMIN!'
-    os.environ['RIS_URL']          = 'http://localhost:19999/api'
+    os.environ['INTEGRATION_HUB_URL'] = 'http://hub-test:9999'
     os.environ['SESSION_TTL_HOURS'] = '24'
 
     from database import init_db

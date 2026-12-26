@@ -7,7 +7,99 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
-_Nothing yet._
+**Upgrading an existing stack:** `.env` is now really applied (DEF-030). Volumes
+created before this release were initialised with the default passwords, so
+either put those values in `.env` (`POSTGRES_USER=orthanc`,
+`POSTGRES_PASSWORD=orthanc`, `MPI_DB_PASS=mpi`, …) or change them in each
+database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
+to keep reading values it encrypted, copy the old `encryption.key` and
+`encryption.vector` into the file in the `openmrs-data` volume.
+
+### Added
+- RIS: `POST /api/reports/{id}/addendum` to correct or complete a final report; author, time and text are kept in `report_addenda` and the original text is never rewritten
+- RIS: `GET /api/reports/{id}`; single reports are readable by the `internal-sync` machine role
+- RIS: `/api/health` reports `hub_notifications_pending`
+- hl7: event `observation.received`, published for each inbound ORU^R01 with every OBX grouped by order
+- integration-hub: event `observation.synced`, published for each HL7 result filed in OpenMRS
+- integration-hub: `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`, audited reads of one patient's record for the patient portal, with the new `patient-context` realm role (DEF-043)
+- RIS: `GET /api/orders` takes an exact `mrn` filter; the `internal-sync` machine role can use the route with this filter only (DEF-043)
+- integration-hub: `GET /api/context/counts` (new `platform-counts` role) — number of patients, active visits and lab tests, `null` for a source that could not be read
+- RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
+
+### Changed
+- analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
+- analytics: `OPENMRS_URL` and `OPENELIS_URL` are no longer read; new optional `INTEGRATION_HUB_URL` and `OPENHIS_PROFILES`
+- integration-hub: event `imaging_order.routed`, published for each imaging order of OpenMRS and consumed by the RIS (DEF-051)
+- RIS: imaging orders come from the event bus, no longer from OpenMRS. `REDIS_URL` is required at start-up and `OPENMRS_URL` is gone. Orders have two new fields, `exam` and `openmrs_order_id` (DEF-051)
+- integration-hub: new audit event `order_not_routed`, once for each OpenMRS order that no department takes, or that has no LOINC code for the laboratory (DEF-052)
+- patient-portal API: `/api/me/{appointments,diagnoses,allergies,results,imaging}` answer 503 when the source cannot be read (previously 200 with `[]`), and `/api/me/summary` returns `null` for a counter it could not read
+- RIS: `PUT /api/reports/{id}` answers 409 once the report is FINAL or ADDENDUM, and the `ADDENDUM` status can no longer be set through `POST` or `PUT`
+- RIS: `radiologist` in a request body is ignored; the author comes from the token
+- integration-hub: the retry queue is kept in the hub's SQLite database and survives a restart; that file now holds FHIR payloads (PHI)
+- integration-hub: webhook events are stored before they are acknowledged; `POST /api/atomfeed/trigger` also retries the items that had exhausted their retries
+- integration-hub: `POST /api/events/report-final` accepts the `internal-sync` machine role and always reads the report from the RIS, ignoring any text in the event
+- integration-hub: new audit event `poll_error` when a source system cannot be read, once per outage; the poll skips modules absent from `OPENHIS_PROFILES`
+- hl7: inbound messages of an unsupported type (for example ADT^A11), without a PID-3 identifier, or holding several patients are now refused with `AR`; they used to be answered `AA` and ignored
+- hl7: `POST /api/messages/inbound` answers after handling the message; `status` is `error` when handling failed
+- hl7: an ADT^A03 for a patient without an open visit, and the registration of a patient without a first name, are refused with `AR`. An `AA` that leaves something out says so in MSA-3: ward of an A02, `""` or unknown code in an A08, visit already open for an A01, merge not followed by OpenMRS for an A40
+- MPI: confirming a duplicate (`POST /api/matching/candidates/{id}/resolve` with `confirmed_match`) now merges the two records. It requires `surviving_id` and the `admin` role; clinicians can still dismiss a pair (`confirmed_no_match`). `reviewed_by` and `performed_by` sent in a request body are ignored: the author is the authenticated caller (DEF-022)
+- MPI: `GET /api/patients/lookup` by name matches whole names only, and `GET /fhir/Patient` matches `family` and `given` from their first letter (FHIR string search) instead of anywhere in the name; `name` is accepted with `birthdate` (DEF-023)
+- patient-portal: `INTEGRATION_HUB_URL` replaces `RIS_URL` and `OPENELIS_URL` (DEF-043)
+- integration-hub: a patient sent to OpenELIS carries its OpenMRS id as "ST Number", and one that is already there is no longer overwritten. A patient that OpenELIS refuses, for example for a name in Arabic script with its default settings, is audited as failed and retried; it used to be audited "ok" (DEF-043)
+- ai-controller: results of the demonstration pipelines (`poc-*`) can no longer be saved to the PACS, and the page says that they are random (DEF-056)
+- integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
+
+### Fixed
+- DEF-030: the root `.env` was never read by Compose, so stacks ran on the public default secrets and service-account logins failed after `opm init`; `compose/.env` now links to it, and `opm demo-render` refuses to contradict an existing `.env`
+- DEF-031: the shared Postgres initialises with any `POSTGRES_USER` and uses `MPI_DB_PASS`
+- DEF-032: nginx starts when a service is absent or still booting (502 on its routes only), follows recreated services, and is reloaded by `opm enable`/`disable`; image moved to nginx 1.28
+- DEF-037: the `emr` profile starts with the current OpenMRS image; each site gets its own OpenMRS encryption key
+- DEF-038: OpenELIS starts on a fresh install, including on hosts with a firewall
+- DEF-039: services started before Redis receive events; analytics is connected to the bus; Redis no longer evicts the event stream when its memory is full
+- OpenMRS no longer creates 50 fictitious patients on the first boot, and its health check allows 30 minutes
+- Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
+- DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
+- DEF-035: users can be managed from the admin dashboard
+- DEF-036: deactivating one user no longer archives every Odoo user
+- CI: the unit job no longer fails on the MPI bus tests
+- DEF-013: patient-portal sessions work when `KEYCLOAK_URL` is set — `/api/me` is protected by the portal session instead of the JWT middleware, which rejected every session token
+- DEF-015: the patient portal no longer shows "No allergies recorded" (or an empty list of results, imaging, diagnoses or appointments) when the source system failed; the page says the section could not be loaded
+- DEF-026: a report created directly as FINAL now gets `finalized_at`, completes its order and notifies the integration hub, like one finalised with `PUT`
+- DEF-027: a final radiology report can no longer be silently rewritten or sent back to DRAFT
+- DEF-028: a radiology report can no longer be signed with somebody else's name
+- DEF-029: report notifications to the integration hub carry a service-account token, are stored with the report and retried until accepted (existing sites must give `service-account-ris-sa` the `internal-sync` realm role)
+- DEF-016: patients, lab orders, results, imaging studies and AI results that could not be delivered are retried, then recorded as failed, instead of being lost or audited "ok"
+- DEF-017: radiology reports reach OpenMRS with their text and under the right patient, once per report, addenda included; an unknown patient is a failure to retry
+- DEF-018: hl7 stores every inbound message and acknowledges what really happened (`AA` handled, `AE` failed, `AR` refused); ORU^R01 observations are no longer dropped; a message sent again is handled once
+- DEF-044: results received as HL7 ORU^R01 are filed in OpenMRS by the integration hub, one Observation per OBX. A result that OpenMRS cannot hold unchanged (unknown code, unit other than the one of its concept, qualitative or "<10" value for a numeric concept, withdrawn or pending status) is refused and shown as failed in the hub's audit log
+- DEF-044: radiology reports carry a concept that OpenMRS knows, and an impression longer than 1024 characters stays readable in full as a linked Observation
+- DEF-050: HL7 admissions reach OpenMRS: A01 and A04 register an unknown patient, A01 opens a visit, A03 closes it, A08 updates name, birth date and sex. **Existing sites:** restart OpenMRS once after `openmrs-init` has run, it keeps the old rights of the HL7 account in memory
+- DEF-019: hl7 reads the character set given in MSH-18, falls back to UTF-8 then Windows-1252 without it, and no longer loses messages sent back to back without the optional CR
+- DEF-021: hl7 sends ADT^A40 merges to the route the MPI really has, and a merge that fails is now visible (message in error, `AE`). Merges stay refused by the MPI (403) until the owner decides whether the hl7 service account may merge
+- DEF-022: a duplicate confirmed in the MPI review queue stayed as two active records, and the audit trail recorded whatever reviewer name the caller typed. Pending pairs of a merged record now move to the surviving one
+- DEF-023: MPI search ignores case, accents, spaces, hyphens and apostrophes, finds a full name typed in any order, and treats `%` and `_` as text
+- DEF-024: names in Arabic and other non-Latin scripts are compared instead of being erased; Arabic spelling variants (hamza, alef maksura, ta marbuta, vowel marks, tatweel) count as the same letter. Letters such as ø, œ, ß and ł are transliterated
+- DEF-025: a `patient.registered` event carrying the MRN of a merged record is applied to the surviving record instead of ending in the dead-letter queue
+- DEF-040: an AI result that does not say whether it is normal is shown as "Undetermined" instead of "Normal"
+- DEF-042: OpenMRS accepts the patient portal and the HL7 gateway, each with its own least-privilege account
+- DEF-051: imaging orders placed in OpenMRS appear in the RIS worklist, with the name of the exam and the clinician's notes
+- DEF-052: laboratory orders placed in OpenMRS are stored for OpenELIS, under the right patient. OpenELIS does not turn them into orders of its own yet: the laboratory still enters them by hand
+- DEF-054: a laboratory result is filed in OpenMRS under the patient it is about. When that patient is not certain, it is audited as failed and retried; it used to be filed under nobody and audited "ok"
+- DEF-055: patients registered in OpenMRS reach the MPI, under the MRN of the hospital when they have one. **Existing sites** must delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once to announce the patients already registered
+- DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
+- DEF-046: Keycloak starts with `compose/overrides/production.yml`
+- DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
+- DEF-049: the analytics dashboard shows "Unavailable" instead of 0 when a source cannot be read, reads its sources again, and opens for signed-in staff instead of answering 401, CSV downloads included. AI jobs store their duration (existing sites must create the realm role `platform-counts` and give it to `service-account-analytics-sa`)
+- DEF-053: laboratory results read by the hub, the patient portal and the dashboard survive a restart; the OpenELIS FHIR store uses the shared Postgres instead of memory
+- DEF-056: the AI and simulator pages work again for signed-in staff
+- DEF-058: the hub no longer reports itself as degraded when OpenELIS works
+
+### Security
+- DEF-033: the realm administrator password comes from `ADMIN_PASS` instead of being `admin` on every site, and a personal administrator account is removed. **Existing sites must change it by hand**: Keycloak imports the realm at first boot only
+- DEF-034: `openhis-admin-spa` only redirects to `http://localhost/*`; add your own address if the site has another host name
+- DEF-014: patient-portal sign-in is limited per MRN — 5 wrong answers block it for 15 minutes, doubling up to 24 hours, with 429 + `Retry-After`. An OpenMRS failure at sign-in is a 503, no longer "Invalid credentials"
+- DEF-020: the hl7 HTTP API answered without a token because `KEYCLOAK_URL` was missing from its container; it is now set, and the service refuses to start without it
+- DEF-057: the laboratory FHIR store no longer answers without a token to IPv6 clients of the server. **Existing sites** must run `opm nginx`, then `make restart SVC=nginx`
 
 ---
 

@@ -44,6 +44,9 @@ MAXLEN = 50_000
 DLQ_STREAM = "openhis:events:dlq"
 DLQ_MAXLEN = 10_000
 
+# Pause after a failed read before trying again.
+RETRY_DELAY_S = 5
+
 EventHandler = Callable[[dict], Awaitable[None]]
 
 
@@ -229,11 +232,16 @@ class BusConsumer:
             log.info("REDIS_URL not set — bus consumer disabled")
             return
 
-        await self._ensure_group()
-        log.info("Bus consumer started (stream=%s group=%s)", STREAM, self._group)
-
+        # (Re)created inside the loop: Redis may start after this service, or
+        # lose the group later (flush, restore).
+        group_ready = False
         while True:
             try:
+                if not group_ready:
+                    await self._ensure_group()
+                    group_ready = True
+                    log.info("Bus consumer started (stream=%s group=%s)", STREAM, self._group)
+
                 for entry_id, fields in await self._reclaim_pending():
                     await self._handle_entry(entry_id, fields)
 
@@ -258,5 +266,6 @@ class BusConsumer:
                 # read timeout instead of returning an empty result.
                 continue
             except Exception as exc:
-                log.error("Bus consumer error: %s — retrying in 5 s", exc)
-                await asyncio.sleep(5)
+                log.error("Bus consumer error: %s — retrying in %s s", exc, RETRY_DELAY_S)
+                group_ready = False
+                await asyncio.sleep(RETRY_DELAY_S)

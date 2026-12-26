@@ -2,24 +2,37 @@
 
 Native services must not talk to OpenELIS/OpenMRS directly (adapter
 rule): this surface performs the read through the hub's single adapter
-and writes an audit row. Consumer today: the hl7 gateway's
-``lab_result.ready`` bus handler, which resolves the DiagnosticReport
-it turns into an outbound ORU^R01.
-
-Machine-to-machine: gated with the ``internal-sync`` role (same pattern
-as the /api/events ingest gates, T-06); ``admin`` is accepted for
+and writes an audit row. Machine-to-machine; ``admin`` is accepted for
 operator debugging.
 
-Failure model: upstream fetch failures surface as 404 (resource
-unavailable), never 5xx — callers degrade gracefully.
-"""
-import logging
+``/diagnostic-report/{oe_id}``, for the hl7 gateway's ``lab_result.ready``
+bus handler, which turns it into an outbound ORU^R01. Role ``internal-sync``
+(same pattern as the /api/events ingest gates, T-06). Upstream fetch failures
+surface as 404 (resource unavailable), never 5xx — the caller degrades
+gracefully.
 
-from fastapi import APIRouter, Depends, HTTPException
+``/patients/{openmrs_id}/...``, for the patient portal: one patient's record,
+reduced to what the portal shows. Role ``patient-context``, which opens nothing
+else. A failure must never read as "nothing on record": 503 when a system could
+not be read, 409 when it is not certain who the patient is in that system.
+
+``/counts``, for the analytics dashboard: numbers only, nothing about any one
+patient. Role ``platform-counts``. Answers 200 with ``null`` for each number it
+could not read.
+"""
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Annotated, Awaitable
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
 
+from app.config import is_deployed
 from app.db import audit
-from app.services import openelis
+from app.delivery import describe
+from app.services import openelis, openmrs, ris
 
 log = logging.getLogger("hub.context")
 
@@ -31,10 +44,126 @@ _GATE = [Depends(require_roles("internal-sync", "admin"))]
 @router.get("/diagnostic-report/{oe_id}", dependencies=_GATE)
 async def get_diagnostic_report(oe_id: str) -> dict:
     """Resolve an OpenELIS DiagnosticReport by id (audited hub read)."""
-    report = await openelis.get_diagnostic_report(oe_id)
+    try:
+        report = await openelis.get_diagnostic_report(oe_id)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("DiagnosticReport/%s unavailable: %s", oe_id, exc)
+        report = None
     if report is None:
         raise HTTPException(status_code=404, detail="DiagnosticReport unavailable")
     await audit.log_event(
         "context_read", "DiagnosticReport", oe_id, "oe→hub", "ok",
     )
     return {"diagnostic_report": report}
+
+
+# The id ends up in upstream searches, where "," and "|" have a meaning.
+OpenMRSId = Annotated[str, Path(pattern="^[A-Za-z0-9-]+$")]
+PatientReader = Annotated[dict, Depends(require_roles("patient-context", "admin"))]
+
+
+async def _read_patient(what: str, source: str, openmrs_id: str, claims: dict,
+                        read: Awaitable[list[dict]]) -> list[dict]:
+    """Await one audited read of a patient's record."""
+    row = ("Patient", openmrs_id, f"{source}→hub")
+    caller = claims.get("preferred_username") or claims.get("sub")
+    try:
+        found = await read
+    except (httpx.HTTPError, ValueError, LookupError) as exc:
+        log.warning("%s of Patient/%s not read: %s", what, openmrs_id, describe(exc))
+        await audit.log_event("context_read_failed", *row, "failed",
+                              f"{what} for {caller}: {describe(exc)}")
+        if isinstance(exc, LookupError):
+            raise HTTPException(409, f"Patient not identified with certainty: {what} withheld")
+        raise HTTPException(503, f"{what} unavailable")
+    await audit.log_event("context_read", *row, "ok", f"{len(found)} {what} for {caller}")
+    return found
+
+
+def _name(code: dict) -> str | None:
+    """Label of a FHIR CodeableConcept. OpenELIS fills in the coding only."""
+    return code.get("text") or (code.get("coding") or [{}])[0].get("display")
+
+
+@router.get("/patients/{openmrs_id}/lab-reports")
+async def get_patient_lab_reports(openmrs_id: OpenMRSId, claims: PatientReader) -> dict:
+    """Final lab reports of one patient, and how many are still preliminary."""
+    found = await _read_patient("lab reports", "oe", openmrs_id, claims,
+                                openelis.get_patient_reports(openmrs_id))
+    final = [dr for dr in found if dr["status"] == "final"]
+    return {
+        "reports": [
+            {
+                "id":         dr["id"],
+                "status":     dr["status"],
+                "issued":     dr["issued"],
+                "code":       _name(dr.get("code") or {}),
+                "conclusion": dr.get("conclusion"),
+            }
+            for dr in final
+        ],
+        "pending": len(found) - len(final),
+    }
+
+
+async def _imaging_orders(openmrs_id: str) -> list[dict]:
+    # The RIS files a patient under one of the OpenMRS identifiers, not always
+    # the one used to sign in, or under the OpenMRS id when there is none.
+    mrns = await openmrs.get_patient_identifiers(openmrs_id) or [openmrs_id]
+    return [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
+
+
+_ORDER_FIELDS  = ("id", "modality", "body_part", "status", "accession_number",
+                  "created_at", "updated_at")
+_REPORT_FIELDS = ("status", "impression", "recommendation", "finalized_at")
+
+
+@router.get("/patients/{openmrs_id}/imaging")
+async def get_patient_imaging(openmrs_id: OpenMRSId, claims: PatientReader) -> list[dict]:
+    """Completed imaging orders of one patient, with their published report.
+    The impression of a corrected report ends with its addenda."""
+    orders = await _read_patient("imaging orders", "ris", openmrs_id, claims,
+                                 _imaging_orders(openmrs_id))
+    return [
+        {k: o[k] for k in _ORDER_FIELDS}
+        | ({"report": {k: o["report"][k] for k in _REPORT_FIELDS}} if o["report"] else {})
+        for o in orders
+    ]
+
+
+# ── counts for the analytics dashboard: nothing about any one patient ────────
+
+async def _patients_updated_today() -> int:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return await openmrs.count_resources("Patient", _lastUpdated=f"ge{today}")
+
+
+# name: (profile of the source, how to read it)
+_COUNTS = {
+    "patients":               ("emr", lambda: openmrs.count_resources("Patient")),
+    "patients_updated_today": ("emr", _patients_updated_today),
+    "active_visits":          ("emr", openmrs.count_active_visits),
+    "lab_tests_pending":      ("laboratory", lambda: openelis.count_tests("ServiceRequest", "active")),
+    "lab_tests_completed":    ("laboratory", lambda: openelis.count_tests("DiagnosticReport", "final")),
+}
+
+
+@router.get("/counts", dependencies=[Depends(require_roles("platform-counts", "admin"))])
+async def get_counts() -> dict[str, int | None]:
+    """One number per metric (audited hub read). ``null``: the source could not
+    be read. Missing: this deployment does not run the source."""
+    readers = {name: read for name, (profile, read) in _COUNTS.items() if is_deployed(profile)}
+    results = await asyncio.gather(*(read() for read in readers.values()), return_exceptions=True)
+    counts: dict[str, int | None] = {}
+    for name, result in zip(readers, results):
+        if isinstance(result, Exception):
+            log.warning("Count %s unavailable: %s", name, describe(result))
+            result = None
+        counts[name] = result
+    missing = [name for name, n in counts.items() if n is None]
+    await audit.log_event(
+        "context_read", "counts", "", "upstream→hub",
+        "failed" if missing and len(missing) == len(counts) else "ok",
+        detail=f"unavailable: {', '.join(missing)}" if missing else "",
+    )
+    return counts

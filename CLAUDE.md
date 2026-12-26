@@ -140,8 +140,8 @@ service and silently breaking another.
    `xfail` with a `DEF-NNN` entry in the registry.
 5. Rebuild images after code changes before live validation: `docker
    compose … build` **from the repo root** (build contexts use `${PWD}`)
-   — `up -d` alone never rebuilds. Restart nginx after recreating
-   services (it resolves upstream IPs at startup).
+   — `up -d` alone never rebuilds. nginx follows recreated services by
+   itself (`resolve` in the upstreams).
 
 ## 6. Git & PR
 
@@ -159,6 +159,9 @@ service and silently breaking another.
   `make up`** — the rendered Keycloak realm and OpenELIS/OpenMRS property
   files are gitignored (they carry secrets); `make up` refuses to start
   without them. Keycloak imports the realm at first boot only.
+- **`compose/.env` is a link to the root `.env`** — Compose looks for it
+  next to `compose/base.yml`, not in the working directory. Never replace it
+  with a file.
 - **Boot order matters:** if nginx is down when OpenMRS/OpenELIS boot,
   their Spring contexts die on the one-shot OIDC discovery call and every
   request 302-loops (DEF-006 fingerprint) — restart them after nginx is

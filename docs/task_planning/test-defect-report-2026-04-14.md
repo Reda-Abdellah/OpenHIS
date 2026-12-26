@@ -59,6 +59,8 @@ Exercising each tile from the portal (`localhost/`) with an
 
 ## Defects in Service Logic
 
+---
+
 ### DEF-001 — `health_check()` adapters require a Keycloak token  *(CLOSED — validated live 2026-07-10, V-01)*
 
 **Affected service:** `services/integration-hub/`  
@@ -360,6 +362,147 @@ xfail marker was removed. Status: fixed in code 2026-06-12 — pending live
 
 ---
 
+### DEF-026 — RIS: a report created as FINAL skips the finalisation steps  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `POST /api/reports` with `status=FINAL` stores a final report
+with `finalized_at=null`, leaves its order open and never notifies the
+integration hub. `PUT` with `status=FINAL` does all three.
+**Root cause:** the finalisation steps were written inline in the `PUT`
+handler only.
+**Fix:** `_finalize()` in `routers/reports.py` is the only place where a
+report becomes FINAL; both routes call it in their own transaction.
+**Tests:** `tests/unit/ris/test_reports.py::test_finalisation_has_the_same_effects_on_every_route`.
+
+---
+
+### DEF-027 — RIS: a FINAL report can be silently rewritten  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `PUT /api/reports/{id}` changes the text of a FINAL report, or
+sends it back to DRAFT, with no trace of the previous text.
+**Root cause:** no status check on update. The `ADDENDUM` status existed, but
+only as a convention of the front-end, which rewrote `impression` through the
+same `PUT` and then unlocked every field again.
+**Fix:** `PUT` answers 409 on a FINAL or ADDENDUM report; the check and the
+write share one write transaction. Corrections go through
+`POST /api/reports/{id}/addendum` `{"text": …}`, stored with author and time
+in the new `report_addenda` table (created by `init_db()` on existing
+databases). The report row is never rewritten. Reads list the addenda in
+`addenda` and append them to `impression`, in the format the front-end already
+used. `ADDENDUM` can no longer be set through `POST` or `PUT`.
+**Tests:** `tests/unit/ris/test_reports.py` (`test_final_report_cannot_be_rewritten`,
+`test_save_racing_with_a_finalisation_is_refused`, `test_addendum_*`,
+`test_existing_database_gains_the_new_tables`).
+
+---
+
+### DEF-028 — RIS: the report author is whatever the caller says  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** `radiologist` is copied from the request body, so a report can be
+signed with somebody else's name.
+**Fix:** the author comes from the token on creation, and again on
+finalisation (whoever finalises signs), as `Display Name (login)`, or the
+login alone when the account has no name. `radiologist` in a body is ignored;
+the front-end field is read-only.
+**Tests:** `tests/unit/ris/test_auth_roles.py::test_report_author_*` and
+`test_report_is_signed_by_whoever_finalises_it` (real JWT validation).
+
+---
+
+### DEF-029 — RIS: notifications to the hub are lost  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** a report finalised while the hub is down never reaches the
+patient record, and nothing says so.
+**Root cause:** `_notify_fhir_report` made one attempt and swallowed every
+error. It also sent no token, while `POST /api/events/report-final` requires
+the `radiologist` or `admin` role since T-06: every notification was answered
+401, hub up or not.
+**Fix:** the notification is stored in the finalisation transaction (new
+`hub_notifications` table), sent with the RIS service-account token, and
+retried by the existing background loop (`POLL_INTERVAL_S`) until the hub
+answers 2xx. Addenda are notified the same way. Each failure is logged as an
+error, `/api/health` reports `hub_notifications_pending`, and the report shows
+a warning (`hub_delivery_failing`). The hub can read the report back with its
+`internal-sync` role: `GET /api/reports/{id}` was missing, and
+`/api/reports/order/{id}` refused that role.
+**Role:** `service-account-ris-sa` gets the `internal-sync` realm role, which the
+hub requires (like `orthanc-sa` and `hl7-sa`). Existing sites must add it in the
+Keycloak console: until then the hub answers 403 and notifications stay stored.
+**Tests:** `tests/unit/ris/test_reports.py` (DEF-029 section) and
+`tests/unit/ris/test_auth_roles.py::test_hub_service_account_can_read_a_report`.
+
+---
+
+### DEF-016 — Hub: items that could not be delivered are lost, some audited "ok"  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/integration-hub/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** a patient, lab order, result, imaging study or AI result that
+OpenMRS, OpenELIS, Odoo or the MPI refuses, or that arrives while they are
+down, never gets there. The retry queue stays empty. Pushes from the event
+handlers and to Odoo are audited "ok" although nothing was written.
+**Root cause:** the adapters caught every exception and returned
+`None`/`False`/`[]`, which the callers did not check (T-14). The worker marked
+an item as seen before sending it. The retry queue was in memory only, and
+webhooks were acknowledged before anything was stored. If Redis was down when
+the hub started, the bus consumer groups were never created.
+**Fix:** adapters raise (health checks excepted). Every write goes through
+`app/delivery.py`, which audits the real outcome and marks an item as
+delivered only after success. Failures go to a retry queue kept in the audit
+database, so a restart does not lose them: 5 retries over about 8 minutes,
+then a `retry_exhausted` row. Exhausted items stay in the queue until an admin
+calls `POST /api/atomfeed/trigger`. Webhook events are stored before the 2xx.
+An unreachable source is audited as `poll_error`, once per outage. `app/bus.py`
+creates the consumer groups at the first publish if it could not at startup.
+**Limits:** delivery is at-least-once, so an answer lost after the target has
+written can still duplicate a lab result in OpenMRS or a patient in OpenELIS.
+The poll reads the latest 100 patients, 100 orders and 50 results, with no
+cursor: an item pushed out of that window while the hub is stopped is missed.
+**Imaging studies:** the fhir2 module of OpenMRS has no ImagingStudy resource, so
+the "ok" that S3.5 waited for was one of the false ones. The hub now records
+`not_supported` once per series and does not try again. The study stays in Orthanc.
+**Tests:** `tests/unit/integration-hub/test_adapters_raise.py`,
+`test_delivery_retry.py`, `test_bus_consumer_patient_synced.py`,
+`test_hub_bus_ensure_stream.py::test_groups_are_created_when_redis_was_down_at_boot`.
+
+---
+
+### DEF-017 — Hub: radiology reports are filed empty, under an unknown patient  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/integration-hub/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** after a report is finalised in the RIS, the hub sends OpenMRS a
+DiagnosticReport with no conclusion and the subject `Patient/unknown`, and
+audits it "ok" whatever OpenMRS answers.
+**Root cause:** the hub read the report from the RIS without a token, ignored
+the 401, and used the event itself, which only carries ids, as the report. It
+also looked for the patient in `ehr_patient_id`, a field the RIS does not have
+(it is `mrn`), and fell back to a placeholder.
+**Fix:** `app/routers/events.py` reads the report with the hub's
+service-account token at every attempt, and finds the patient in OpenMRS by
+MRN. No match, or several, is a failure, audited and retried. Each RIS report
+has one DiagnosticReport: OpenMRS chooses its own ids and keeps no external
+identifier, so the hub stores the link (`app/db/report_ids.py`) and updates the
+report after an addendum or a repeated event. `POST /api/events/report-final`
+also accepts `internal-sync`.
+**Still required outside the hub:** the RIS must let `internal-sync` read
+`/api/reports/order/{id}` (DEF-029), and `service-account-ris-sa` needs the
+`internal-sync` role in the realm. Until then the hub's failures are visible
+in its audit log.
+**Settled by DEF-044:** the concept OpenMRS requires in `DiagnosticReport.code`,
+and conclusions longer than 1024 characters.
+**Tests:** `tests/unit/integration-hub/test_report_final.py`,
+`test_hub_auth_gates.py`.
+
+---
+
 ### DEF-003 — MPI unit tests require a live PostgreSQL connection
 
 **Affected tests:** `tests/unit/mpi/`  
@@ -387,6 +530,984 @@ a clear reason. Pure-logic tests (`test_matcher.py`) opt out via
 `pytestmark = pytest.mark.no_db` and run unconditionally. `pytest tests/unit/mpi`
 on a developer machine without Postgres now reports `23 passed, 71 skipped,
 1 xfailed` instead of 10 errors.
+
+---
+
+### DEF-030 — The secrets written by `opm init` never reach the containers  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** every deployment started with `make up`, `opm up` or
+`docker compose -f compose/base.yml …`
+**Symptom:** the stack runs on the public default passwords whatever `.env`
+says. On a stack set up with `opm init`, the client secrets in the Keycloak
+realm differ from the ones the services hold, so service-account logins fail.
+**Root cause:** Compose resolves `.env` in the project directory, which is the
+folder of the first `-f` file (`compose/`), not the working directory. Checked
+with Compose 2.20.3, 2.38.2 and 5.8.1.
+**Fix:** `compose/.env` is a link to `../.env`. `opm demo-render` now refuses to
+render a realm that contradicts an existing `.env`.
+**Upgrade:** see the note in `CHANGELOG.md`: volumes created before the fix
+hold the default passwords.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-031 — Shared Postgres cannot initialise with the generated `.env`  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/postgres/init-databases.sh`
+**Symptom:** with `POSTGRES_USER=openhis` (the value `opm init` writes) the
+container exits with `database "openhis" does not exist`; the `mpi` service
+cannot log in when `MPI_DB_PASS` is set. Hidden until now by DEF-030.
+**Root cause:** no `--dbname`, grants to a hardcoded `orthanc` role, and the
+`mpi` password hardcoded to `mpi`.
+**Fix:** connect to `POSTGRES_DB`, drop the redundant grants (the user owns
+those databases), take the password from `MPI_DB_PASS`.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-032 — nginx exits when one of its upstreams does not exist  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/nginx`, `platform/nginx_gen.py`
+**Symptom:** `host not found in upstream "openmrs:8080"`, in a loop: for good on
+a partial profile, and for several minutes on each first boot, while OpenELIS
+needs nginx to start. `opm enable`/`disable` never loaded the new routes.
+**Root cause:** nginx resolved upstream names once, at startup. The reload
+targeted a container named `nginx`; Compose names it `openhis-nginx-1`.
+**Fix:** `zone` + `resolve` on every upstream (nginx 1.28), reload through
+`docker compose exec`. A missing service gives 502 on its own routes only, and
+a recreated service is followed to its new address.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-037 — OpenMRS exits at startup with the current image  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `emr` profile
+**Symptom:** `Error: /openmrs/data/modules is, or contains, a mount point`, then
+`mv: inter-device move failed … openmrs-runtime.properties`.
+**Root cause:** the `nightly` image now rebuilds `data/modules` and rewrites
+`openmrs-runtime.properties` at each start; both were bind-mounted.
+**Fix:** mount the `oauth2login` module in `/openmrs/distribution/openmrs_modules`
+and let OpenMRS create its own runtime properties. The mounted file also gave
+every site the same, public `encryption.key`.
+**Also fixed:** the image moved to `authentication` 2.6.0 while only 2.2.0 was
+masked. That module conflicts with `oauth2login`: every sign-in, of users and of
+services, was refused (302 to the login page).
+**Also fixed:** the image created 50 fictitious patients on the first boot, which
+took it past the health limit (`make up` failed after 13 minutes). None are
+created now, and the limit is 30 minutes.
+Third-party images are pinned to the versions tested here: `nightly` and
+`latest` changed under an unchanged repository, which is what broke the profile.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-038 — OpenELIS never starts on a fresh install  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `laboratory` profile
+**Symptom:** the container stays in `Created`, or waits for OIDC discovery and
+then boots without SSO.
+**Root cause:** it waited for `oe-fhir-store` to be healthy, but the HAPI image
+has no shell or `wget` to run the probe. It also reached nginx through the
+Docker host, which a host firewall (ufw) blocks.
+**Fix:** wait for `service_started` and remove the probe; nginx has a fixed
+address on `openhis-net` that OpenELIS uses directly.
+**Tests:** `tests/unit/platform/test_env_wiring.py`
+
+---
+
+### DEF-039 — Services started before Redis never receive events  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** every subscriber of the event bus (`hl7` and `integration-hub` seen live)
+**Symptom:** after a first `make up`, a patient registered in the MPI never
+reaches OpenELIS, until the service is restarted. Nothing in the logs.
+**Root cause:** the SDK consumer created its group once, before its retry loop;
+one failed connection ended the task. The same happened after a flush or a
+restore of Redis.
+**Fix:** the group is created again inside the retried loop.
+**Also fixed:** `analytics` had no `REDIS_URL` and counted no event; Redis could
+evict the whole event stream when its memory was full (`allkeys-lru`), it now
+refuses writes instead (`noeviction`).
+**Known gap:** `ai-controller` still has no `REDIS_URL`, see DEF-041.
+**Tests:** `tests/unit/sdk/test_bus.py`, `tests/unit/platform/test_bus_wiring.py`,
+e2e S1.6 and S1.7
+
+---
+
+### DEF-048 — OpenELIS keeps the public admin password, and refuses the hub  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `laboratory` profile set up with `opm init`
+**Symptom:** patients registered in the MPI never reach OpenELIS (401), while
+`admin` / `adminADMIN!` opens OpenELIS on every site.
+**Root cause:** `OPENELIS_PASSWORD` was passed as `DEFAULT_PW`, which the image ignores.
+Hidden until now by DEF-030.
+**Fix:** one-shot `openelis-init` replaces the password, only while it is still
+the public one.
+**Tests:** `tests/unit/platform/test_env_wiring.py`, e2e S1.6
+
+---
+
+### DEF-033 — Every site has the same realm administrator password  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `infra/keycloak/openhis-realm.json.j2`
+**Symptom:** user `admin` / password `admin` logs in to the `openhis` realm with
+every role, on every deployment, whatever `.env` says. The template also created
+a second, personal administrator account.
+**Root cause:** the realm was exported from a development instance with its users
+and password hashes. `ADMIN_PASS` was generated by `opm init` but never used.
+**Fix:** the password comes from `ADMIN_PASS`; the personal account is removed.
+**Existing sites:** Keycloak imports the realm at first boot only. Change the
+`admin` password and delete the extra account in the Keycloak console. The old
+hashes stay in the public git history: do not reuse those passwords anywhere.
+**Tests:** `tests/unit/platform/test_render_infra.py`
+
+---
+
+### DEF-034 — The admin client redirects to any address  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** Keycloak client `openhis-admin-spa`
+**Symptom:** a crafted login link sends the authorisation code of an
+administrator to a third-party site.
+**Root cause:** `redirectUris: ["*"]`.
+**Fix:** `http://localhost/*` only.
+**Existing sites, or a public host name:** set the redirect URI of
+`openhis-admin-spa` to the site's own address in the Keycloak console.
+**Tests:** `tests/unit/platform/test_render_infra.py`
+
+---
+
+### DEF-035 — User management always fails from the admin dashboard  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `/admin/api/identity/*`
+**Symptom:** creating, changing or disabling a user fails; Keycloak
+refuses the call with 403.
+**Root cause:** the service account of `openhis-platform` had no
+`realm-management` role.
+**Fix:** it gets `manage-users`, `view-users` and `view-realm`, nothing else (it
+cannot read client secrets). `manage-users` lets it reset any user's password:
+`KEYCLOAK_CLIENT_SECRET` must be protected like an administrator password.
+**Existing sites:** add the three roles in the Keycloak console.
+**Tests:** `tests/unit/platform/test_render_infra.py`
+
+---
+
+### DEF-036 — Deactivating one user archives every Odoo user  *(FIXED 2026-12-25 — unit tests)*
+
+**Affected:** `services/admin/provisioning.py`
+**Symptom:** the Odoo search had no filter on the user, so all the accounts it
+returned were archived. Hidden until now by DEF-035.
+**Root cause:** the search domain did not include the login.
+**Fix:** search on the login, read from Keycloak; nothing is archived when the
+login is unknown.
+**Tests:** `tests/unit/admin/test_admin_deprovision.py`
+
+---
+
+### DEF-013 — Patient portal: every `/api/me` call is 401 right after a successful login  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** `POST /api/auth/login` answers 200 with a session token, then
+`GET /api/me` with that token answers 401 `Invalid token: Not enough segments`.
+No patient can use the portal.
+**Root cause:** the analytics profile sets `KEYCLOAK_URL`, which activates the
+SDK `JWTMiddleware` on `/api/me`. The portal's session token is an opaque id,
+not a Keycloak JWT. The unit suite runs with `DEV_MODE=true`, where the
+middleware does nothing.
+**Fix:** `/api/me` is exempt from the middleware (`main.py`) and its router
+requires the portal session for every route (`routers/me.py`). All other routes
+keep JWT protection.
+
+| Route | Protection |
+|---|---|
+| `/api/me`, `/api/me/*` (10 routes) | portal session (router dependency); a platform JWT is refused |
+| `GET /api/auth/validate` | public in the middleware, answers 401 without a valid session |
+| `POST /api/auth/login`, `POST /api/auth/logout` | public by design |
+| `/`, `/api/health`, `/docs`, `/redoc`, `/openapi.json`, `/metrics` | public, unchanged (nginx blocks `/metrics`) |
+| `/static/*`, every other path | JWT, unchanged |
+
+The portal has no staff route.
+**Tests:** `tests/auth/test_patient_portal_session.py`, with real JWT validation:
+login to logout across every `/api/me` route, refusal of a platform JWT, and the
+exact list of public routes.
+
+---
+
+### DEF-014 — Patient portal: unlimited sign-in attempts on MRN + birth date  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** 50 wrong birth dates in a row for one MRN give 50 times 401. The
+birth date is the only secret, so it can be enumerated.
+**Root cause:** no attempt limit in `routers/auth.py`.
+**Fix:** failures are counted per MRN in the portal's SQLite database
+(`login_failures`). After 5 wrong answers the MRN is blocked for 15 minutes, then
+twice as long after each further wrong answer, up to 24 hours; failures are
+forgotten 24 hours after the block ends. A guesser gets about 7 dates a day. A
+blocked sign-in answers 429 with `Retry-After`, identical whether or not the MRN
+exists and whether or not the answer was right.
+
+- *Bypass:* no header or address is used. The MRN must match one of the
+  patient's identifiers as typed, because a FHIR search also finds `MRN-001,x`,
+  and each such form would have had its own count.
+- *Outage:* an OpenMRS answer other than 200 is a 503 and costs no attempt. It
+  used to be reported as "Invalid credentials".
+- *What an attacker can lock out:* the sign-in of an MRN they know, one MRN at a
+  time. Open sessions keep working. Nothing they do blocks other patients.
+- *Not covered:* a few guesses on each of many MRNs. A limit per address would
+  lock out everyone behind the same proxy or hospital network.
+
+**Tests:** `tests/unit/patient-portal/test_login_limit.py`; e2e S9.10.
+
+---
+
+### DEF-015 — Patient portal: an upstream failure is shown as an empty record  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/patient-portal/`
+**Symptom:** when OpenMRS, OpenELIS or the RIS fails, `/api/me/allergies`,
+`/diagnoses`, `/appointments`, `/results` and `/imaging` answer 200 with `[]`, and
+the page says "No allergies recorded".
+**Root cause:** `_fhir_get` returned `{}` and `proxy.get` returned `None` on any
+error, and callers read both as "nothing on record".
+**Fix:** a failed read is a 503. In `/api/me/summary` the counter of the failed
+source is `null` and the others are still served. A RIS 404 on a report still
+means "no report yet". The page says "Could not load your allergies. This does
+not mean there are none" in the section concerned.
+**Tests:** `tests/unit/patient-portal/test_upstream_failures.py`. The page itself
+has no automated test; it was checked by hand in a browser with fake upstreams.
+**Consequence to expect:** reads that never worked in the deployed stack now show
+as unavailable instead of empty.
+
+---
+
+### DEF-018 — HL7 inbound: messages acknowledged but not stored, results lost  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/hl7/`
+**Files:** `handlers.py`, `parser.py`, `builder.py`, `routers/messages.py`
+**Symptom:** a message received over MLLP was answered `AA` and left no row in
+`messages`. A failed call to OpenMRS or Redis was logged and still answered
+`AA`. An ORU^R01 carrying a potassium of 7.9 was acknowledged and its value was
+transmitted nowhere. `POST /api/messages/inbound` answered `AA` before
+handling the message.
+**Impact:** a sender drops a message once it reads `AA`, so the data was gone.
+**Root cause:** `dispatch` never wrote to the database; every helper caught its
+exceptions and returned `None`; `handle_oru_r01` posted a DiagnosticReport
+with status `final` and no observation. `ADT^A01^ADT_A01`, the usual v2.5
+spelling, matched no handler and was acknowledged without being handled.
+**Fix:**
+- MLLP and HTTP share `receive()`: store, handle, then acknowledge. `AA` =
+  stored and handled; `AE` = stored, handling failed; `AR` = stored, refused
+  (unsupported type, no PID-3, several patients or messages in one). The reason
+  is in `error_msg`. Text that is not HL7 keeps its `AE`.
+- ORU^R01 publishes the new event `observation.received` with every OBX (code,
+  value, unit, reference range, abnormal flag, status) grouped by OBR. It
+  replaces the direct write to OpenMRS, which broke the adapter rule.
+  `lab_result.ready` was not reused: it points to an OpenELIS report, and hl7
+  itself turns it into an outbound ORU.
+- A message sent again (same MSH-10, same content except MSH-7) keeps its row:
+  acknowledged only if already handled, handled again otherwise.
+- A failed patient search no longer creates a patient; birth dates are sent to
+  FHIR as `YYYY-MM-DD`.
+
+**Results reach a patient record since DEF-044.** The hub's consumer group
+acknowledged event types it did not know: results received between the two fixes
+must be replayed from the hl7 `messages` table.
+**Also needed for ADT:** OpenMRS only accepts a service account that has a
+matching user, and `infra/openmrs/init/10-service-accounts.sql` creates one for
+the hub only (see DEF-011). Until `service-account-hl7-sa` exists, ADT messages
+are expected to be answered `AE`. They were lost silently before.
+**Tests:** `tests/unit/hl7/test_inbound_ack.py`, through the real MLLP server
+and the HTTP route. Five existing tests expected `AA` while OpenMRS or Redis
+did not answer; they now run with a working one.
+
+---
+
+### DEF-019 — HL7 inbound: accented names corrupted, messages lost by the framing  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/hl7/`
+**Files:** `mllp.py`, `builder.py`
+**Symptom:** `BENAÏSSA^Zoé` sent in Latin-1 was stored as `BENA�SSA^Zo�` and
+acknowledged. Two framing faults were found while checking: a message that
+followed another without the CR after FS was lost without an ACK, and an
+interrupted message was glued to the next one.
+**Root cause:** content was always decoded as UTF-8 with
+`errors="replace"`, whatever MSH-18 said. The read loop skipped two bytes after
+FS without looking at them, and started a message at the first VT, not the last.
+**Fix:** MSH-18 decides (UTF-8, 8859/1 to 8859/9, 8859/15, Windows-1252).
+When it is empty or `ASCII`: UTF-8, then Windows-1252. Content that contradicts
+MSH-18, or an unsupported character set, is stored and refused with `AR`
+instead of being guessed. The ACK uses the encoding of the message and repeats
+its MSH-18.
+**Tests:** `tests/unit/hl7/test_mllp_charset.py`.
+
+---
+
+### DEF-020 — HL7 HTTP API open to anyone  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/hl7/`, `compose/base.yml`
+**Symptom:** `/hl7/api/*`, patient messages included, answered 200 without a
+token.
+**Root cause:** same as DEF-007: `KEYCLOAK_URL` was missing from the container.
+Here the SDK `JWTMiddleware` lets every request through when it is absent.
+`tests/auth` did not see it because the harness sets the variable itself.
+**Fix:** `KEYCLOAK_URL` and `KEYCLOAK_REALM` set in compose; `KEYCLOAK_URL`
+required by the manifest and by the startup guard. The web page now sends the
+token of the portal session.
+**Remaining:** any valid token is accepted, whatever its role, including a
+`patient` token. Restricting roles is a policy decision, not made here.
+**Tests:** `tests/unit/hl7/test_main.py::TestEnvGuard`, which also checks that
+compose provides every required variable; e2e S7.8.
+
+---
+
+### DEF-021 — ADT^A40 merges lost  *(FIXED IN CODE 2026-12-25 - pending live e2e confirmation; merges still refused by the MPI, role decision open)*
+
+**Affected service:** `services/hl7/`
+**File:** `handlers.py`
+**Symptom:** an ADT^A40 was answered `AA` and no patient was merged.
+**Root cause:** the handler called `POST /api/crossref/merge`, which the MPI
+does not have (405), without a token, and ignored the answer.
+**Fix:** both MRNs are resolved to MPI ids (`GET /fhir/Patient`), then
+`POST /api/patients/{survivor}/merge` is called with the service token. PID-3
+survives, MRG-1 is retired. A refusal, an unknown MRN or an unreachable MPI
+leaves the message in error with the reason, answered `AE`.
+`patient.merged` is published only once the MPI has merged.
+**A40 does not work end to end:** the MPI keeps this route to the `admin` role
+and `hl7-sa` does not have it, so every merge is refused (403) until the
+repository owner decides who may merge. Meanwhile an administrator can merge in
+the MPI; the message is then accepted when the sender sends it again.
+**OpenMRS:** the `Patient/$merge` call is kept, but nothing confirms that
+OpenMRS supports it. If it fails after the MPI has merged, the message is
+answered `AA` and `error_msg` says that OpenMRS did not follow.
+**Tests:** `tests/unit/hl7/test_a40_merge.py`.
+
+---
+
+### DEF-022 — Confirming a duplicate does not merge it, and the reviewer is whatever the caller types  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/mpi/`
+**Files:** `routers/matching.py`, `routers/patients.py`, `static/index.html`
+**Symptom:** `POST /api/matching/candidates/{id}/resolve` with
+`confirmed_match` returned 200 and removed the pair from the review queue, but
+both records stayed active. `reviewed_by`, and `performed_by` on the merge
+route, were copied from the request body, so the audit trail could name anyone.
+**Root cause:** The route only updated the candidate's status. The docstring
+("also supply surviving_id to trigger merge") and the review page (a **Merge**
+button that called the resolve route, then the merge route) both describe a
+merge; if the second call was cancelled or refused, the pair was lost.
+**Fix:** `confirmed_match` merges the pair in the same transaction, through
+`merge_records`, the function the merge route now uses too. The caller must
+name the surviving record in `surviving_id` (400 otherwise). Reviewer and merge
+author come from the token. Because it merges, `confirmed_match` requires the
+`admin` role like the merge route; clinicians keep `confirmed_no_match`, and
+the page tells them so. Both records are locked during a merge, and the retired
+record's other pending pairs move to the survivor.
+**Not covered:** `POST /api/patients/{id}/merge` accepts the `admin` role only.
+HL7 A40 merges, sent by a service account holding `internal-sync`, are refused
+(403) until the repository owner decides whether that role may merge records.
+Pairs confirmed before this fix are still two active records; they can be
+listed with `?status=confirmed_match` and resolved again with `surviving_id`.
+**Tests:** `tests/unit/mpi/test_matching.py`, section DEF-022 (with real tokens
+for the author and the roles).
+
+---
+
+### DEF-023 — Patient search is case-sensitive, and the exact lookup returns partial matches  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/mpi/`
+**Files:** `matcher.py`, `routers/patients.py`, `routers/fhir.py`
+**Symptom:** Searching `dupont` found nobody where `Dupont` found two patients;
+`%` matched everyone. `GET /api/patients/lookup` with firstname `An` and
+lastname `Mar` returned Anna Martin.
+**Root cause:** The three routes used `LIKE '%<typed text>%'`, which is
+case-sensitive and treats `%` and `_` as wildcards, including for the lookup.
+**Fix:** One normalisation, `matcher.search_key` (case, accents, spaces,
+hyphens, apostrophes; every other character is kept as text), applied to what
+is typed and to what is stored. The search requires every typed word in the
+names or the MRN, so "dupont zoe" works; the lookup requires equal names; the
+FHIR façade follows FHIR string search (`family` and `given` start with the
+value) and accepts `name`. FHIR searches still need a birthdate, because
+`/fhir` accepts any authenticated token. The comparison runs in Python: no
+PostgreSQL extension (the `mpi` role may not be allowed to create one), no
+schema change, no backfill. It is linear: about 0.4 s for 100 000 patients.
+**Tests:** `tests/unit/mpi/test_patients.py`, `tests/unit/mpi/test_fhir_facade.py`.
+
+---
+
+### DEF-024 — Names in Arabic script are erased before comparison  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/mpi/`
+**File:** `matcher.py`
+**Symptom:** Two patients with the same name in Arabic script and the same sex
+scored 0.1; duplicates in Arabic script were never proposed.
+**Root cause:** `_norm` deleted every character outside `a-z0-9`, so the name
+became empty.
+**Fix:** The comparison key keeps the letters and digits of any script, and
+folds the Arabic spelling variants (hamza carriers, alef wasla, alef maksura,
+ta marbuta, vowel marks, tatweel, Persian yeh and keheh). The phonetic floor is
+limited to Latin names: Metaphone returns an empty code for Arabic, which would
+have made any two Arabic names 0.85 similar. Empty names never match. There is
+no transliteration between Arabic and Latin.
+**Tests:** `tests/unit/mpi/test_matcher.py`, section DEF-024; 56 pairs in Arabic
+script added to `tests/benchmarks` (floors unchanged, figures and known
+weaknesses in [mpi-matching.md](../benchmarks/mpi-matching.md)).
+
+---
+
+### DEF-025 — Events for the MRN of a merged record end in the dead-letter queue  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/mpi/`
+**File:** `bus_consumer.py`
+**Symptom:** A `patient.registered` event carrying the MRN of a merged record
+raised `UniqueViolation`; after five deliveries it was parked on
+`openhis:events:dlq` and the system ID it carried was lost.
+**Root cause:** The consumer looked for an active record only. A merged record
+keeps its MRN, so the consumer tried to create a second record with it.
+**Fix:** The consumer follows `merged_into` to the active record, through
+chained merges, applies the event to it and publishes `patient.synced` with the
+survivor's `master_id` and MRN. A chain that loops or leads nowhere raises an
+error naming the MRN, so the event is parked with a usable reason.
+**Tests:** `tests/unit/mpi/test_bus_consumer.py`, section DEF-025.
+
+---
+
+### DEF-040 — An incomplete AI result is shown as normal  *(FIXED 2026-12-25 — unit tests)*
+
+**Affected:** `services/ai-controller/runner.py`
+**Symptom:** a pipeline whose `result.json` has no `normal` field gets a green
+"Normal" badge.
+**Root cause:** `result.get("normal", True)`.
+**Fix:** a missing or invalid flag is stored as `null` and shown as "Undetermined".
+**Tests:** `tests/unit/ai-controller/test_runner_clinical.py`
+
+---
+
+### DEF-041 — AI results never reach OpenMRS  *(OPEN)*
+
+**Affected:** `ai-controller` → `integration-hub` → OpenMRS
+**Symptom:** a completed job leaves no Observation in the patient's record.
+**Root cause:** four breaks in a row: `runner.py` calls the hub without a token
+and ignores the refusal; `ai-controller` has no service account; its
+`GET /api/jobs/{id}` refuses the hub's role; the stored summary has no `findings`,
+so the translator produces nothing. `ai-controller` has no `REDIS_URL` either, so
+its bus rules never run.
+**Why it is not fixed:** the shipped pipelines (`pipelines/poc-*`) draw their
+findings at random, for demonstration. Connecting them would write invented
+findings in patient records. Connect them once real pipelines are in place, or
+mark demonstration results so that the hub refuses them.
+
+---
+
+### DEF-042 — OpenMRS refuses the patient portal, the HL7 gateway and the RIS  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/openmrs/init/10-service-accounts.sql`
+**Symptom:** no patient can sign in to the portal, and OpenMRS answers every call
+of the HL7 gateway and the RIS with a 302 to its login page.
+**Root cause:** OpenMRS accepts a service token only if a user named
+`service-account-<client>` exists. Only `integration-hub-sa` had one (DEF-011).
+**Fix:** `openmrs-init` creates `patient-portal-sa` and `hl7-sa`, without a password,
+each with a role holding only the privileges its FHIR calls need. The RIS no longer
+calls OpenMRS (DEF-051).
+
+---
+
+### DEF-051 — Imaging orders placed in OpenMRS never reach the RIS  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `services/ris/`, `services/integration-hub/`,
+`compose/profiles/imaging.yml`, `infra/openmrs/init/10-service-accounts.sql`
+**Symptom:** an imaging order placed in OpenMRS never appears in the RIS worklist.
+The RIS logs `OpenMRS FHIR query failed` every minute.
+**Root cause:** the query filters on `ServiceRequest?category=363679005`. OpenMRS
+answers 400: it supports neither `category` nor `status` on ServiceRequest.
+**Fix:**
+- The hub reads the orders (DEF-052). Those that OpenMRS classes as
+  `Radiology/Imaging Procedure` are published as `imaging_order.routed`, after
+  checking that the order is still active.
+- The RIS takes them from the bus. `openmrs_order_id` is unique, so an event
+  delivered twice makes one order.
+- OpenMRS knows neither the modality, the body part nor the accession number: they
+  stay empty. The worklist shows the name of the exam (new column `exam`) and the
+  report form what the clinician wrote.
+- The RIS no longer calls OpenMRS: `openmrs_sync.py`, `OPENMRS_URL` and the
+  OpenMRS account of `ris-sa` are removed. `REDIS_URL` is required at start-up.
+
+**Existing sites:** the user `service-account-ris-sa` stays in an OpenMRS database
+that is already initialised. Nothing uses it any more; retire it by hand.
+
+**Limits:**
+- An order stopped in OpenMRS after it was sent stays PENDING in the RIS. An order
+  revised in OpenMRS is a new one there, so the exam is then listed twice.
+- The page of the RIS has no field to fill in the modality or the body part of an
+  existing order, and its API none for the accession number.
+
+**Tests:** `tests/unit/ris/test_bus_consumer.py`,
+`tests/unit/integration-hub/test_order_routing.py`,
+`tests/unit/platform/test_bus_wiring.py`; e2e S3.8.
+
+---
+
+### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED 2026-12-25 — validated on a local full stack; OpenELIS still makes no order of its own from them)*
+
+**Affected:** `services/integration-hub/app/worker.py`,
+`app/services/openmrs.py`, `app/services/openelis.py`
+**Symptom:** a laboratory order placed in OpenMRS goes nowhere. The hub audits
+`poll_error` for the orders.
+**Root cause:** the hub asked for `ServiceRequest?status=active`, which OpenMRS
+refuses with 400. Had it answered, every order, imaging included, would have been
+sent to `/OpenELIS-Global/fhir/ServiceRequest`, which OpenELIS does not serve (404).
+**Fix:**
+- The hub reads the orders by date (`_lastUpdated`), all pages. The time of the
+  latest order is kept in Redis (`hub:cursor:orders`), and each cycle starts 10
+  minutes before it. The first cycle looks back 7 days.
+- The class of the ordered concept, read through the REST API, gives the
+  department: `Test` and `LabSet` for the laboratory, `Radiology/Imaging Procedure`
+  for the RIS (DEF-051). An order of any other class is not sent, and audited once
+  as `order_not_routed`.
+- A laboratory order without a LOINC code is not sent either, and audited the same
+  way: OpenELIS knows its tests by that code, and OpenMRS also classes as `Test`
+  what no laboratory does, such as an ECG.
+- The order goes to the FHIR store of OpenELIS, under its OpenMRS id (sending it
+  twice makes one order) and for the OpenELIS patient linked to the OpenMRS one. A
+  patient not linked yet is sent first, and the order follows at the next attempt.
+  An order that is no longer active is not sent.
+
+**Not solved: the order does not appear in the screens of OpenELIS.** It is stored
+and can be read back, but the laboratory must still enter it by hand. According to
+its code (read, not tried), OpenELIS imports an order when it finds a FHIR `Task`:
+- status `requested`, `basedOn` the ServiceRequest, `for` the Patient, and an owner
+  listed in `org.openelisglobal.remote.source.identifier`;
+- on a server listed in `org.openelisglobal.remote.source.uri`, read every 2 minutes;
+- with the site setting "external orders" on;
+- for a test or panel that has the LOINC code of the order, and a patient with a
+  birth date, a gender and an identifier.
+
+Here the hub writes no Task, `infra/openelis/extra.properties.j2` has neither
+setting, "external orders" is off, 36 of the 180 active tests of the shipped
+catalogue have a LOINC code and no panel has one.
+
+**Other limits:**
+- Many tests of the shipped OpenMRS dictionary have no LOINC code, serum potassium
+  and serum electrolytes among them. Their orders are refused until the site maps
+  them.
+- An order stopped in OpenMRS after it was sent stays active in the store.
+- Orders of a module that is not deployed are skipped. When it is enabled later,
+  only those of the last 10 minutes before the latest order are sent.
+
+**Tests:** `tests/unit/integration-hub/test_order_routing.py`; e2e S2.5, which was
+an `xfail`.
+
+---
+
+### DEF-054 — A laboratory result is filed under nobody in OpenMRS  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `app/services/openelis.py`
+**Symptom:** the audit log says that a result of OpenELIS was sent to OpenMRS, and
+the patient's record does not have it.
+**Root cause:** the report was sent as it came, with the patient id of OpenELIS.
+OpenMRS answers 201 to a report about a patient it does not have, and files it
+without a patient.
+**Fix:** the hub finds the OpenMRS patient through the link it writes in OpenELIS
+("ST Number", DEF-043). It checks that this link leads back to the same OpenELIS
+patient, and that OpenMRS has the patient. No link, several, a link shared by two
+records or an inactive record is a failure: audited as `result_route_failed` and
+retried, never guessed.
+**To know:**
+- Results of patients whom the laboratory entered by hand are now failures. They
+  used to be audited "ok" and lost.
+- Reports already filed without a patient stay so in OpenMRS.
+- `lab_result.ready` still carries the ids of OpenELIS, `subject` included: its
+  subscribers read the report back there.
+- OpenMRS keeps the name, status and date of the report, not its values: it drops
+  the references to Observations that are in another server.
+- OpenMRS refuses (422) a report whose code is not in its dictionary.
+
+**Tests:** `tests/unit/integration-hub/test_result_routing.py`; e2e S2.6, now
+seeded with the patient id of OpenELIS.
+
+---
+
+### DEF-055 — Patients registered in OpenMRS never reach the MPI  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `services/integration-hub/app/worker.py`,
+`app/services/__init__.py`, `app/services/odoo.py`, `app/services/openelis.py`
+**Symptom:** a patient registered in OpenMRS is not in the MPI, and an HL7 A40 merge
+does not find it.
+**Root cause:** the hub looked for an identifier with type code `MR`, `MRN` or none.
+OpenMRS gives the uuid of the type instead, so `patient.registered` carried an empty
+MRN, and the MPI skips those. The Odoo and OpenELIS adapters took the first
+identifier, whichever it was.
+**Fix:** one function for all (`mrn_identifier`): the "Legacy ID", which holds the
+MRN of the hospital for a patient registered from HL7, otherwise the preferred
+identifier (the "OpenMRS ID").
+**Existing sites:** the patients already announced without an MRN are not announced
+again. Delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once.
+The poll reads the latest 100 patients; an older one is announced when it is next
+modified in OpenMRS.
+**Limit:** a patient who gets a Legacy ID after being announced keeps the first MRN
+in the MPI.
+**Tests:** `tests/unit/integration-hub/test_patient_mrn.py`; e2e S1.8.
+
+---
+
+### DEF-045 — Keycloak loses its users when its container is recreated  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `compose/base.yml`
+**Symptom:** users created on site, changed passwords and realm settings
+disappear after an image update or a configuration change.
+**Root cause:** no volume: the database was inside the container.
+**Fix:** `keycloak-data` volume, included in `make backup`.
+**Upgrade:** the first start creates an empty volume and imports the realm again.
+To keep existing users, first run `make backup ARGS="--keycloak-export"`, then
+import that export.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`, `test_backup_scripts.py`
+
+---
+
+### DEF-046 — Keycloak does not start with the production override  *(FIXED 2026-12-25 — validated on a real Keycloak 24)*
+
+**Affected:** `compose/overrides/production.yml`
+**Symptom:** the container exits: `You can not set both 'hostname' and 'hostname-url' options`.
+**Root cause:** `KC_HOSTNAME` conflicts with the base file. `--optimized` also
+needs an image built beforehand, the realm was not imported, and with http
+disabled no service could have reached Keycloak.
+**Fix:** `KC_HOSTNAME_URL=https://$KEYCLOAK_HOSTNAME/keycloak`, `start
+--import-realm`, http kept inside the Docker network.
+**Remaining:** DEF-047.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`
+
+---
+
+### DEF-047 — Sign-in only works from a browser on the server itself  *(OPEN)*
+
+**Affected:** every deployment used from another computer, or under a host name
+**Symptom:** the login page redirects to `http://localhost/…`, which is the user's
+own computer.
+**Root cause:** `http://localhost` is hardcoded as the public address:
+`KC_HOSTNAME_URL` (`compose/base.yml`), the redirect URIs of the realm,
+`infra/openmrs/oauth2.properties.j2`, `infra/openelis/extra.properties.j2` and
+`KEYCLOAK_PUBLIC_URL` (`compose/profiles/erp.yml`).
+**Fix direction:** one public address in `.env`, asked by `opm init` and used by
+every template.
+**Workaround:** an SSH tunnel to port 80 of the server.
+
+---
+
+### DEF-044 — HL7 results never reach OpenMRS; radiology reports carry no concept  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/integration-hub/`
+**Files:** `app/hl7_results.py`, `app/translators/observation.py`,
+`app/db/retry_queue.py`, `app/routers/events.py`,
+`app/translators/diagnostic_report.py`, `app/services/openmrs.py`
+**Symptom:** an ORU^R01 was stored and answered `AA`, and its values stopped at
+the bus. OpenMRS refused every radiology report (422).
+**Root cause:** no service consumed `observation.received`. Radiology reports had
+a `code.text` only, and fhir2 needs a concept of the OpenMRS dictionary.
+**Fix, results:**
+- The hub stores all the results of a message in its durable queue, in one
+  transaction, before the bus entry is acknowledged. A repeated event (same
+  `message_id`, same content) adds nothing. Each result is then delivered,
+  audited and retried alone, at the next poll cycle.
+- One Observation per OBX, under the one OpenMRS patient holding the MRN. NM and
+  plain SN numbers are quantities; every other value stays text.
+- OBX-11: F `final`; P, R and S `preliminary`; C `amended`, because OpenMRS stores
+  `corrected` as `final`. Anything else (D, W, X, I…) is refused: OpenMRS would
+  store it as `final` too.
+- OpenMRS drops the unit it receives and displays the one of its concept, so
+  79 g/L would read 79 g/dL. The hub reads the concept first (REST API) and
+  refuses another unit, a wrong datatype, an unknown code, an ambiguous one, or one
+  mapped only to a more specific concept (`NARROWER-THAN`).
+  Only the spelling may differ (l/L, `10*3`/`10^3`, µ/u).
+**Fix, radiology:** the report carries the CIEL concept "Radiology results"
+(1392). fhir2 4.3.0 ignores `presentedForm`, so an impression over 1024 characters
+is filed whole as a linked Observation, replaced after an addendum, and the
+conclusion starts with `[SHORTENED - …]`.
+**Limits of OpenMRS to know about:**
+- For a numeric result it computes the flag again from the ranges of its own
+  concept, and shows those ranges: the flag and the reference range of the
+  laboratory are sent but not kept.
+- Qualitative results are refused by the "Coded" concepts, and "<10" by the
+  numeric ones, because both are sent as text.
+- Some units of the shipped dictionary differ from those laboratories use:
+  platelets in `10^3/mL`, ALT in `IU/L`, phosphate in `g/dL`. These results are
+  refused until the site corrects its dictionary or the analyser setting.
+- The shipped dictionary maps only some of the usual LOINC codes: haemoglobin and
+  creatinine, for example, but not potassium (2823-3). The others are refused until
+  the site maps them.
+- A correction or a withdrawal does not touch the Observation filed earlier: it
+  must be voided in OpenMRS.
+- The findings of a radiology report are only in `presentedForm`: OpenMRS does not
+  show them.
+**Dates:** OBX-14, else OBR-7; without either the result is refused. A time
+without an offset is read in the time zone of the hub container (UTC unless `TZ`
+is set).
+**Tests:** `tests/unit/integration-hub/test_hl7_results.py`,
+`test_report_final.py`; e2e S7.9.
+
+---
+
+### DEF-043 — Patient portal: lab results and imaging can never be shown  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected services:** `services/patient-portal/`, `services/integration-hub/`,
+`services/ris/`
+**Observed on:** 2026-12-25, code audit.
+**Symptom:** on a real stack the "Lab Results" and "Imaging" tabs always say
+that the records could not be loaded. Had the RIS answered, a report would have
+disappeared from the portal the day it was corrected.
+**Root cause:**
+- the portal called the RIS directly and without a token (401). It asked for the
+  orders of all patients and filtered them itself;
+- it asked OpenELIS for `/fhir/R4/DiagnosticReport`: the path is wrong, and
+  OpenELIS does not serve that resource. Results are in its FHIR store;
+- it only showed reports in status `FINAL`, not `ADDENDUM`;
+- nothing linked a patient of OpenELIS to one of OpenMRS. OpenELIS gives each
+  patient its own id and drops the identifiers it does not know. OpenMRS sends
+  identifiers without a `system`: OpenELIS then answers 201 with an empty body
+  and creates nothing. The hub took this for a success, so no patient polled
+  from OpenMRS reached the laboratory although the audit log said "ok".
+
+**Fix:**
+- *Link.* The hub stores the OpenMRS patient id in the "ST Number" of the
+  OpenELIS patient, and searches it before creating one. A record already linked
+  is not overwritten. A 201 without an id is a failure: audited, then retried.
+- *Reads.* `GET /api/context/patients/{openmrs_id}/lab-reports` and `/imaging`,
+  on the hub, return one patient's data, reduced to what the portal shows. Each
+  read writes an audit row naming the caller. 503 means that a system could not
+  be read. 409 means that the patient is not known for certain there: no linked
+  record, several, or an inactive one; an MRN shared by two patients; an answer
+  holding the record of somebody else. The portal turns both into its 503.
+- *RIS.* `GET /api/orders` takes an exact `mrn` filter, and accepts the hub's
+  `internal-sync` role with this filter only.
+- *Portal.* It calls the hub with its own token. The page says when a report was
+  corrected and shows the addenda. `INTEGRATION_HUB_URL` replaces `RIS_URL` and
+  `OPENELIS_URL`.
+
+**Role:** `service-account-patient-portal-sa` gets a new realm role,
+`patient-context`, which opens these two reads and nothing else. Keycloak
+imports the realm at first boot only, so existing sites must create the role and
+give it to that account, in the Keycloak console or with:
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+$KC create roles -r openhis -s name=patient-context
+$KC add-roles -r openhis --uusername service-account-patient-portal-sa --rolename patient-context
+```
+
+Until then the hub answers 403 and both tabs keep saying "could not load".
+
+**Existing patients:** those polled before this fix are marked as delivered and
+are not sent again: their lab tab says "could not load". Delete the Redis key
+`hub:dedup:patients` to have the hub send them. The poll reads the latest 100
+patients; an older one is sent when it is next modified in OpenMRS.
+
+**Limits:**
+- A patient whom the laboratory entered by hand gets a second OpenELIS record,
+  made by the hub, and the portal shows the results of that one only: earlier
+  results are missing from the list without a warning. OpenELIS can merge two
+  records, but leaves the reports already in its FHIR store under the old one.
+- OpenELIS refuses names with characters outside `firstNameCharset` and
+  `lastNameCharset` (its site settings). By default this includes Arabic script.
+  The hub now reports it, but the setting must be changed in OpenELIS.
+- OpenELIS writes neither a conclusion nor the values in its report: the tab
+  shows the name, date and status of each test.
+- Results written before DEF-053 was fixed are lost for the lab tab if the FHIR
+  store has restarted since.
+
+**Tests:** `tests/unit/integration-hub/test_openelis_patient_link.py`,
+`test_patient_context.py`, `test_hub_auth_gates.py::TestPatientContextGates`,
+`tests/unit/ris/test_orders.py` and `test_auth_roles.py` (DEF-043 sections),
+`tests/unit/patient-portal/test_main.py` and `test_upstream_failures.py`,
+`tests/unit/platform/test_render_infra.py` and `test_env_wiring.py`; e2e S9.11.
+
+---
+
+### DEF-049 — Analytics shows 0 for every number it cannot read  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected services:** `services/analytics/`, with a new count route in
+`services/integration-hub/`, `services/ris/` and `services/ai-controller/`
+**Observed on:** 2026-12-25, live stack.
+**Symptom:** the collector stores 0 patients, 0 lab tests and 0 imaging orders,
+whatever the site holds. The page itself shows "Failed to load metrics: 401",
+even to somebody signed in.
+**Root cause:**
+- *OpenMRS:* refuses `analytics-sa`, which has no OpenMRS user. It also has no
+  `status` filter on Encounter and ServiceRequest (400).
+- *OpenELIS:* `/fhir/R4/DiagnosticReport` does not exist (302 to the login page).
+- *RIS and ai-controller:* no token was sent, and `analytics-sa` had no role.
+- *Collector:* every failure became 0 and was logged at DEBUG only.
+- *Page:* called its API, and the two CSV exports, without a token.
+- *AI job duration:* `runner.py` computed it before it stored the end time, so it
+  was always empty.
+
+**Fix:**
+- *Hub:* `GET /api/context/counts` (`platform-counts`, audited) returns counts only.
+  `null`: the source could not be read. Missing: module not in `OPENHIS_PROFILES`.
+- *RIS and ai-controller:* `GET /api/orders/counts` and `GET /api/jobs/stats` return
+  numbers only. The lists, which hold patient names, stay closed to analytics.
+- *Role:* `service-account-analytics-sa` gets a new role, `platform-counts`, which
+  opens these three routes and nothing else.
+- *Collector:* one failed source gives `null` for its own metrics and a WARNING.
+  Trends skip `null`.
+- *AI job duration:* computed once the end time is stored.
+- *Page:* sends the portal's token, also for the CSV exports (role `admin`). "Unavailable": source not read. "—": no value.
+
+| Number on the page | Now means |
+|---|---|
+| OpenMRS Patients (was "Master Patients") | patients in OpenMRS, not MPI master records |
+| Updated today (was "new today") | patients created or changed today; OpenMRS cannot tell them apart |
+| Active Visits (was "Active Encounters") | visits not ended; an OpenMRS encounter is neither open nor closed |
+| Lab Pending / Completed | tests requested in OpenELIS without a validated result / with one |
+| Imaging Pending | cancelled orders are no longer counted |
+| AI Success Rate | finished jobs only; no value while none is finished |
+
+**Upgrade:** Keycloak imports the realm at first boot only. On an existing site,
+create the realm role `platform-counts` and give it to `service-account-analytics-sa`.
+Zeros stored before this fix stay in the history (90 days) and in the CSV exports.
+**Remaining:**
+- AI jobs finished before this fix keep no duration; "Avg Duration" ignores them.
+- Nothing collects the Billing, MPI and turnaround numbers of the page.
+
+**Tests:** `tests/unit/integration-hub/test_context_counts.py`,
+`tests/unit/analytics/test_collector.py`, `test_auth_roles.py` and `test_orders.py`
+(RIS), `test_pipelines_auth.py`, `test_jobs.py` and `test_runner_clinical.py`
+(ai-controller), `test_render_infra.py`; e2e S8.7.
+
+---
+
+### DEF-053 — A restart erases the laboratory results the platform reads  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `compose/profiles/laboratory.yml`
+**Symptom:** after a restart of the server, the patient portal shows no laboratory
+result, the dashboard counts none, and results the hub had not read yet never reach
+OpenMRS.
+**Root cause:** `oe-fhir-store` kept its data in memory (H2). OpenELIS writes each
+result there once and does not write it again.
+**Fix:** the store uses the `hapi_fhir` database of the shared Postgres, which
+already existed, unused, and which `make backup` already covers. H2 in a file was
+tried and rejected: a hard stop lost the last writes.
+**Upgrade:** the store starts empty, as after any restart before this fix.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_openelis_results_survive_a_restart`
+
+---
+
+### DEF-056 — The AI and simulator pages answer 401 to everybody  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `services/ai-controller/static/index.html`, `services/simulator/static/index.html`
+**Symptom:** both pages open but stay empty, also for a signed-in administrator.
+**Root cause:** their API requires a token since T-06, and the pages send none.
+**Fix:** they send the portal's token, downloads included. Since the AI page now
+shows results, it warns that the shipped `poc-*` pipelines draw their findings at
+random, and `saveback_artifact` refuses to save those to the PACS.
+**Left alone on purpose:** `infra/ohif/ai-panel.html` sends no token either. It links
+a result to any order of the same modality when it finds no better match, so to
+another patient: that must be fixed before the page is given access.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_staff_pages_send_the_portal_token`,
+`tests/unit/ai-controller/test_runner_clinical.py`
+
+---
+
+### DEF-050 — HL7 admissions, updates and discharges do nothing in OpenMRS  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/hl7/`
+**Files:** `handlers.py`, `infra/openmrs/init/10-service-accounts.sql`
+**Symptom:** a hospital that sends its admissions by HL7 gets an empty OpenMRS.
+A04 for an unknown patient: `AE` (422). A01 for a known one: `AE` (400), no visit.
+A08 and A03: `AA`, and nothing changes.
+**Root cause:** the patient was sent without the "OpenMRS ID" that OpenMRS
+requires, and the Encounter without a `type`. The A08 and A03 handlers only looked
+the patient up. The role of `hl7-sa` did not allow opening or closing a visit.
+**Fix:**
+- A01, A02, A04, A08: an unknown patient is registered with an "OpenMRS ID" from the
+  OpenMRS generator, and the MRN of PID-3 as "Legacy ID". Without a first name
+  OpenMRS cannot register: `AR`.
+- A01 opens a "Facility Visit", unless a visit is open.
+- A03 closes the open visit. Without one: `AR`, because nothing was closed, and a
+  sender repeating an `AE` would end up closing the patient's next stay. With several,
+  `AR` too: the gateway does not choose. The visit is noted on the message
+  (`ref_id`) before it is closed, so that a message sent again after a lost answer
+  acts on the same visit.
+- A08 updates name, birth date and sex through the REST API, which only touches the
+  fields sent; a FHIR update writes the whole patient and lost the month of an
+  estimated birth date. An empty field changes nothing. `""` (delete) is not applied
+  and the answer says so. A year alone does not replace a full date of that year.
+- A02 is stored and answered `AA` with "Transfer not recorded": OpenHIS keeps no ward,
+  so nothing is written in OpenMRS beyond an unknown patient.
+- An MRN with a comma no longer finds the patient of one of its halves (in a FHIR search
+  the comma means "or"), and an MRN held by several patients is refused (`AE`).
+**Privileges:** six more for `hl7-sa`. OpenMRS and its bed and queue modules check them for
+every visit; the calls were tried without them and refused. `Assign Beds` and `Edit
+Admission Locations` are wider than the need: closing a visit frees the bed.
+**Existing sites:** OpenMRS keeps roles in memory. Restart it once after
+`openmrs-init` has run, otherwise A01 and A03 are still answered `AE`.
+**Limits:**
+- A visit starts and ends when the message is handled, not at PV1-44 / PV1-45. It has no
+  location.
+- The ids of the generator and of the visit type are those of the pinned OpenMRS image. A
+  site that replaces its configuration must adapt `handlers.py`.
+- Not sent to OpenMRS: middle name, address, phone, national number, other PID-3
+  identifiers, patient class, ward, attending doctor, visit number.
+**Tests:** `tests/unit/hl7/test_adt_openmrs.py`; e2e S7.10.
+
+---
+
+### DEF-057 — Anyone on the network can read and change laboratory data over IPv6  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected:** `infra/nginx/nginx.conf.j2`, profile `laboratory`
+**Symptom:** `/oe-fhir-store/` answers without a token to any device that reaches the
+server over IPv6, a link-local address included, and to any program on the server
+itself. The store holds the patients and results of OpenELIS, and accepts writes.
+`/openelis-fhir/` lets the same clients through, but OpenELIS then asks for a login.
+**Root cause:** both routes are open to the container subnet, `172.28.0.0/16`. The
+network has no IPv6, so Docker relays the IPv6 clients of the host itself, and they
+arrive with the address of its gateway, `172.28.0.1`. IPv4 clients of other machines
+keep their own address and were refused.
+**Fix:** the gateway is refused before the subnet is allowed. No container uses it.
+The e2e tests that relied on the opening now use the address of the container
+(`openelis_store` fixture).
+**Existing sites:** run `opm nginx`, then `make restart SVC=nginx`. A reload is not
+enough after a `git pull`: the container keeps the file it started with. Check that
+`curl -i http://localhost/oe-fhir-store/fhir/metadata` answers 403. If the server
+could be reached over IPv6, treat the laboratory data as exposed.
+**Tests:** `tests/unit/platform/test_env_wiring.py::test_machine_only_fhir_routes_refuse_the_docker_gateway`;
+e2e S4.10.
+
+---
+
+### DEF-058 — The hub always reports itself as degraded  *(FIXED 2026-12-25 — validated on a local full stack)*
+
+**Affected service:** `services/integration-hub/`
+**Symptom:** `GET /api/health` answers `degraded` with OpenELIS "down" while OpenELIS
+works, so a real outage cannot be told apart.
+**Root cause:** the probe expects 200 from the FHIR `/metadata` of OpenELIS, which
+redirects to the login page. Modules that the site does not run also counted as down.
+**Fix:** the probe uses `/OpenELIS-Global/health`, which needs no login. Modules absent
+from `OPENHIS_PROFILES` are left out of `upstreams`.
+**Tests:** `tests/unit/integration-hub/test_hub_health.py`
+
+---
+
+### DEF-059 — No laboratory result leaves by HL7  *(OPEN)*
+
+**Affected service:** `services/hl7/`
+**Observed on:** 2026-12-25, code reading.
+**Symptom:** no outbound ORU^R01 is ever built for a result of OpenELIS.
+**Root cause:** the handler of `lab_result.ready` only reads Observations contained in
+the report. OpenELIS stores them as separate resources, so the report counts as empty
+and is skipped with a DEBUG line. The patient id of the event is also the one of
+OpenELIS, not the MRN a receiver would know.
+**To decide first:** the service builds and stores outbound messages but has no
+address to send them to. Fixing this only makes sense with a receiver.
+
+---
+
+### DEF-060 — OpenELIS makes no order from an OpenMRS laboratory order  *(OPEN)*
+
+**Affected:** `services/integration-hub/`, `infra/openelis/`
+**Symptom:** since DEF-052 the hub stores the orders of OpenMRS in the FHIR store of
+OpenELIS, under the right patient. OpenELIS does not read them: the laboratory still
+types each order in.
+**What is missing** (read in the code of OpenELIS, not tried): a FHIR `Task` written
+next to each order, two settings in `infra/openelis/extra.properties.j2`
+(`remote.source.uri` and `remote.source.identifier`), the site option "external
+orders", and LOINC codes on the OpenELIS tests: 36 of the 180 active ones have one.
 
 ---
 

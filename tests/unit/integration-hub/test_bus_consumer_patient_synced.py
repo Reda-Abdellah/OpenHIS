@@ -151,3 +151,22 @@ def test_openelis_failure_raises_after_audit(consumer, monkeypatch):
         asyncio.run(consumer._handle_patient_synced(
             {"master_id": "m-1", "source": "mpi"}))
     assert any(a[0] == "patient_sync_failed" for a in audits)
+
+
+def test_openelis_exception_is_audited_and_raised(consumer, monkeypatch):
+    """The adapter raises on failure (DEF-016): same audit row, same redelivery."""
+    audits = _silence_audit(monkeypatch, consumer)
+
+    async def fake_mpi_get(path):
+        return dict(MASTER) if "patients" in path else []
+
+    async def fake_upsert(patient):
+        raise ConnectionError("OpenELIS down")
+
+    monkeypatch.setattr(consumer, "_mpi_get", fake_mpi_get)
+    monkeypatch.setattr(consumer.openelis, "upsert_patient", fake_upsert)
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(consumer._handle_patient_synced(
+            {"master_id": "m-1", "source": "mpi"}))
+    assert [a[0] for a in audits] == ["patient_sync_failed"]

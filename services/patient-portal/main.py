@@ -39,7 +39,11 @@ from jwt_auth import JWTMiddleware
 from openhis_sdk.metrics import MetricsMiddleware, metrics_router
 
 app = FastAPI(title="Patient Portal", version="1.0.0", root_path=ROOT_PATH, lifespan=lifespan)
-app.add_middleware(JWTMiddleware)
+# /api/me carries an opaque portal session, not a Keycloak JWT: its router
+# requires auth.require_auth instead. This is a plain prefix match, so a route
+# named /api/messages would be exempt too: tests/auth/test_patient_portal_session.py
+# fails when any route becomes public. All other routes stay deny-by-default.
+app.add_middleware(JWTMiddleware, extra_public_prefixes=("/api/me",))
 app.add_middleware(MetricsMiddleware, service="patient-portal")
 app.include_router(metrics_router)
 app.include_router(auth.router)

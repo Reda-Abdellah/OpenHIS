@@ -26,7 +26,10 @@ Shared fixtures:
                       nginx njs guard gates /orthanc/ behind /_auth/radiologist).
 - `simulator_api`   — httpx.Client rooted at /simulator/api.
 - `ai_api`          — httpx.Client rooted at /ai-controller/api.
+- `openmrs_patient` — a patient created in OpenMRS (uuid, mrn, API headers).
+- `place_openmrs_order` — function that places an order for this patient.
 - `docker_available`— True if `docker ps` succeeds without sudo (gates Scenario 6).
+- `openelis_store`  — base URL of the OpenELIS FHIR store (needs docker).
 
 Cleanup: every fixture that creates platform state tags it with the `E2E-` MRN
 prefix or `e2e-test` label so `_cleanup_e2e_data()` can remove it at session end.
@@ -38,6 +41,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import Iterator
 
 import httpx
@@ -46,9 +50,22 @@ import pytest
 
 # ── Configuration ───────────────────────────────────────────────────────────
 
+
+def env_secret(name: str, default: str, key: str | None = None) -> str:
+    """Environment variable, else the repo's .env (written by `opm init`), else default."""
+    if name in os.environ:
+        return os.environ[name]
+    env_file = Path(__file__).parents[2] / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if line.startswith(f"{key or name}="):
+                return line.partition("=")[2].strip() or default
+    return default
+
+
 PORTAL          = os.getenv("OPENHIS_PORTAL_URL",   "http://localhost")
 KEYCLOAK_ADMIN  = os.getenv("KEYCLOAK_MASTER_USER", "admin")
-KEYCLOAK_PASS   = os.getenv("KEYCLOAK_MASTER_PASS", "admin")
+KEYCLOAK_PASS   = env_secret("KEYCLOAK_MASTER_PASS", "admin", key="KEYCLOAK_ADMIN_PASSWORD")
 REALM           = os.getenv("KEYCLOAK_REALM",       "openhis")
 E2E_MRN_PREFIX  = "E2E-"
 E2E_SA_CLIENT   = "e2e-test-sa"
@@ -227,7 +244,7 @@ def admin_token() -> str:
     """
     Service-account JWT with every clinical role + admin. Created on first run
     and reused across sessions. Requires the Keycloak master admin password
-    (default `admin/admin` in dev; override via KEYCLOAK_MASTER_PASS env var).
+    (from .env, else `admin`; override via KEYCLOAK_MASTER_PASS env var).
     """
     try:
         master = _master_admin_token()
@@ -356,7 +373,7 @@ def portal_api() -> Iterator[httpx.Client]:
     """
     Patient-portal HTTP client. Intentionally no Authorization header — the
     portal owns its own session model (POST /api/auth/login → opaque session
-    UUID, validated in-process) and the global JWTMiddleware skips
+    UUID, validated in-process) and the global JWTMiddleware skips /api/me,
     /api/health and /api/auth/* on this service.
     """
     with _client("/patient-portal/api") as c:
@@ -446,6 +463,94 @@ def latest_event_id(admin_client: httpx.Client) -> str:
 # ── Docker availability (Scenario 6) ────────────────────────────────────────
 
 @pytest.fixture(scope="session")
+def stack_secret():
+    """stack_secret(name, dev_default): a value the running stack was given."""
+    return env_secret
+
+
+@pytest.fixture
+def openmrs_patient() -> dict:
+    """A new OpenMRS patient: `uuid`, `mrn` (its OpenMRS ID) and the `headers`
+    to call the OpenMRS API with the hub's own machine identity (bearer path
+    provisioned by openmrs-init). Skips when its secret is neither in .env nor
+    the dev default.
+    """
+    tok_r = httpx.post(
+        f"{PORTAL}/keycloak/realms/{REALM}/protocol/openid-connect/token",
+        data={"grant_type": "client_credentials",
+              "client_id": "integration-hub-sa",
+              "client_secret": env_secret("INTEGRATION_HUB_KC_CLIENT_SECRET",
+                                          "integration-hub-sa-secret")},
+        timeout=10,
+    )
+    if tok_r.status_code != 200:
+        pytest.skip("cannot mint integration-hub-sa token (non-dev secret?)")
+    headers = {
+        "Authorization": f"Bearer {tok_r.json()['access_token']}",
+        "Content-Type": "application/fhir+json",
+    }
+
+    # OpenMRS's required identifier type uses a LuhnMod30 check digit.
+    alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"
+
+    def _mod30(s: str) -> str:
+        total = 0
+        for i, ch in enumerate(reversed(s.upper())):
+            v = alpha.index(ch)
+            v = v * 2 if i % 2 == 0 else v
+            total += v // 30 + v % 30
+        return alpha[(30 - total % 30) % 30]
+
+    base = f"E2E{uuid.uuid4().int % 10_000_000}"
+    mrn = base + _mod30(base)
+    p_r = httpx.post(
+        f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
+        json={
+            "resourceType": "Patient",
+            "name": [{"family": "Probe", "given": ["Endtoend"]}],   # OpenELIS: no digit
+            "gender": "female", "birthDate": "1985-05-05",
+            "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
+        },
+        headers=headers, timeout=60,
+    )
+    assert p_r.status_code == 201, (
+        f"OpenMRS patient seed failed: {p_r.status_code} {p_r.text[:200]}"
+    )
+    return {"uuid": p_r.json()["id"], "mrn": mrn, "headers": headers}
+
+
+@pytest.fixture
+def place_openmrs_order(openmrs_patient):
+    """Function that orders a concept (its uuid) for `openmrs_patient`, as a
+    clinician does, and returns the uuid of the order. The FHIR API of OpenMRS
+    cannot create orders, its REST API can.
+    """
+    provider = "f9badd80-ab76-11e2-9e96-0800200c9a66"       # "Unknown Provider"
+
+    def create(resource: str, body: dict) -> str:
+        r = httpx.post(f"{PORTAL}/openmrs/ws/rest/v1/{resource}", json=body, timeout=60,
+                       headers={"Authorization": openmrs_patient["headers"]["Authorization"]})
+        assert r.status_code == 201, f"OpenMRS {resource}: {r.status_code} {r.text[:300]}"
+        return r.json()["uuid"]
+
+    encounter = create("encounter", {
+        "patient": openmrs_patient["uuid"],
+        "encounterType": "39da3525-afe4-45ff-8977-c53b7b359158",        # Order
+        "encounterProviders": [{
+            "provider": provider,
+            "encounterRole": "240b26f9-dd88-4172-823d-4a8bfeb7841f"}],  # Clinician
+    })
+
+    def place(concept: str, **fields) -> str:
+        return create("order", {
+            "type": "testorder", "action": "NEW", "patient": openmrs_patient["uuid"],
+            "concept": concept, "encounter": encounter, "orderer": provider,
+            "careSetting": "6f0c9a92-6f24-11e3-af88-005056821db0",      # Outpatient
+            **fields})
+    return place
+
+
+@pytest.fixture(scope="session")
 def docker_available() -> bool:
     """True iff `docker ps` works without sudo. Gates resilience scenarios."""
     if shutil.which("docker") is None:
@@ -458,3 +563,25 @@ def docker_available() -> bool:
         return r.returncode == 0
     except Exception:
         return False
+
+
+@pytest.fixture(scope="session")
+def openelis_store(docker_available) -> str:
+    """Base URL of OpenELIS's FHIR store, on its container's own address (Linux).
+
+    nginx refuses this store to anyone outside the containers (DEF-057).
+    """
+    if not docker_available:
+        pytest.skip("docker is needed to reach the OpenELIS FHIR store")
+    name = subprocess.run(
+        ["docker", "ps", "--filter", "name=oe-fhir-store", "--format", "{{.Names}}"],
+        capture_output=True, text=True, timeout=5,
+    ).stdout.split()
+    if not name:
+        pytest.skip("oe-fhir-store is not running (laboratory profile)")
+    address = subprocess.run(
+        ["docker", "inspect", "-f",
+         "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name[0]],
+        capture_output=True, text=True, timeout=5, check=True,
+    ).stdout.strip()
+    return f"http://{address}:8080/fhir"

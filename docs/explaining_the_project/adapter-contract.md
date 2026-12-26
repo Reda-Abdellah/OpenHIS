@@ -21,6 +21,7 @@ services/integration-hub/app/services/
 ├── openmrs.py      # OpenMRS FHIR R4 adapter
 ├── openelis.py     # OpenELIS FHIR R4 adapter
 ├── odoo.py         # Odoo XML-RPC adapter
+├── ris.py          # RIS reads, for the /api/context surface
 └── my_system.py    # New adapter goes here
 ```
 
@@ -38,10 +39,10 @@ async def get_recent_patients() -> list[dict]:
     """Return FHIR Patient resources modified in the last poll window."""
     ...
 
-async def upsert_patient(patient: dict) -> str | None:
+async def upsert_patient(patient: dict) -> str:
     """
     Create or update a patient in the target system.
-    Returns the target system's patient ID on success, None on skip.
+    Returns the target system's patient ID. Raises when nothing was written.
     """
     ...
 ```
@@ -72,6 +73,7 @@ After a successful sync, the worker publishes to the bus. Payloads must be flat 
 |---------------------|------------------------|
 | `patient.synced`    | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed`  | `omrs_id`, `oe_id` |
+| `imaging_order.routed` | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `lab_result.ready`  | `oe_id`, `subject` |
 | `imaging.completed` | `study_uid`, `patient_id` |
 
@@ -81,10 +83,12 @@ Add new event types by publishing from `worker.py` after the adapter call succee
 
 ## 6. Error handling
 
-Adapters must raise exceptions on failure. `worker.py` catches these, logs the audit event, and places the item on the retry queue. Adapters must **not** swallow errors silently.
+Adapters must raise exceptions on failure. `delivery.py` catches these, logs the audit event, and places the item on the retry queue. Adapters must **not** swallow errors silently. "No result" is not a failure: a read that finds nothing returns an empty list or `None`.
+
+The retry queue is stored in the hub's SQLite database and survives a restart. An item is retried 5 times over about 8 minutes, then audited as `retry_exhausted` and kept until an admin calls `POST /api/atomfeed/trigger`. A write can therefore be sent twice: look the item up before creating it when the target allows it.
 
 ```python
-async def upsert_patient(patient: dict) -> str | None:
+async def upsert_patient(patient: dict) -> str:
     async with httpx.AsyncClient() as client:
         r = await client.post(...)
         r.raise_for_status()   # let worker.py handle failures

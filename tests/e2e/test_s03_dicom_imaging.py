@@ -20,6 +20,7 @@ Covers:
   ✅ S3.5 — integration-hub audit captures orthanc→hub + hub→omrs flow
   ✅ S3.6 — ai-controller /api/jobs shows a job for the new study
   ✅ S3.7 — AI job completes (status COMPLETED, non-empty result_summary)
+  ✅ S3.8 — an imaging order placed in OpenMRS enters the RIS worklist
 """
 import time
 
@@ -91,7 +92,8 @@ class TestS3_DICOMImaging:
         """
         Within ~5s the integration-hub should log:
             orthanc→hub  ImagingStudy webhook_received
-            hub→omrs     ImagingStudy fhir_pushed ok
+            hub→omrs     ImagingStudy fhir_pushed ok, or not_supported: the
+                         OpenMRS of the emr profile has no ImagingStudy resource
         """
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -105,10 +107,9 @@ class TestS3_DICOMImaging:
                 for e in events
             )
             saw_push = any(
-                e["event_type"] == "fhir_pushed"
-                and e["direction"] == "hub→omrs"
+                e["direction"] == "hub→omrs"
                 and e["resource_type"] == "ImagingStudy"
-                and e["status"] == "ok"
+                and e["status"] in ("ok", "not_supported")
                 for e in events
             )
             if saw_webhook and saw_push:
@@ -150,3 +151,31 @@ class TestS3_DICOMImaging:
                 pytest.fail(f"poc-xray job ended in {job['status']}: {job.get('error')}")
             time.sleep(0.5)
         pytest.fail(f"AI job {job_id} did not complete within 15s")
+
+    def test_s3_8_openmrs_imaging_order_reaches_the_worklist(
+            self, hub_api, ris_api, openmrs_patient, place_openmrs_order):
+        """DEF-051: OpenMRS → hub → bus → RIS, within a poll cycle."""
+        chest_xray = "12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        placed = place_openmrs_order(chest_xray, urgency="STAT", clinicalHistory="E2E cough")
+
+        def in_ris() -> list[dict]:
+            r = ris_api.get("/orders", params={"mrn": openmrs_patient["mrn"]})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        deadline = time.monotonic() + 90
+        while not (found := in_ris()) and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+        assert [o["openmrs_order_id"] for o in found] == [placed]
+        [order] = found
+        assert (order["status"], order["priority"], order["clinical_info"]) == (
+            "PENDING", "STAT", "E2E cough")
+        assert order["exam"]
+        # OpenMRS does not know them: the RIS must not make them up.
+        assert (order["modality"], order["body_part"], order["accession_number"]) == (
+            "", None, None)
+
+        hub_api.post("/atomfeed/trigger")
+        time.sleep(5)
+        assert len(in_ris()) == 1

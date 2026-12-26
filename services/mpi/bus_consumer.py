@@ -32,10 +32,35 @@ def _get_redis() -> aioredis.Redis:
     return _redis_client
 
 
+def _surviving_record(db, mrn: str) -> dict | None:
+    """Active master record for `mrn`, following merges. None if unknown.
+
+    Rows are locked so that a merge cannot retire the record while the event
+    is being applied to it. Raises LookupError when the chain of merges loops
+    or leads nowhere: the event then ends up in the dead-letter queue, with a
+    reason, instead of being attached to a retired record.
+    """
+    row = db.execute(
+        "SELECT * FROM master_patients WHERE mrn = ? FOR UPDATE", (mrn,)
+    ).fetchone()
+    if row is None:
+        return None
+    seen = set()
+    while row and row["status"] != "active" and row["id"] not in seen:
+        seen.add(row["id"])
+        row = db.execute(
+            "SELECT * FROM master_patients WHERE id = ? FOR UPDATE", (row["merged_into"],)
+        ).fetchone()
+    if row is None or row["status"] != "active":
+        raise LookupError(f"MRN {mrn} was merged but leads to no active record")
+    return dict(row)
+
+
 async def _handle_patient_registered(payload: dict) -> None:
     """
     Upsert master patient from a patient.registered event, register crossrefs
     for every known system ID, then publish patient.synced with the master_id.
+    An event for the MRN of a merged record applies to the surviving record.
 
     Expected payload keys:
         mrn, omrs_id, oe_id (optional), firstname, lastname, birthdate, sex
@@ -52,13 +77,9 @@ async def _handle_patient_registered(payload: dict) -> None:
 
     with get_db() as db:
         # ── 1. Look up existing master by MRN ────────────────────────────────
-        row = db.execute(
-            "SELECT * FROM master_patients WHERE mrn = ? AND status = 'active'",
-            (mrn,),
-        ).fetchone()
+        master = _surviving_record(db, mrn)
 
-        if row:
-            master = dict(row)
+        if master:
             # Non-destructive demographic update: fill gaps only
             fields = {
                 "firstname": payload.get("firstname"),
@@ -117,7 +138,7 @@ async def _handle_patient_registered(payload: dict) -> None:
     # ── 4. Publish patient.synced — MPI is the canonical producer of this event
     await publish_event(_get_redis(), "patient.synced", {
         "master_id": master_id,
-        "mrn":       mrn,
+        "mrn":       master["mrn"],  # the survivor's, if `mrn` was merged
         "omrs_id":   omrs_id,
         "oe_id":     oe_id,
     })
