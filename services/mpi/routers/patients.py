@@ -14,8 +14,8 @@ log = logging.getLogger("mpi.patients")
 router = APIRouter(prefix="/api/patients", tags=["patients"])
 
 
-def publish_patient_synced(master_id: str, mrn: str) -> None:
-    """Best-effort patient.synced emit after a committed REST mutation (DEF-010).
+def _announce(event_type: str, payload: dict) -> None:
+    """Best-effort bus event after a committed REST mutation (DEF-010).
 
     Called AFTER the `with get_db()` block exits, so consumers can never
     observe an event for an uncommitted (or rolled-back) row. bus.publish
@@ -23,17 +23,23 @@ def publish_patient_synced(master_id: str, mrn: str) -> None:
     structural — a publish failure must NEVER fail the API request.
     """
     try:
-        bus.publish("patient.synced", {
-            "master_id": master_id,
-            "mrn":       mrn,
-            "source":    "mpi",
-        })
+        bus.publish(event_type, payload)
     except Exception:
-        log.warning(
-            "patient.synced publish failed",
-            extra={"master_id": master_id, "mrn": mrn},
-            exc_info=True,
-        )
+        log.warning("%s publish failed", event_type, extra=payload, exc_info=True)
+
+
+def publish_patient_synced(master_id: str, mrn: str) -> None:
+    _announce("patient.synced", {"master_id": master_id, "mrn": mrn, "source": "mpi"})
+
+
+def publish_patient_merged(surviving: dict, retired: dict) -> None:
+    publish_patient_synced(surviving["id"], surviving["mrn"])
+    _announce("patient.merged", {
+        "surviving_mrn":  surviving["mrn"],
+        "deprecated_mrn": retired["mrn"],
+        "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    })
+
 
 _MP_SQL = """
     SELECT m.*,
@@ -229,8 +235,32 @@ def update_patient(pid: str, body: PatientUpdate):
     return updated
 
 
-def merge_records(db, survivor_id: str, merge_id: str, performed_by: str) -> dict:
-    """Retire `merge_id` into `survivor_id` and return the surviving record.
+def surviving_record(db, mrn: str) -> dict | None:
+    """Active master record for `mrn`, following merges. None if unknown.
+
+    Rows are locked so that a merge cannot retire the record while the caller
+    works on it. Raises LookupError when the chain of merges loops or leads
+    nowhere: an event then ends up in the dead-letter queue, with a reason,
+    instead of being attached to a retired record.
+    """
+    row = db.execute(
+        "SELECT * FROM master_patients WHERE mrn = ? FOR UPDATE", (mrn,)
+    ).fetchone()
+    if row is None:
+        return None
+    seen = set()
+    while row and row["status"] != "active" and row["id"] not in seen:
+        seen.add(row["id"])
+        row = db.execute(
+            "SELECT * FROM master_patients WHERE id = ? FOR UPDATE", (row["merged_into"],)
+        ).fetchone()
+    if row is None or row["status"] != "active":
+        raise LookupError(f"MRN {mrn} was merged but leads to no active record")
+    return dict(row)
+
+
+def merge_records(db, survivor_id: str, merge_id: str, performed_by: str) -> tuple[dict, dict]:
+    """Retire `merge_id` into `survivor_id`. Returns (surviving record, retired record).
 
     The only implementation of a merge: the merge route and the review queue
     both call it, inside the caller's transaction.
@@ -277,16 +307,21 @@ def merge_records(db, survivor_id: str, merge_id: str, performed_by: str) -> dic
         (performed_by, now, survivor_id, merge_id, merge_id, survivor_id)
     )
     # The retired record's other open pairs now concern the survivor. A pair the
-    # survivor already has keeps its own row, and any decision made on it.
+    # survivor already has keeps its own row, and any decision made on it, unless
+    # another system asked for the merge: a person must answer.
     for c in rows_to_list(db.execute(
         "SELECT * FROM match_candidates WHERE status='pending' "
         "AND (master_id_a=? OR master_id_b=?)", (merge_id, merge_id)
     ).fetchall()):
         other = c["master_id_b"] if c["master_id_a"] == merge_id else c["master_id_a"]
+        keep = survivor_id if c["requested_survivor"] == merge_id else c["requested_survivor"]
         db.execute(
-            "INSERT INTO match_candidates(master_id_a,master_id_b,score) VALUES(?,?,?)"
-            " ON CONFLICT DO NOTHING",
-            (min(survivor_id, other), max(survivor_id, other), c["score"])
+            "INSERT INTO match_candidates"
+            "(master_id_a,master_id_b,score,requested_by,requested_survivor) VALUES(?,?,?,?,?)"
+            " ON CONFLICT(master_id_a,master_id_b) DO UPDATE SET status='pending',"
+            " requested_by=excluded.requested_by, requested_survivor=excluded.requested_survivor"
+            " WHERE excluded.requested_by IS NOT NULL",
+            (min(survivor_id, other), max(survivor_id, other), c["score"], c["requested_by"], keep)
         )
         db.execute("DELETE FROM match_candidates WHERE id=?", (c["id"],))
     db.execute(
@@ -294,7 +329,7 @@ def merge_records(db, survivor_id: str, merge_id: str, performed_by: str) -> dic
         (survivor_id, "merged", performed_by,
          f"merged {merge_id} into {survivor_id}; transferred {len(xrefs)} xrefs")
     )
-    return active[survivor_id]
+    return active[survivor_id], active[merge_id]
 
 
 @router.post("/{pid}/merge")
@@ -306,11 +341,11 @@ def merge_patients(pid: str, body: dict, claims: dict = Depends(require_roles("a
     if merge_id == pid:
         raise HTTPException(400, "Cannot merge a patient with itself")
     with get_db() as db:
-        surviving = merge_records(
+        surviving, retired = merge_records(
             db, pid, merge_id, claims.get("preferred_username", "unknown"))
         merged = row_to_dict(db.execute(
             f"{_MP_SQL} WHERE m.id=?", (pid,)
         ).fetchone())
     # Transaction committed on `with` exit — surviving record is the master.
-    publish_patient_synced(pid, surviving["mrn"])
+    publish_patient_merged(surviving, retired)
     return merged

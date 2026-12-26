@@ -97,8 +97,8 @@
 | DEF-018 | HL7 inbound: `AA` without storing or handling, ORU values lost | `FIXED 2026-12-25 — validated on a local full stack`. Results are published as `observation.received`, consumed since DEF-044 | `fix/hl7-inbound` |
 | DEF-019 | HL7 inbound: Latin-1 names corrupted, messages lost by the MLLP framing | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hl7-inbound` |
 | DEF-020 | HL7 HTTP API open without a token (`KEYCLOAK_URL` missing) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hl7-inbound` |
-| DEF-021 | ADT^A40 merges sent to an MPI route that does not exist | `FIXED IN CODE 2026-12-25` - pending live e2e confirmation. Failures are visible; merges stay refused (403) pending the owner's decision on the role | `fix/hl7-inbound` |
-| DEF-022 | MPI: confirming a duplicate does not merge it; reviewer name taken from the request body | `FIXED 2026-12-25 — validated on a local full stack` — HL7 A40 merges stay refused (403) pending an owner decision on the merge role | `fix/mpi-merge-search` |
+| DEF-021 | ADT^A40 merges sent to an MPI route that does not exist | `FIXED 2026-12-26 — validated on a local full stack` — an A40 waits for an administrator in the review queue, it never merges by itself | `fix/a40-duplicate-review` |
+| DEF-022 | MPI: confirming a duplicate does not merge it; reviewer name taken from the request body | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
 | DEF-023 | MPI: case-sensitive search; exact lookup returns partial matches | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
 | DEF-024 | MPI: names in Arabic script erased before comparison | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
 | DEF-025 | MPI: events for the MRN of a merged record end in the dead-letter queue | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |

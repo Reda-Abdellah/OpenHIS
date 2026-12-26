@@ -229,4 +229,4 @@ class TestEventContract:
         import handlers
         manifest = json.loads(
             (Path(handlers.__file__).parent / "openhis.service.json").read_text())
-        assert set(manifest["bus"]["publishes"]) == {"observation.received", "patient.merged"}
+        assert manifest["bus"]["publishes"] == ["observation.received"]

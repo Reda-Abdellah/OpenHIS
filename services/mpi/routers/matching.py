@@ -1,9 +1,10 @@
 import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
 from database import get_db, rows_to_list, row_to_dict
-from matcher import MATCH_THRESHOLD, find_candidates
+from matcher import MATCH_THRESHOLD, compute_match_score, find_candidates
 from openhis_sdk.auth import require_roles
-from routers.patients import merge_records, publish_patient_synced
+from routers.patients import merge_records, publish_patient_merged, surviving_record
 
 router = APIRouter(prefix="/api/matching", tags=["matching"])
 
@@ -21,7 +22,7 @@ def list_candidates(status: str = "pending"):
                JOIN master_patients a ON a.id = mc.master_id_a
                JOIN master_patients b ON b.id = mc.master_id_b
                WHERE mc.status = ?
-               ORDER BY mc.score DESC, mc.createdat DESC""",
+               ORDER BY mc.requested_by IS NULL, mc.score DESC, mc.createdat DESC""",
             (status,)
         ).fetchall()
     return rows_to_list(rows)
@@ -50,6 +51,56 @@ def run_matching():
     return {"candidates_created": created, "patients_scanned": len(patients)}
 
 
+class MergeRequest(BaseModel):
+    surviving_mrn: str
+    retired_mrn:   str
+    requested_by:  str   # the application that asks, shown to the reviewer
+
+
+@router.post("/requests", status_code=201)
+def request_merge(
+    body: MergeRequest, response: Response,
+    claims: dict = Depends(require_roles("internal-sync", "admin")),
+):
+    """
+    Another system says that two patients are one (HL7 ADT^A40). Merges nothing:
+    the pair goes to the review queue, where a person decides. A pair that was
+    marked as different goes back to the queue, and the audit log keeps who had
+    decided.
+    """
+    with get_db() as db:
+        survivor = surviving_record(db, body.surviving_mrn)
+        retired  = surviving_record(db, body.retired_mrn)
+        if not survivor or not retired:
+            raise HTTPException(404, "Unknown patient: both must be in the MPI")
+        if survivor["id"] == retired["id"]:
+            response.status_code = 200
+            return {"status": "already_merged"}
+        pair = (min(survivor["id"], retired["id"]), max(survivor["id"], retired["id"]))
+        before = db.execute(
+            "SELECT * FROM match_candidates WHERE master_id_a=? AND master_id_b=? "
+            "AND status<>'pending'", pair
+        ).fetchone()
+        cid = db.execute(
+            "INSERT INTO match_candidates"
+            "(master_id_a,master_id_b,score,requested_by,requested_survivor) VALUES(?,?,?,?,?)"
+            " ON CONFLICT(master_id_a,master_id_b) DO UPDATE SET status='pending',"
+            " reviewed_by=NULL, reviewedat=NULL,"
+            " requested_by=excluded.requested_by, requested_survivor=excluded.requested_survivor"
+            " RETURNING id",
+            (*pair, compute_match_score(survivor, retired), body.requested_by, survivor["id"])
+        ).fetchone()["id"]
+        details = f"{body.requested_by} asks to merge {retired['id']} into {survivor['id']}"
+        if before:
+            details += (f"; reopened, was {before['status']} by {before['reviewed_by']}"
+                        f" on {before['reviewedat']}")
+        db.execute(
+            "INSERT INTO audit_log(master_id,action,performed_by,details) VALUES(?,?,?,?)",
+            (survivor["id"], "merge-requested", claims.get("preferred_username", "unknown"), details)
+        )
+    return {"status": "pending", "id": cid}
+
+
 @router.post("/candidates/{cid}/resolve")
 def resolve_candidate(
     cid: int, body: dict,
@@ -70,7 +121,7 @@ def resolve_candidate(
     if decision == "confirmed_match" and "admin" not in claims.get("roles", []):
         raise HTTPException(403, "Merging patient records requires the admin role")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    surviving = None
+    merged = None
     with get_db() as db:
         row = db.execute("SELECT * FROM match_candidates WHERE id=?", (cid,)).fetchone()
         if not row:
@@ -81,7 +132,7 @@ def resolve_candidate(
                 raise HTTPException(
                     400, "surviving_id is required: the id of the record of this pair to keep")
             survivor_id, merge_id = pair if body["surviving_id"] == pair[0] else pair[::-1]
-            surviving = merge_records(db, survivor_id, merge_id, reviewed_by)
+            merged = merge_records(db, survivor_id, merge_id, reviewed_by)
         else:
             if db.execute(
                 "SELECT 1 FROM master_patients WHERE id IN (?,?) AND merged_into IN (?,?)",
@@ -92,7 +143,7 @@ def resolve_candidate(
                 "UPDATE match_candidates SET status=?, reviewed_by=?, reviewedat=? WHERE id=?",
                 (decision, reviewed_by, now, cid)
             )
-    if surviving:
+    if merged:
         # Transaction committed on `with` exit — surviving record is the master.
-        publish_patient_synced(surviving["id"], surviving["mrn"])
+        publish_patient_merged(*merged)
     return {"id": cid, "decision": decision, "reviewed_by": reviewed_by}

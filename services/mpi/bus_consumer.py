@@ -17,6 +17,7 @@ import redis.asyncio as aioredis
 
 from database import get_db, row_to_dict, new_id
 from openhis_sdk.bus import BusConsumer, publish_event
+from routers.patients import surviving_record
 
 log = logging.getLogger("mpi.bus")
 
@@ -30,30 +31,6 @@ def _get_redis() -> aioredis.Redis:
     if _redis_client is None:
         _redis_client = aioredis.from_url(REDIS_URL, decode_responses=True)
     return _redis_client
-
-
-def _surviving_record(db, mrn: str) -> dict | None:
-    """Active master record for `mrn`, following merges. None if unknown.
-
-    Rows are locked so that a merge cannot retire the record while the event
-    is being applied to it. Raises LookupError when the chain of merges loops
-    or leads nowhere: the event then ends up in the dead-letter queue, with a
-    reason, instead of being attached to a retired record.
-    """
-    row = db.execute(
-        "SELECT * FROM master_patients WHERE mrn = ? FOR UPDATE", (mrn,)
-    ).fetchone()
-    if row is None:
-        return None
-    seen = set()
-    while row and row["status"] != "active" and row["id"] not in seen:
-        seen.add(row["id"])
-        row = db.execute(
-            "SELECT * FROM master_patients WHERE id = ? FOR UPDATE", (row["merged_into"],)
-        ).fetchone()
-    if row is None or row["status"] != "active":
-        raise LookupError(f"MRN {mrn} was merged but leads to no active record")
-    return dict(row)
 
 
 async def _handle_patient_registered(payload: dict) -> None:
@@ -77,7 +54,7 @@ async def _handle_patient_registered(payload: dict) -> None:
 
     with get_db() as db:
         # ── 1. Look up existing master by MRN ────────────────────────────────
-        master = _surviving_record(db, mrn)
+        master = surviving_record(db, mrn)
 
         if master:
             # Non-destructive demographic update: fill gaps only

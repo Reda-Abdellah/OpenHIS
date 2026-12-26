@@ -15,6 +15,7 @@ Covers:
   ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
   ✅ S7.9 — results of an inbound ORU^R01 reach OpenMRS through the hub (DEF-044)
   ✅ S7.10 — inbound ADT registers, admits, updates and discharges in OpenMRS (DEF-050)
+  ✅ S7.11 — an inbound A40 merges nobody: the pair waits for a person in the MPI (DEF-021)
 """
 import socket
 import time
@@ -239,3 +240,29 @@ class TestS7_HL7_Admissions:
 
         ack = send("A03", "E2EAFTER^Adele", "19810618")
         assert "MSA|AR|" in ack, ack
+
+    def test_s7_11_inbound_a40_waits_for_a_person(self, hl7_api, mpi_api, fresh_mrn):
+        mrns = [f"{fresh_mrn}-A", f"{fresh_mrn}-B"]
+        kept, retired = [mpi_api.post("/patients", json={
+            "mrn": mrn, "firstname": "Nora", "lastname": lastname, "birthdate": "1990-02-03",
+        }).json()["id"] for mrn, lastname in zip(mrns, ("E2EKEEP", "E2EOTHER"))]
+
+        r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
+            rf"MSH|^~\&|E2EADT|HOSP|OPENHIS|HOSP|20260101080000||ADT^A40|E2E-{time.time_ns()}|P|2.5",
+            f"PID|1||{mrns[0]}^^^HOSP^MR||E2EKEEP^Nora||19900203|",
+            f"MRG|{mrns[1]}^^^HOSP^MR",
+        ])}, timeout=40)
+        assert r.status_code == 202, r.text
+        assert "MSA|AA|" in r.json()["ack"] and "not merged" in r.json()["ack"], r.json()["ack"]
+
+        for pid in (kept, retired):
+            assert mpi_api.get(f"/patients/{pid}").json()["status"] == "active"
+        (pair,) = [c for c in mpi_api.get("/matching/candidates").json()
+                   if {c["master_id_a"], c["master_id_b"]} == {kept, retired}]
+        assert (pair["requested_by"], pair["requested_survivor"]) == ("E2EADT", kept)
+
+        r = mpi_api.post(f"/matching/candidates/{pair['id']}/resolve",
+                         json={"decision": "confirmed_match", "surviving_id": kept})
+        assert r.status_code == 200, r.text
+        gone = mpi_api.get(f"/patients/{retired}").json()
+        assert (gone["status"], gone["merged_into"]) == ("merged", kept)
