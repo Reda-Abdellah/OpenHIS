@@ -59,6 +59,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-071: Keycloak is reported healthy only when it answers and has its realm; `make health` always said that it was
 - DEF-069: a patient whose sex is not known now reaches OpenELIS
 - DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over
 - DEF-068: the DICOM viewer and Orthanc Explorer say why they cannot read the studies (session over, account not allowed, server stopped) instead of showing an empty list. The viewer and the HL7, analytics, AI controller and simulator pages now sign the user in and stay signed in while they are open, with or without the portal
@@ -77,6 +78,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - DEF-039: services started before Redis receive events; analytics is connected to the bus; Redis no longer evicts the event stream when its memory is full
 - OpenMRS no longer creates 50 fictitious patients on the first boot, and its health check allows 30 minutes
 - Third-party images are pinned (OpenMRS, OpenELIS, Orthanc, OHIF, docker-socket-proxy): they no longer change without a commit
+- CI: the smoke and e2e jobs install the platform like the quickstart and really run their tests; the smoke job runs on every pull request, both can be run on demand, and CI runs whatever the base branch of the pull request (DEF-072)
 - DEF-048: OpenELIS takes `OPENELIS_PASSWORD` instead of keeping the public password of its image, and accepts the hub again
 - DEF-035: users can be managed from the admin dashboard
 - DEF-036: deactivating one user no longer archives every Odoo user
