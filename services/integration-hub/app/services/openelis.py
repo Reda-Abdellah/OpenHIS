@@ -13,12 +13,13 @@ contract §6): an empty list or None means OpenELIS answered and had nothing.
 """
 import logging
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 import httpx
-from app.services import created_id, mrn_identifier, next_page
+from app.services import created_id, mrn_identifier, next_page, patient_mrn
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
 
 log = logging.getLogger("hub.openelis")
@@ -67,8 +68,9 @@ async def upsert_patient(patient: dict) -> str:
         # system, as is the case of those of OpenMRS.
         return await _create_patient({**patient, "identifier": [
             *(i for i in identifiers if i.get("system")),
-            {"system": _LINK, "value": openmrs_id}]})
+            {"system": _LINK, "value": openmrs_id}, *_hospital_number(patient)]})
 
+    patient = {**patient, "identifier": [*identifiers, *_hospital_number(patient)]}
     mrn    = mrn_identifier(patient)
     system = mrn.get("system", "")
     value  = mrn.get("value", "")
@@ -123,8 +125,17 @@ _FRESH = {"Cache-Control": "no-cache"}
 
 # OpenELIS gives each patient an id of its own and keeps few identifiers. The
 # OpenMRS id goes in one of these, the "ST Number": it is the only link between
-# the two records. (The "Subject Number" is another field, that laboratories use.)
-_LINK = "http://openelis-global.org/pat_stNumber"
+# the two records. The "Subject Number" is what its screens call "Unique Health ID
+# number", next to the name of the patient.
+_LINK   = "http://openelis-global.org/pat_stNumber"
+_NUMBER = "http://openelis-global.org/pat_subjectNumber"
+
+
+def _hospital_number(patient: dict) -> list[dict]:
+    """The MRN of a patient as an identifier of OpenELIS. Empty if it has other
+    characters than these: the laboratory could not save an order any more."""
+    mrn = patient_mrn(patient)
+    return [{"system": _NUMBER, "value": mrn}] if re.fullmatch(r"[-A-Za-z0-9/]+", mrn) else []
 
 
 def _openmrs_id(patient: dict) -> Optional[str]:
@@ -154,14 +165,14 @@ async def _find_linked_patient(openmrs_id: str) -> Optional[dict]:
     return found[0] if found else None
 
 
-async def get_linked_patient_id(openmrs_id: str) -> str:
-    """OpenELIS id of an OpenMRS patient. Raises LookupError when it is not
-    certain who that is."""
+async def get_linked_patient(openmrs_id: str) -> dict:
+    """The OpenELIS record of an OpenMRS patient. Raises LookupError when it is
+    not certain who that is."""
     patient = await _find_linked_patient(openmrs_id)
     # OpenELIS deactivates a record that it merged into another one, or deleted.
     if patient is None or patient.get("active") is False:
         raise LookupError("no active OpenELIS patient is linked to this OpenMRS patient")
-    return patient["id"]
+    return patient
 
 
 async def get_openmrs_id(report: dict) -> str:
@@ -176,7 +187,7 @@ async def get_openmrs_id(report: dict) -> str:
         raise LookupError("the OpenELIS patient of this report is linked to "
                           f"{'several' if links else 'no'} OpenMRS patient(s)")
     openmrs_id = links.pop()
-    if await get_linked_patient_id(openmrs_id) != patient_id:
+    if (await get_linked_patient(openmrs_id))["id"] != patient_id:
         raise LookupError("this OpenMRS patient is linked to another OpenELIS patient")
     return openmrs_id
 
@@ -193,7 +204,8 @@ def _is_uuid(value: str) -> bool:
         return False
 
 
-async def put_service_request(sr: dict, patient_id: str, prescriber: Optional[dict] = None) -> str:
+async def put_service_request(sr: dict, patient: dict, prescriber: Optional[dict] = None,
+                              openmrs_patient: Optional[dict] = None) -> str:
     """Give an OpenMRS lab order to OpenELIS, for this OpenELIS patient. Returns
     its id, the one it has in OpenMRS. prescriber is the Practitioner of OpenMRS.
 
@@ -205,7 +217,7 @@ async def put_service_request(sr: dict, patient_id: str, prescriber: Optional[di
     # OpenELIS would keep it as the id by which it reads the order again.
     order = {k: v for k, v in sr.items()
              if k not in ("meta", "text", "encounter", "requester", "identifier")}
-    order["subject"] = {"reference": f"Patient/{patient_id}"}
+    order["subject"] = {"reference": f"Patient/{patient['id']}"}
     task = {"resourceType": "Task", "id": oid, "status": "requested", "intent": "order",
             "basedOn": [{"reference": f"ServiceRequest/{oid}"}], "for": order["subject"],
             "owner": {"reference": f"Organization/{_LABORATORY}"},
@@ -217,16 +229,24 @@ async def put_service_request(sr: dict, patient_id: str, prescriber: Optional[di
                           if k in ("resourceType", "id", "active", "name", "telecom")})
     elif display := sr.get("requester", {}).get("display"):
         order["requester"] = {"display": display}
+    entries = [{"resource": res, "request": {
+        "method": "PUT", "url": f"{res['resourceType']}/{res['id']}"}} for res in resources]
+
+    # With the order, OpenELIS imports what is new in the identifiers of the patient.
+    # An update through its servlet would erase what only the laboratory knows.
+    number = _hospital_number(openmrs_patient or {})
+    if number and not any(i.get("system") == _NUMBER for i in patient["identifier"]):
+        entries.append({
+            "resource": {**patient, "identifier": [*patient["identifier"], *number]},
+            "request": {"method": "PUT", "url": f"Patient/{patient['id']}",
+                        "ifMatch": f'W/"{patient["meta"]["versionId"]}"'}})
 
     async with httpx.AsyncClient(timeout=15) as c:
         # Written once: a second time, OpenELIS would reject its own order as a duplicate.
         r = await c.get(f"{_STORE}/Task/{oid}", headers=_FRESH)
         if r.status_code == 404:
             r = await c.post(_STORE, headers=_HDR, json={
-                "resourceType": "Bundle", "type": "transaction", "entry": [
-                    {"resource": res, "request": {
-                        "method": "PUT", "url": f"{res['resourceType']}/{res['id']}"}}
-                    for res in resources]})
+                "resourceType": "Bundle", "type": "transaction", "entry": entries})
         r.raise_for_status()
     return oid
 
@@ -263,7 +283,7 @@ async def get_patient_reports(openmrs_id: str) -> list[dict]:
     the latest result.
     Raises LookupError when it is not certain who the patient is in OpenELIS.
     """
-    patient_id = await get_linked_patient_id(openmrs_id)
+    patient_id = (await get_linked_patient(openmrs_id))["id"]
     async with httpx.AsyncClient(timeout=15) as c:
         r = await c.get(f"{_STORE}/DiagnosticReport",
                         params={"patient": patient_id, "status": "final,preliminary",

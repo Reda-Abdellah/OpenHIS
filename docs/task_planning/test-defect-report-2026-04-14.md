@@ -2081,13 +2081,29 @@ the result. In Chrome, the results page of the patient shows the value, then onl
 
 ---
 
-### DEF-086 — The laboratory does not see the hospital number of a patient  *(OPEN)*
+### DEF-086 — The laboratory does not see the hospital number of a patient  *(FIXED 2026-12-27 — validated on a local stack)*
 
 **Affected service:** `services/integration-hub/`
 **Symptom:** a patient of OpenMRS has no number in the screens of OpenELIS: the laboratory can only
 compare the name and the birth date.
 **Root cause:** the identifiers of OpenMRS have no `system`, which OpenELIS wants, so the hub leaves
 them out (DEF-043). OpenELIS has a field for such a number (`pat_subjectNumber`).
+**Fix:** the hub writes the MRN there. OpenELIS calls it "Unique Health ID number", and shows it in
+the order entry form and next to the name of the patient in the results page.
+- A new patient is created with it.
+- A patient already in OpenELIS gets it with the next order: the hub adds it to the `Patient` of the
+  FHIR store, in the transaction of the order, and OpenELIS imports both. The FHIR API of OpenELIS
+  would have erased what only the laboratory knows. The update is refused if the laboratory changed
+  the patient in between (`ifMatch`); the hub then tries again.
+
+**To know:**
+- A number typed by the laboratory is kept.
+- A MRN with other characters than letters, digits, `-` and `/` is left out: the order entry form of
+  OpenELIS would refuse to save the order.
+- The list of incoming orders still shows no number: that page only has the national ID.
+
+**Tests:** `test_openelis_patient_link.py`, `test_order_routing.py`; e2e S2.7. In Chrome, the form shows
+the number of a new patient and of an old one, and saves both.
 
 ---
 
