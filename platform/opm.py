@@ -46,6 +46,7 @@ from infra_render import (
     DEV_DEFAULTS,
     PUBLIC_URL_KEY,
     InfraRenderError,
+    keep_private,
     public_url,
     render_templates,
 )
@@ -96,6 +97,8 @@ def _write_env(env: dict, path: Optional[Path] = None) -> None:
         out.append("# ── Added by opm init ────────────────────────────────────────────────────────")
         out.extend(f"{k}={v}" for k, v in remaining.items())
 
+    path.touch(mode=0o600)
+    keep_private(path)
     path.write_text("\n".join(out) + "\n")
 
 
@@ -809,6 +812,8 @@ def render_infra(validate: bool, env_file: Optional[Path], out_dir: Optional[Pat
         sys.exit(1)
     env = _read_env(source)
     _refuse_sentinels(env)
+    if env_file is None and not validate:
+        keep_private(ENV_FILE)  # it may be a plain copy of .env.example
 
     try:
         outputs = render_templates(

@@ -7,8 +7,11 @@ Covers:
 - post-write validation rejects CHANGE_ME_BEFORE_DEPLOY and weak values
 - comments from .env.example survive into the written .env
 - generated secret values never appear on stdout/stderr
+- no other account of the server can read a file that holds a secret (DEF-080)
 """
+import os
 import re
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -170,6 +173,65 @@ def test_existing_env_keys_and_comments_preserved(tmp_path):
     env = opm._read_env(tmp_path / ".env")
     for key in opm._REQUIRED_SECRETS:
         assert key in env
+
+
+# ── rights of the files that hold secrets (DEF-080) ───────────────────────────
+
+def _open_to_others(path: Path) -> bool:
+    return bool(path.stat().st_mode & 0o007)
+
+
+@pytest.fixture
+def usual_umask():
+    """The rights a server gives to new files: readable by every account."""
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
+
+
+def test_no_other_account_can_read_a_secret(tmp_path, usual_umask):
+    site = tmp_path / "site"
+    result = _run_init(site)
+    assert result.exit_code == 0, _all_output(result)
+
+    env = opm._read_env(site / ".env")
+    secrets = [env[key] for key in opm._REQUIRED_SECRETS]
+    holders = [f for f in site.rglob("*") if f.is_file()
+               and any(secret in f.read_text() for secret in secrets)]
+    assert {".env", "openhis-realm.json"} <= {f.name for f in holders}
+    for file in holders:
+        # A container reads the rendered files with an account of its own: they
+        # stay readable, in a folder that the accounts of the server cannot enter.
+        assert not (_open_to_others(file) and _open_to_others(file.parent)), file
+
+
+@pytest.mark.parametrize("before,after", [
+    (0o664, 0o600),   # what `opm init` wrote before
+    (0o644, 0o600),
+    (0o640, 0o640),   # shared with a group on purpose
+])
+def test_rights_of_an_existing_env(tmp_path, before, after):
+    env_file = tmp_path / ".env"
+    env_file.write_text("CUSTOM_FLAG=keep-me\n")
+    env_file.chmod(before)
+    opm._write_env({"ADMIN_PASS": _STRONG}, env_file)
+    assert env_file.stat().st_mode & 0o777 == after
+    assert opm._read_env(env_file) == {"CUSTOM_FLAG": "keep-me", "ADMIN_PASS": _STRONG}
+
+
+def test_an_env_that_belongs_to_someone_else_is_still_written(tmp_path, monkeypatch, capsys):
+    """Only its owner can change the rights of a file."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("")
+    env_file.chmod(0o666)
+
+    def refused(*_args, **_kwargs):
+        raise PermissionError("not the owner")
+
+    monkeypatch.setattr(Path, "chmod", refused)
+    opm._write_env({"ADMIN_PASS": _STRONG}, env_file)
+    assert opm._read_env(env_file) == {"ADMIN_PASS": _STRONG}
+    assert str(env_file) in capsys.readouterr().err
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
