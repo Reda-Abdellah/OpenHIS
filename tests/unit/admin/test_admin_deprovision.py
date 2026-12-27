@@ -1,7 +1,8 @@
-"""Odoo accounts: deactivating one user closes that user's account and no other."""
+"""Accounts in the applications: a new user gets none, a deactivated one loses the Odoo one."""
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import respx
 
 
 @pytest.fixture
@@ -53,19 +54,17 @@ def test_a_refused_password_is_reported(client, auth_headers, odoo, caplog):
     assert "ODOO_ADMIN_PASS" in caplog.text
 
 
-def test_a_new_user_gets_no_odoo_account(client, auth_headers, monkeypatch):
-    """Odoo makes it at the first sign-in, if the roles allow it (DEF-066)."""
+def test_a_new_user_is_made_in_keycloak_only(client, auth_headers, monkeypatch):
+    """The applications make the account at the first sign-in, with its rights (DEF-066, DEF-074)."""
     import provisioning
     import keycloak_client
     monkeypatch.setattr(keycloak_client, "create_user", AsyncMock(return_value="kc-10"))
     monkeypatch.setattr(keycloak_client, "assign_roles", AsyncMock())
-    monkeypatch.setattr(provisioning, "_openmrs_provision", AsyncMock(return_value="omrs-1"))
-    monkeypatch.setattr(provisioning, "_openelis_provision", AsyncMock(return_value="oe-1"))
     odoo = MagicMock()
     monkeypatch.setattr(provisioning.xmlrpc.client, "ServerProxy", odoo)
-    r = client.post("/api/identity/users", headers=auth_headers, json={
-        "username": "lab.tech", "email": "lab@example.org", "first_name": "Lab", "last_name": "Tech",
-        "roles": ["lab-tech"], "temporary_password": "x"})
-    assert r.status_code == 201
-    assert r.json()["provisioned"] == {"openmrs": "omrs-1", "openelis": "oe-1"}
+    with respx.mock:  # any HTTP call fails
+        r = client.post("/api/identity/users", headers=auth_headers, json={
+            "username": "lab.tech", "email": "lab@example.org", "first_name": "Lab", "last_name": "Tech",
+            "roles": ["lab-tech"], "temporary_password": "x"})
+    assert (r.status_code, r.json()) == (201, {"id": "kc-10", "status": "created"})
     odoo.assert_not_called()

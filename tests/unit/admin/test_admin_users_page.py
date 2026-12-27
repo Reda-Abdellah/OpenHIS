@@ -65,7 +65,6 @@ def keycloak(monkeypatch):
     from unittest.mock import AsyncMock
     monkeypatch.setattr(keycloak_client, "KC_ADMIN_URL", KEYCLOAK)
     monkeypatch.setattr(keycloak_client, "_admin_token", AsyncMock(return_value="t"))
-    monkeypatch.setattr(provisioning, "provision_user", AsyncMock(return_value={}))
     monkeypatch.setattr(provisioning, "deprovision_user", AsyncMock())
     with respx.mock(assert_all_called=False) as mock:
         yield mock

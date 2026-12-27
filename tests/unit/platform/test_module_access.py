@@ -3,10 +3,12 @@ Modules that were installed but not usable: the DICOM viewer was a blank page
 (DEF-062), OpenELIS stayed on a raw text after the sign-in (DEF-063) and was
 reported healthy when it was dead (DEF-064), Odoo stayed without its sign-in when
 its database took long to create (DEF-067) and gave the staff no rights (DEF-066).
+Neither did OpenMRS and OpenELIS (DEF-074).
 """
 import contextlib
 import importlib.util
 import re
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -117,3 +119,83 @@ def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
     setup_oidc.main()
     assert modules == {"auth_oauth", "stock"}
     assert params["auth_signup.invitation_scope"] == "b2b"
+
+
+# ── Rights in OpenELIS and OpenMRS (DEF-074) ─────────────────────────────────
+
+SIGN_IN = REPO_ROOT / "infra/openelis/CustomSSOAuthenticationSuccessHandler.java"
+STAFF_ROLES = (REPO_ROOT / "infra/openmrs/init/20-staff-roles.sql").read_text()
+
+
+def _openelis_rights() -> dict[str, set[str]]:
+    table = SIGN_IN.read_text().split("RIGHTS = Map.of(")[1].split(";")[0]
+    return {role: set(re.findall(r'"openelis-([^"]+)"', rights))
+            for role, rights in re.findall(r'"([a-z-]+)", List\.of\(([^)]*)\)', table)}
+
+
+def test_openelis_rights_of_each_role():
+    rights = _openelis_rights()
+    laboratory = {f"{work}-AllLabUnits" for work in ("Reception", "Results", "Validation", "Reports")}
+    assert set(rights) == {"admin", "lab-tech", "clinician"}
+    assert rights["lab-tech"] == laboratory
+    assert rights["clinician"] == {"Reports-AllLabUnits"}
+    assert rights["admin"] >= laboratory | {"Global Administrator", "User Account Administrator"}
+
+
+def test_openelis_runs_the_rights_of_the_source():
+    """OpenELIS loads the .class file: compile it again after a change of the source."""
+    compiled = SIGN_IN.with_suffix(".class").read_bytes()
+    for role, rights in _openelis_rights().items():
+        assert role.encode() in compiled
+        for right in rights:
+            assert f"openelis-{right}".encode() in compiled, right
+
+
+def test_openmrs_takes_the_roles_from_keycloak():
+    template = (REPO_ROOT / "infra/openmrs/oauth2.properties.j2").read_text()
+    settings = dict(re.findall(r"^([\w.]+)=(.*)$", template, re.M))
+    assert settings["openmrs.mapping.user.roles"] == "groups"
+    assert "microprofile-jwt" in settings["scope"].split()     # this scope sends "groups"
+    # with an address like name@hospital.local OpenMRS would refuse the user, and the roles
+    assert "openmrs.mapping.user.email" not in settings
+
+
+def test_an_openmrs_clinician_is_no_administrator():
+    """Whoever can change users, roles, modules or settings can take every right."""
+    given = STAFF_ROLES.split("SELECT 'clinician', privilege FROM privilege WHERE privilege IN (")[1]
+    rights = set(re.findall(r"'([^']+)'", given.split(");")[0]))
+    assert {"Add Patients", "Edit Encounters", "Add Orders", "Get Users"} <= rights
+    assert {right for right in rights if right.startswith("Manage")} == {
+        "Manage Appointments", "Manage Own Appointments", "Manage Queue Entries"}
+    assert not [right for right in rights if right.startswith(("Purge", "Assign System", "Configure", "Upload"))
+                or right.split(" ", 1)[0] in ("Add", "Edit", "Delete")
+                and right.split(" ", 1)[1] in ("Users", "User Passwords", "HL7 Inbound Queue")]
+    # the standard roles, like "Organizational: Doctor", have these rights
+    parents = STAFF_ROLES.split("INTO role_role")[1].split(";")[0]
+    assert "clinician" not in parents
+
+
+def test_openmrs_init_applies_every_file(tmp_path):
+    profile = yaml.safe_load((REPO_ROOT / "compose/profiles/emr.yml").read_text())["services"]
+    command = profile["openmrs-init"]["entrypoint"][-1].replace("$$", "$")
+    files = REPO_ROOT / "infra/openmrs/init"
+    received = tmp_path / "received.sql"
+    (tmp_path / "mysql").write_text(f"#!/bin/sh\ncat > {received}\n")
+    (tmp_path / "mysql").chmod(0o755)
+    subprocess.run(["sh", "-c", command.replace("/init/", f"{files}/")], check=True,
+                   env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, capture_output=True)
+    assert received.read_text() == "".join(f.read_text() for f in sorted(files.glob("*.sql")))
+
+
+def test_openmrs_sign_in_passes_twice(tmp_path):
+    """The first pass changes the roles, the second opens the session with them."""
+    conf = nginx_gen.render(["emr"], output=tmp_path / "nginx.conf")
+    back_from_keycloak, then = re.search(
+        r'map \$arg_code \$openmrs_signed_in \{ default (\S+); "" (\S+); \}', conf).groups()
+    assert then == "/openmrs/spa/home"
+    assert f"location = {back_from_keycloak} {{\n            js_content openmrs.login_again;" in conf
+    rule = re.search(r'proxy_redirect +"~([^"]+)" \$openmrs_signed_in;', conf)[1]
+    for end in ("/openmrs/", "http://localhost/openmrs/", "https://his.example.org/openmrs/;jsessionid=1"):
+        assert re.search(rule, end), end
+    for other in ("/openmrs/login.htm", "http://localhost/keycloak/realms/openhis", "/openmrs/spa/home"):
+        assert not re.search(rule, other), other

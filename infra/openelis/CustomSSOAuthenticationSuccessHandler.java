@@ -45,6 +45,7 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,7 +70,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.saml2.provider.service.authentication.DefaultSaml2AuthenticatedPrincipal;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
@@ -92,6 +95,14 @@ implements IActionConstants {
     @Value(value="${org.openelisglobal.timezone:}")
     private String timezone;
     public static final int DEFAULT_SESSION_TIMEOUT_IN_MINUTES = 20;
+    private static final Map<String, List<String>> RIGHTS = Map.of(
+        "admin", List.of("openelis-Global Administrator", "openelis-User Account Administrator",
+            "openelis-Audit Trail", "openelis-Analyser Import", "openelis-Pathologist", "openelis-Cytopathologist",
+            "openelis-Reception-AllLabUnits", "openelis-Results-AllLabUnits",
+            "openelis-Validation-AllLabUnits", "openelis-Reports-AllLabUnits"),
+        "lab-tech", List.of("openelis-Reception-AllLabUnits", "openelis-Results-AllLabUnits",
+            "openelis-Validation-AllLabUnits", "openelis-Reports-AllLabUnits"),
+        "clinician", List.of("openelis-Reports-AllLabUnits"));
 
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
         String xfHeader = request.getHeader("X-Forwarded-For");
@@ -134,6 +145,20 @@ implements IActionConstants {
             }
             if (principal instanceof DefaultOAuth2User) {
                 DefaultOAuth2User oauthUser = (DefaultOAuth2User)principal;
+                List<GrantedAuthority> rights = rightsOf(oauthUser);
+                if (rights.isEmpty()) {
+                    // OpenELIS shows the patients to every signed-in user, whatever the rights: no entry.
+                    LogEvent.logWarn("CustomSSOAuthenticationSuccessHandler", "onAuthenticationSuccess", "no role of " + authentication.getName() + " gives access to OpenELIS");
+                    SecurityContextHolder.getContext().setAuthentication(null);
+                    request.getSession().invalidate();
+                    BaseErrors errors = new BaseErrors();
+                    errors.reject("login.error.no.module");
+                    request.getSession().setAttribute("loginErrors", (Object)errors);
+                    this.getRedirectStrategy().sendRedirect(request, response, "/LoginPage");
+                    return;
+                }
+                authentication = new OAuth2AuthenticationToken(oauthUser, rights, ((OAuth2AuthenticationToken)authentication).getAuthorizedClientRegistrationId());
+                SecurityContextHolder.getContext().setAuthentication(authentication);
                 request.getSession().setAttribute("oauthSession", (Object)true);
                 oauthLogin = true;
                 try {
@@ -172,6 +197,22 @@ implements IActionConstants {
             super.onAuthenticationSuccess(request, response, authentication);
             this.clearCustomAuthenticationAttributes(request);
         }
+    }
+
+    /**
+     * What the Keycloak roles give in OpenELIS, in its own format: "openelis-<role of OpenELIS>", with
+     * "-<laboratory section>" or "-AllLabUnits" for the roles that OpenELIS gives per section. A Keycloak
+     * role with a name in this format gives exactly that.
+     */
+    private static List<GrantedAuthority> rightsOf(DefaultOAuth2User user) {
+        List<String> roles = user.getAttribute("roles");
+        Set<GrantedAuthority> rights = new LinkedHashSet<>();
+        for (String role : roles == null ? List.<String>of() : roles) {
+            for (String right : RIGHTS.getOrDefault(role, role.startsWith("openelis-") ? List.of(role) : List.of())) {
+                rights.add(new SimpleGrantedAuthority(right));
+            }
+        }
+        return new ArrayList<>(rights);
     }
 
     private void handleApiLogin(HttpServletRequest request, HttpServletResponse response) throws IOException {
