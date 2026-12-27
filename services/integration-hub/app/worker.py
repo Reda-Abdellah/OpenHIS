@@ -164,16 +164,17 @@ async def _send_lab_order(sr: dict) -> str:
     if (await openmrs.get_order(sr["id"]))["urgency"] == "STAT":
         sr = {**sr, "priority": "stat"}
     openmrs_id = sr["subject"]["reference"].split("/")[-1]
+    openmrs_patient = await openmrs.get_resource("Patient", openmrs_id)
     try:
-        patient_id = await openelis.get_linked_patient_id(openmrs_id)
+        patient = await openelis.get_linked_patient(openmrs_id)
     except LookupError:
         # Not among the patients polled lately, maybe: the retry will find it.
-        await _deliver_new("patients", await openmrs.get_resource("Patient", openmrs_id))
+        await _deliver_new("patients", openmrs_patient)
         raise
     requester = sr.get("requester", {}).get("reference", "")
     prescriber = await openmrs.get_resource(*requester.split("/")) \
         if requester.startswith("Practitioner/") else None
-    return await openelis.put_service_request(sr, patient_id, prescriber)
+    return await openelis.put_service_request(sr, patient, prescriber, openmrs_patient)
 
 
 async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:

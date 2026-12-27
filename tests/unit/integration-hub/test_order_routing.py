@@ -52,6 +52,62 @@ def test_the_prescriber_is_known_to_openelis(world, start):
     assert world.stored["ORDER-1"]["requester"] == world.tasks["ORDER-1"]["requester"] == signed
 
 
+# ── DEF-086: the hospital number ────────────────────────────────────────────
+
+NUMBER = "http://openelis-global.org/pat_subjectNumber"
+
+
+def numbers(world, link="PAT-1"):
+    """Of the OpenELIS patient linked to this one of OpenMRS."""
+    [patient] = [p for p in world.oe_patients if any(i["value"] == link for i in p["identifier"])]
+    return [i["value"] for i in patient["identifier"] if i["system"] == NUMBER]
+
+
+def without_number(world):
+    """OpenELIS had the patient before the hub gave it the number."""
+    world.oe_patients.append({
+        "resourceType": "Patient", "id": "oe-1", "meta": {"versionId": "4"}, "gender": "female",
+        "identifier": [{"system": "http://openelis-global.org/pat_stNumber", "value": "PAT-1"},
+                       {"system": "http://openelis-global.org/pat_nationalId", "value": "N-1"}]})
+    return world.oe_patients[-1]
+
+
+def test_an_order_gives_its_number_to_a_patient_already_in_openelis(world, start):
+    before = without_number(world)
+    start().poll()
+    assert numbers(world) == ["MRN-1"]
+    [after] = [p for p in world.oe_patients if p["id"] == "oe-1"]
+    assert after == {**before, "identifier": [
+        *before["identifier"], {"system": NUMBER, "value": "MRN-1"}]}
+    assert set(world.tasks) == {"ORDER-1"}
+
+
+def test_the_number_that_the_laboratory_typed_is_kept(world, start):
+    without_number(world)["identifier"].append({"system": NUMBER, "value": "LAB-7"})
+    start().poll()
+    assert numbers(world) == ["LAB-7"]
+    assert set(world.tasks) == {"ORDER-1"}
+
+
+def test_a_change_made_by_the_laboratory_meanwhile_is_not_undone(world, start, monkeypatch):
+    without_number(world)
+    hub = start()
+    read = hub.worker.openelis.get_linked_patient
+
+    async def then_changed(openmrs_id):
+        patient = await read(openmrs_id)
+        world.oe_patients[-1] = {**patient, "gender": "male", "meta": {"versionId": "5"}}
+        monkeypatch.setattr(hub.worker.openelis, "get_linked_patient", read)
+        return patient
+    monkeypatch.setattr(hub.worker.openelis, "get_linked_patient", then_changed)
+    hub.poll()
+    assert world.tasks == {} and numbers(world) == []
+    world.now += 20
+    hub.poll()
+    assert set(world.tasks) == {"ORDER-1"} and numbers(world) == ["MRN-1"]
+    assert [p["gender"] for p in world.oe_patients if p["id"] == "oe-1"] == ["male"]
+
+
 def test_an_order_that_openelis_rejects_is_reported_once(world, start):
     world.add_order("ORDER-2")
     hub = start()

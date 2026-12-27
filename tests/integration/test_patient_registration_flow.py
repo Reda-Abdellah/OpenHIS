@@ -64,7 +64,8 @@ class TestHubPatientSync:
     def test_hub_syncs_patient_to_openelis(self, hub_client):
         """
         A manual sync reads the patient from OpenMRS and creates it in
-        OpenELIS with the same FHIR payload, plus its OpenMRS id (DEF-043).
+        OpenELIS with the same FHIR payload, plus its OpenMRS id (DEF-043) and
+        its hospital number (DEF-086).
         """
         captured = {}
 
@@ -91,8 +92,9 @@ class TestHubPatientSync:
             hub_client.post("/api/atomfeed/trigger")
 
         link = {"system": "http://openelis-global.org/pat_stNumber", "value": "omrs-uuid-001"}
+        number = {"system": "http://openelis-global.org/pat_subjectNumber", "value": "INT001"}
         assert captured["body"] == {
-            **FHIR_PATIENT, "identifier": [*FHIR_PATIENT["identifier"], link]}
+            **FHIR_PATIENT, "identifier": [*FHIR_PATIENT["identifier"], link, number]}
 
 
 # ── RIS patient upsert from OpenMRS sync ────────────────────────────────────

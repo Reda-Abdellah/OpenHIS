@@ -13,6 +13,7 @@ import pytest
 OE    = "http://openelis-hub-test:9998/OpenELIS-Global/fhir"
 STORE = "http://oe-fhir-store:8080/fhir"
 LINK  = "http://openelis-global.org/pat_stNumber"
+NUMBER = "http://openelis-global.org/pat_subjectNumber"
 
 POLLED = {"resourceType": "Patient", "id": "omrs-1",
           "identifier": [{"type": {"text": "OpenMRS ID"}, "value": "100GEJ"}],
@@ -70,8 +71,24 @@ def test_openmrs_patient_is_created_with_the_link(oe):
     assert upsert(POLLED) == "oe-new"
     [body] = oe.written
     # The identifier without a system is what makes OpenELIS drop the record.
-    assert body["identifier"] == [{"system": LINK, "value": "omrs-1"}]
+    assert body["identifier"] == [{"system": LINK, "value": "omrs-1"},
+                                  {"system": NUMBER, "value": "100GEJ"}]
     assert body["name"] == POLLED["name"]
+
+
+@pytest.mark.parametrize("identifiers,number", [
+    ([{"use": "official", "value": "100GEJ"}, {"type": {"text": "Legacy ID"}, "value": "H-7/26"}],
+     "H-7/26"),                                                     # the one of the hospital
+    ([{"system": "urn:openhis:mrn", "value": "M-1"}], "M-1"),       # a patient of the MPI
+    ([{"value": "100 GEJ"}], None),
+    ([{"value": "N°12"}], None),
+])
+def test_the_laboratory_sees_the_hospital_number(oe, identifiers, number):
+    """DEF-086. OpenELIS could not save an order for a patient whose number has
+    other characters than letters, digits, - and /."""
+    upsert({**POLLED, "identifier": identifiers})
+    assert [i["value"] for i in oe.written[0]["identifier"] if i["system"] == NUMBER] == (
+        [number] if number else [])
 
 
 def test_mpi_patient_is_linked_by_its_openmrs_cross_reference(oe):
@@ -86,7 +103,8 @@ def test_patient_unknown_to_openmrs_gets_no_link(oe):
     patient = {"resourceType": "Patient", "gender": "female",
                "identifier": [{"system": "urn:openhis:mrn", "value": "M-1"}]}
     upsert(patient)
-    assert oe.written == [patient]
+    assert oe.written == [{**patient, "identifier": [
+        *patient["identifier"], {"system": NUMBER, "value": "M-1"}]}]
     assert not oe.search.called
 
 
