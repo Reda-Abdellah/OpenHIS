@@ -328,7 +328,7 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 | Protocol | Port | Service |
 |---|---|---|
 | DICOM C-STORE | `4242` | Orthanc — push DICOM from external modalities |
-| MLLP | `2575` | HL7 Gateway — **not host-published by default** (internal to the Docker network; HL7 v2 is cleartext PHI). Opt-in via `compose/overrides/mllp-public.yml` behind a firewall or TLS proxy — read the warning header in that file first |
+| MLLP | `2575` | HL7 Gateway — **closed to other computers by default** (HL7 v2 is cleartext PHI). To open it, set `OPENHIS_MLLP_PORT` in `.env`; read the warning in `.env.example` first |
 
 ---
 
