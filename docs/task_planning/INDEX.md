@@ -149,6 +149,7 @@
 | DEF-085 | The values of the laboratory results do not reach OpenMRS | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-result-values` |
 | DEF-086 | The laboratory does not see the hospital number of a patient | `FIXED 2026-12-27 — validated on a local stack` | `feat/laboratory-sees-mrn` |
 | DEF-087 | Laboratory results are lost when more than 50 are validated between two cycles of the hub | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-result-values` |
+| DEF-088 | The account of a patient opens the data of the staff: HL7 messages, search of the MPI, audit logs, configuration | `FIXED 2026-12-27 — validated on a local full stack`. Software that calls these routes needs the role `internal-sync` | `security/staff-roles` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

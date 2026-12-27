@@ -43,7 +43,7 @@ instance consumes from the sites, never the reverse for clinical workflows.
   `GET /fhir/Patient/$ihe-pix` (cross-reference query with `targetSystem`
   narrowing). This is precisely the standards-shaped surface a central MPI
   needs to answer "what is patient X called at site B?" — it exists today
-  and is JWT-gated via `require_token`.
+  and asks for a role: `internal-sync` for another site.
 - **Analytics as a universal sink.** The analytics service consumes *every*
   event type via the SDK `fallback_handler`
   ([`services/analytics/bus_consumer.py`](../../services/analytics/bus_consumer.py)),

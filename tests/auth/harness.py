@@ -292,7 +292,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
     ServiceSpec(
         name="admin",
         service_dir="admin",
-        protected_path="/api/config",            # require_token dependency
+        protected_path="/api/config",            # middleware + require_roles
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/admin.db",
             "ROOT_PATH": "",
@@ -342,7 +342,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
     ServiceSpec(
         name="hl7",
         service_dir="hl7",
-        protected_path="/api/messages",          # JWTMiddleware only
+        protected_path="/api/messages",          # middleware + require_roles
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/hl7.db",
             "ROOT_PATH": "",

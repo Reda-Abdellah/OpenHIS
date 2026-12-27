@@ -872,7 +872,7 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 
 **Plan:**
 
-1. **Acquire a token for admin calls.** Add a `_get_service_token()` helper that does client_credentials against Keycloak using the `opm`'s own SA client (create one if needed; can reuse `admin-cli` initially). Cache the token for its TTL. Attach `Authorization: Bearer <token>` to every `requests.get/put` in `opm config` and `opm status`.
+1. **Acquire a token for admin calls.** Add a `_get_service_token()` helper that does client_credentials against Keycloak using the `opm`'s own SA client (create one if needed; can reuse `admin-cli` initially), with the realm role `admin` (DEF-088). Cache the token for its TTL. Attach `Authorization: Bearer <token>` to every `requests.get/put` in `opm config` and `opm status`.
 2. **Upgrade health wait.** After `up -d --no-deps svc`, poll `docker inspect --format '{{.State.Health.Status}}' <container>` every 5s for up to 300s (configurable via `--timeout` flag). If it doesn't reach `healthy`, prompt to continue (current behavior) or abort.
 3. **Subprocess timeouts.** Every `subprocess.run` in `opm.py` and `nginx_gen.py` gets `timeout=60` (configurable per-call). On `subprocess.TimeoutExpired`, print a clear message and exit 2.
 4. Minor: `reload_nginx` in `nginx_gen.py` — add `timeout=10`.

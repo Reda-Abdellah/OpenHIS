@@ -16,6 +16,8 @@ The per-service probe paths live in ``harness.SERVICES`` — extend that
 catalog (e.g. with new RoleGate entries) as T-02/T-03/T-05/T-06 add role
 checks, so regressions are caught here automatically.
 """
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -122,3 +124,50 @@ def test_public_routes_need_no_token(service):
             f"{spec.name}: public route {path} must return 200 without a "
             f"token, got {resp.status_code}"
         )
+
+
+@pytest.mark.parametrize("name, method, path, roles", [
+    ("hl7", "GET", "/api/messages", ("clinician", "radiologist", "lab-tech", "internal-sync")),
+    ("hl7", "POST", "/api/send/adt", ("clinician", "radiologist", "lab-tech", "internal-sync")),
+    ("mpi", "GET", "/fhir/Patient", ("clinician", "radiologist", "lab-tech", "internal-sync")),
+    ("mpi", "GET", "/api/crossref", ("clinician", "radiologist", "lab-tech", "internal-sync")),
+    ("mpi", "POST", "/api/crossref", ("clinician", "internal-sync")),
+])
+def test_the_staff_and_the_services_keep_their_access(tmp_path, name, method, path, roles):
+    spec = next(s for s in harness.SERVICES if s.name == name)
+    with harness.isolated_service(spec.service_dir, env=spec.env(str(tmp_path)), init_db=spec.init_db) as app:
+        client = TestClient(app, raise_server_exceptions=False)
+        for role in (*roles, "admin"):
+            answer = client.request(method, path, json={}, headers=harness.auth_header([role]))
+            assert answer.status_code not in (401, 403), role
+
+
+# ── Which routes a patient's account can use (DEF-088) ───────────────────────
+
+# Pages, health and API documentation: open without a token.
+_PUBLIC = {"GET /", "GET /api/health", "GET /metrics", "GET /openapi.json",
+           "GET /docs", "GET /docs/oauth2-redirect", "GET /redoc"}
+# Nothing about a patient, and nothing to change. Everything else needs a role:
+# add a route here only if any account, patients included, may use it.
+_ANY_ACCOUNT = {
+    "admin": {"GET /api/announcements"},
+    "integration-hub": {"GET /api/registry", "GET /api/platform/status",
+                        "GET /api/atomfeed/status", "GET /fhir/metadata"},
+    # Its patients sign in with their number and birth date (test_patient_portal_session.py).
+    "patient-portal": {"POST /api/auth/login", "POST /api/auth/logout", "GET /{path:path}"},
+    # A development tool: its patients are invented.
+    "simulator": {"GET /api/presets", "GET /api/orthanc-status", "GET /api/jobs"},
+}
+
+
+@pytest.mark.parametrize("roles", [[], ["patient"]], ids=["no-role", "patient"])
+def test_an_account_that_is_not_staff_reaches_no_staff_route(service, roles):
+    spec, client = service
+    reached = set()
+    for route in client.app.routes:
+        for method in (getattr(route, "methods", None) or set()) - {"HEAD", "OPTIONS"}:
+            answer = client.request(method, re.sub(r"\{[^}]+\}", "1", route.path), json={},
+                                    headers=harness.auth_header(roles))
+            if answer.status_code not in (401, 403):
+                reached.add(f"{method} {route.path}")
+    assert reached - _PUBLIC - _ANY_ACCOUNT.get(spec.service_dir, set()) == set()

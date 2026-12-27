@@ -5,7 +5,8 @@ from database import get_db, row_to_dict, rows_to_list
 from openhis_sdk.auth import require_roles
 import results_out
 
-router = APIRouter(prefix="/api/messages", tags=["messages"])
+router = APIRouter(prefix="/api/messages", tags=["messages"], dependencies=[Depends(require_roles(
+    "clinician", "radiologist", "lab-tech", "admin", "internal-sync"))])
 
 
 @router.get("")

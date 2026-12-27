@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db, rows_to_list, row_to_dict
-from openhis_sdk.auth import require_token
+from openhis_sdk.auth import require_roles
 import bus
 
 log = logging.getLogger("mpi.crossref")
@@ -20,7 +20,8 @@ class XRefCreate(BaseModel):
     assigning_authority: Optional[str] = None
 
 
-@router.get("", dependencies=[Depends(require_token)])
+@router.get("", dependencies=[Depends(require_roles(
+    "clinician", "radiologist", "lab-tech", "admin", "internal-sync"))])
 def list_xrefs(master_id: Optional[str] = None, system: Optional[str] = None):
     clauses, params = [], []
     if master_id: clauses.append("master_id=?"); params.append(master_id)
@@ -32,7 +33,8 @@ def list_xrefs(master_id: Optional[str] = None, system: Optional[str] = None):
         ).fetchall())
 
 
-@router.post("", status_code=201, dependencies=[Depends(require_token)])
+@router.post("", status_code=201, dependencies=[Depends(require_roles(
+    "clinician", "admin", "internal-sync"))])
 def create_xref(body: XRefCreate):
     with get_db() as db:
         if not db.execute(
@@ -76,7 +78,7 @@ def create_xref(body: XRefCreate):
     return created
 
 
-@router.delete("/{xref_id}", status_code=204, dependencies=[Depends(require_token)])
+@router.delete("/{xref_id}", status_code=204, dependencies=[Depends(require_roles("clinician", "admin"))])
 def delete_xref(xref_id: int):
     with get_db() as db:
         if not db.execute(

@@ -14,7 +14,7 @@ import asyncio, datetime, json, time
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from jwt_auth import require_token
+from jwt_auth import require_roles
 from database import get_db, rows_to_list, row_to_dict, audit
 
 router = APIRouter(prefix="/api/registry", tags=["registry"])
@@ -99,7 +99,7 @@ def _update_status(name: str, status: str):
 # ── Routes ────────────────────────────────────────────────────────────────────
 
 @router.get("")
-async def list_services(_: dict = Depends(require_token)):
+async def list_services(_: dict = Depends(require_roles("admin"))):
     with get_db() as db:
         rows = rows_to_list(
             db.execute("SELECT * FROM service_registry ORDER BY profile, name").fetchall()
@@ -119,7 +119,7 @@ async def list_services(_: dict = Depends(require_token)):
 
 
 @router.get("/{name}")
-async def get_service(name: str, _: dict = Depends(require_token)):
+async def get_service(name: str, _: dict = Depends(require_roles("admin"))):
     with get_db() as db:
         row = row_to_dict(
             db.execute("SELECT * FROM service_registry WHERE name=?", (name,)).fetchone()
@@ -132,7 +132,7 @@ async def get_service(name: str, _: dict = Depends(require_token)):
 
 
 @router.post("", status_code=201)
-async def register_service(entry: ServiceEntry, claims: dict = Depends(require_token)):
+async def register_service(entry: ServiceEntry, claims: dict = Depends(require_roles("admin"))):
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with get_db() as db:
         db.execute(
@@ -156,7 +156,7 @@ async def register_service(entry: ServiceEntry, claims: dict = Depends(require_t
 
 
 @router.delete("/{name}", status_code=200)
-async def deregister_service(name: str, claims: dict = Depends(require_token)):
+async def deregister_service(name: str, claims: dict = Depends(require_roles("admin"))):
     with get_db() as db:
         db.execute("DELETE FROM service_registry WHERE name=?", (name,))
     audit(claims.get("preferred_username", "unknown"), "service-deregistered",

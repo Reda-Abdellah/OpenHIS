@@ -495,3 +495,15 @@ def test_s4_24_a_deactivated_user_is_out(browser, staff, admin_api, needs, start
         time.sleep(0.5)
     assert not signed_in(cookies[leaver])
     assert signed_in(cookies[colleague])
+
+
+# ── A patient's account (DEF-088) ────────────────────────────────────────────
+
+@pytest.mark.parametrize("route", [
+    "/hl7/api/messages", "/mpi/api/crossref", "/mpi/fhir/Patient?identifier=any",
+    "/integration-hub/api/audit", "/admin/api/audit", "/admin/api/config",
+])
+def test_s4_25_a_patient_account_reads_no_staff_data(patient_token, admin_token, route):
+    def status(token: str) -> int:
+        return httpx.get(f"{PORTAL}{route}", headers={"Authorization": f"Bearer {token}"}, timeout=10).status_code
+    assert (status(patient_token), status(admin_token)) == (403, 200)
