@@ -129,6 +129,33 @@ def _covered(volume: str, plan: str) -> bool:
     return f"openhis_{volume}:" in plan or f"volume {volume} covered" in plan
 
 
+# ── Rights of the backups (DEF-081) ───────────────────────────────────────────
+
+#: Answers every question of backup.sh, so that it writes each file for real.
+FAKE_DOCKER = "#!/bin/sh\necho '1 rdb_bgsave_in_progress:0'\n"
+
+
+@pytest.mark.parametrize("mode", [[], ["--cold", "--keycloak-export"]])
+def test_no_other_account_can_read_a_backup(tmp_path: Path, mode: list[str]) -> None:
+    (tmp_path / "bin").mkdir()
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(FAKE_DOCKER)
+    docker.chmod(0o755)
+    backups = tmp_path / "backups"
+    proc = subprocess.run(
+        # The rights a server gives to new files: readable by every account.
+        ["bash", "-c", 'umask 022; exec bash "$@"', "_", str(BACKUP_SH), "--all-profiles", *mode],
+        capture_output=True, text=True, cwd=REPO_ROOT, timeout=60,
+        env={**os.environ, "PATH": f"{docker.parent}:{os.environ['PATH']}",
+             "BACKUP_DIR": str(backups)},
+    )
+    assert proc.returncode == 0, proc.stderr
+    written = [backups, *backups.rglob("*")]
+    assert "manifest.json" in {path.name for path in written}
+    open_to_others = [str(p.relative_to(tmp_path)) for p in written if p.stat().st_mode & 0o077]
+    assert not open_to_others
+
+
 # ── Static checks ─────────────────────────────────────────────────────────────
 
 def test_scripts_are_executable() -> None:
