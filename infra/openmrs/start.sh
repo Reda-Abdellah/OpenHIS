@@ -6,12 +6,17 @@
 # the modules after that: every sign-in then answers 404 until the next start.
 URL=http://localhost:8080/openmrs
 
-/openmrs/startup.sh & pid=$!
-until curl -sf -o /dev/null "$URL/health/started"; do
-  kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit; }
-  sleep 5
-done
-cp /openhis/close-sessions.jsp /usr/local/tomcat/webapps/openmrs/
+start() {
+  /openmrs/startup.sh & pid=$!
+  until curl -sf -o /dev/null "$URL/health/started"; do
+    kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit; }
+    sleep 5
+  done
+  # After each start: Tomcat unpacks OpenMRS again, which removes the page.
+  cp /openhis/close-sessions.jsp /usr/local/tomcat/webapps/openmrs/
+}
+
+start
 
 if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/oauth2login")" = 404 ]; then
   echo "OpenHIS: the sign-in page is missing after the installation, starting OpenMRS once more."
@@ -20,6 +25,6 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/oauth2login")" = 404 ]; the
     [ "$(cat "/proc/$child/comm")" = java ] && kill "$child"
   done
   wait "$pid"
-  /openmrs/startup.sh & pid=$!
+  start
 fi
 wait "$pid"

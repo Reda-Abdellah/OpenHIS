@@ -41,6 +41,7 @@ def run(tmp_path):
         esac""")
         script = SCRIPT.read_text().replace("/openmrs/startup.sh", str(startup_sh))
         script = script.replace("/openhis/", f"{SCRIPT.parent}/").replace(WEBAPP, f"{tmp_path}/")
+        script = script.replace("sleep 5", "sleep 0.1")
         result = subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=30,
             env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
@@ -64,6 +65,17 @@ def test_openmrs_is_started_once_when_the_sign_in_page_is_there(run, tmp_path):
     assert (result.returncode, starts) == (0, 1)
     # the page that ends the sessions of a deactivated user (DEF-075)
     assert (tmp_path / "close-sessions.jsp").exists()
+
+
+def test_the_page_that_ends_sessions_is_there_after_the_second_start(run, tmp_path):
+    """DEF-075: Tomcat unpacks OpenMRS again at each start, which removes the page."""
+    up, page = tmp_path / "up", tmp_path / "close-sessions.jsp"
+    result, starts = run(startup=f"""rm -f {page}; touch {up}
+        [ $(wc -l < {tmp_path}/starts) = 1 ] || {{ sleep 1; exit 0; }}
+        {run.java} & sleep 0.3; wait $!; rm {up}""",
+                         started=f"[ -e {up} ]; exit", page="sleep 0.5; printf 404")
+    assert (result.returncode, starts) == (0, 2)
+    assert page.exists()
 
 
 def test_a_failed_start_stops_the_container(run):
