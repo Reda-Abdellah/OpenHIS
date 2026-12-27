@@ -38,12 +38,12 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- `compose/overrides/production.yml` is removed: Keycloak runs in production mode on every installation (DEF-078). Remove this file from your own commands; `make up` is enough
 - Compose refuses to start without `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `opm demo-render` generates one (DEF-076)
 - opm: `opm render-infra` and `opm set-address` refuse an `.env` that still holds `CHANGE_ME_BEFORE_DEPLOY` (DEF-076)
 - admin: `DELETE /api/identity/users/{id}` answers 404 for an unknown user (previously 503), and 503 when the user is disabled but the event bus does not answer (previously 200) (DEF-075)
 - admin: `POST /api/identity/users` no longer answers `provisioned`; OpenMRS and OpenELIS create the account at the first sign-in (DEF-074)
 - nginx: with an `https://` public address, requests for any other address are redirected to it, except `http://localhost` (DEF-047)
-- `compose/overrides/production.yml` requires `OPENHIS_PUBLIC_URL` instead of `KEYCLOAK_HOSTNAME` (DEF-047)
 - analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
 - analytics: `OPENMRS_URL` and `OPENELIS_URL` are no longer read; new optional `INTEGRATION_HUB_URL` and `OPENHIS_PROFILES`
 - integration-hub: event `imaging_order.routed`, published for each imaging order of OpenMRS and consumed by the RIS (DEF-051)
@@ -67,7 +67,8 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
-- DEF-077: `compose/overrides/production.yml` no longer stops Orthanc. `infra/orthanc/orthanc.production.json`, whose password no service could send, is removed
+- DEF-078: `make up` and `opm up` no longer put Keycloak back in development mode. **Existing sites:** `make up` recreates Keycloak: users and passwords are kept, everybody signs in again
+- DEF-077: the production mode no longer stops Orthanc. `infra/orthanc/orthanc.production.json`, whose password no service could send, is removed
 - **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see the note above
 - DEF-075: disabling a user in the dashboard ends the sessions open in OpenMRS and OpenELIS at once; the user could go on working there. **Existing sites:** `make up` recreates both applications
 - **Security** — DEF-074: any Keycloak account, even a `patient`, could sign in to OpenELIS and read every patient. OpenELIS now lets in `admin`, `lab-tech` and `clinician` only
@@ -123,7 +124,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - DEF-054: a laboratory result is filed in OpenMRS under the patient it is about. When that patient is not certain, it is audited as failed and retried; it used to be filed under nobody and audited "ok"
 - DEF-055: patients registered in OpenMRS reach the MPI, under the MRN of the hospital when they have one. **Existing sites** must delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once to announce the patients already registered
 - DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report
-- DEF-046: Keycloak starts with `compose/overrides/production.yml`
+- DEF-046: Keycloak starts in production mode
 - DEF-043: the patient portal shows lab results and imaging reports, including corrected ones with their addenda. **Existing sites must add the `patient-context` realm role by hand** and give it to `service-account-patient-portal-sa`; see the defect report, also for the patients already registered
 - DEF-049: the analytics dashboard shows "Unavailable" instead of 0 when a source cannot be read, reads its sources again, and opens for signed-in staff instead of answering 401, CSV downloads included. AI jobs store their duration (existing sites must create the realm role `platform-counts` and give it to `service-account-analytics-sa`)
 - DEF-053: laboratory results read by the hub, the patient portal and the dashboard survive a restart; the OpenELIS FHIR store uses the shared Postgres instead of memory
