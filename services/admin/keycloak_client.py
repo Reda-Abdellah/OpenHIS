@@ -23,6 +23,15 @@ CLIENT_SECRET   = os.environ.get("KEYCLOAK_CLIENT_SECRET", "")
 _token_cache: dict = {"token": None, "expires_at": 0}
 
 
+class UserRefused(Exception):
+    """Keycloak does not accept the new user. The message is its reason."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        reason = response.json()
+        super().__init__(": ".join(reason[k] for k in ("field", "errorMessage") if k in reason))
+        self.status_code = response.status_code
+
+
 async def _admin_token() -> str:
     """Obtain or refresh a Keycloak admin token via client_credentials."""
     if time.time() < _token_cache["expires_at"] - 30:
@@ -59,6 +68,8 @@ async def create_user(body) -> str:
     }
     async with httpx.AsyncClient(timeout=10.0) as c:
         r = await c.post(f"{KC_ADMIN_URL}/users", json=payload, headers=hdrs)
+        if r.status_code in (400, 409):
+            raise UserRefused(r)
         r.raise_for_status()
         # Keycloak returns 201 with Location header containing the new user ID
         location = r.headers.get("Location", "")
@@ -107,7 +118,10 @@ async def set_roles(user_id: str, roles: list[str]) -> None:
 
 
 async def disable_user(user_id: str) -> None:
-    """Disable a Keycloak user (all active sessions are immediately rejected)."""
+    """Disable a Keycloak user and end the open sessions.
+
+    An access token already given stays valid until it expires (5 minutes).
+    """
     hdrs = await _headers()
     async with httpx.AsyncClient(timeout=10.0) as c:
         r = await c.put(
@@ -115,17 +129,19 @@ async def disable_user(user_id: str) -> None:
             json={"enabled": False}, headers=hdrs,
         )
         r.raise_for_status()
-        # Invalidate all active sessions for this user
-        await c.delete(
-            f"{KC_ADMIN_URL}/users/{user_id}/sessions", headers=hdrs
-        )
+        r = await c.post(f"{KC_ADMIN_URL}/users/{user_id}/logout", headers=hdrs)
+        r.raise_for_status()
 
 
 async def get_user(user_id: str) -> Optional[dict]:
+    """The Keycloak user, with the roles it was given in "roles"."""
     hdrs = await _headers()
     async with httpx.AsyncClient(timeout=10.0) as c:
         r = await c.get(f"{KC_ADMIN_URL}/users/{user_id}", headers=hdrs)
         if r.status_code == 404:
             return None
         r.raise_for_status()
-        return r.json()
+        roles = await c.get(f"{KC_ADMIN_URL}/users/{user_id}/role-mappings/realm", headers=hdrs)
+        roles.raise_for_status()
+        return {**r.json(), "roles": [role["name"] for role in roles.json()
+                                        if not role["name"].startswith("default-roles-")]}
