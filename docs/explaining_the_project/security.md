@@ -75,6 +75,9 @@ above covers what *you* still have to do per deployment:
   values. The rendered realm is gitignored: fresh clones must run
   `opm init` (or `opm demo-render` for throwaway dev values) before the
   first `make up`.
+- **No default password for the Keycloak console** — Compose refuses to start
+  without `KEYCLOAK_ADMIN_PASSWORD`, and `opm render-infra` refuses an `.env`
+  that still holds `CHANGE_ME_BEFORE_DEPLOY`.
 - **`/metrics` exposure model** — every native service serves a JWT-exempt
   Prometheus `GET /metrics`, but nginx returns 404 for it externally;
   scraping only works from inside the compose network

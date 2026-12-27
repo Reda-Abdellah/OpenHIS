@@ -21,6 +21,9 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 `KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`:
 `OPENHIS_PUBLIC_URL` replaces both.
 
+**The Keycloak console of an existing site may still open with `admin` / `admin`**,
+whatever `.env` says: see DEF-076 in the same registry for the command that changes it.
+
 ### Added
 - integration-hub: subscribes to `identity.user-disabled`, which now carries the `username`, and ends the sessions of that user in OpenMRS and OpenELIS; new audit events `sessions_closed` and `sessions_not_closed` (DEF-075)
 - opm: `opm init --public-url` and `opm set-address` choose the address users type in their browser, `https://<name or IPv4 address>` or `http://localhost`. It is kept in `OPENHIS_PUBLIC_URL`; nginx serves HTTPS itself, with a self-signed certificate if the site has none in `infra/ssl/` (DEF-047)
@@ -35,6 +38,8 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- Compose refuses to start without `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `opm demo-render` generates one (DEF-076)
+- opm: `opm render-infra` and `opm set-address` refuse an `.env` that still holds `CHANGE_ME_BEFORE_DEPLOY` (DEF-076)
 - admin: `DELETE /api/identity/users/{id}` answers 404 for an unknown user (previously 503), and 503 when the user is disabled but the event bus does not answer (previously 200) (DEF-075)
 - admin: `POST /api/identity/users` no longer answers `provisioned`; OpenMRS and OpenELIS create the account at the first sign-in (DEF-074)
 - nginx: with an `https://` public address, requests for any other address are redirected to it, except `http://localhost` (DEF-047)
@@ -62,6 +67,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see the note above
 - DEF-075: disabling a user in the dashboard ends the sessions open in OpenMRS and OpenELIS at once; the user could go on working there. **Existing sites:** `make up` recreates both applications
 - **Security** — DEF-074: any Keycloak account, even a `patient`, could sign in to OpenELIS and read every patient. OpenELIS now lets in `admin`, `lab-tech` and `clinician` only
 - DEF-074: the Keycloak roles give the rights in OpenMRS and OpenELIS, at each sign-in: a new `clinician` or `lab-tech` can work at once. OpenMRS opens its current interface after the sign-in, no longer the old one. **Existing sites:** give the staff their Keycloak roles, then follow DEF-074 in the [defect registry](docs/task_planning/test-defect-report-2026-04-14.md); the rights given by hand in OpenMRS are replaced

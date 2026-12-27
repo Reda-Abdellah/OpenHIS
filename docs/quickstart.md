@@ -98,8 +98,9 @@ variables d'environnement `OPENHIS_POSTGRES_PASS`, `OPENHIS_ADMIN_PASS`,
 `--postgres-pass`, `--admin-pass`, `--keycloak-pass`, `--keycloak-secret`).
 
 > **Alternative manuelle** : `cp .env.example .env` puis édition à la main.
-> Dans ce cas vous DEVEZ remplacer toutes les valeurs
-> `CHANGE_ME_BEFORE_DEPLOY` vous-même — `opm init` est la voie sûre.
+> Dans ce cas vous DEVEZ remplir `KEYCLOAK_ADMIN_PASSWORD` et remplacer toutes
+> les valeurs `CHANGE_ME_BEFORE_DEPLOY` vous-même, puis lancer
+> `opm render-infra` et `opm nginx` — `opm init` est la voie sûre.
 
 ### L'adresse de la plateforme
 

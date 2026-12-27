@@ -273,6 +273,15 @@ def _validate_env_file(path: Path) -> list[str]:
     return problems
 
 
+def _refuse_sentinels(env: dict) -> None:
+    """Exit if a value of .env.example was left as is: it is public."""
+    unchanged = [key for key, value in env.items() if value == _CHANGEME_SENTINEL]
+    if unchanged:
+        click.echo(f"  ERROR: still {_CHANGEME_SENTINEL} in .env: {', '.join(unchanged)}.\n"
+                   "  Give each one a value of its own.", err=True)
+        sys.exit(1)
+
+
 @cli.command()
 @click.option("--non-interactive", is_flag=True,
               help="No prompts: secrets come from flags/env vars or --auto-generate; "
@@ -459,6 +468,7 @@ def set_address(address: str):
     if not env:
         click.echo(f"  ERROR: {ENV_FILE} not found — run `opm init` first.", err=True)
         sys.exit(1)
+    _refuse_sentinels(env)
     url = _checked_public_url(address)
     settings = _address_settings(url, env)
 
@@ -789,15 +799,20 @@ def nginx(reload: bool, dry_run: bool):
 @click.option("--out-dir", type=click.Path(file_okay=False, path_type=Path), default=None,
               help="Write rendered files under this directory instead of infra/ (testing).")
 def render_infra(validate: bool, env_file: Optional[Path], out_dir: Optional[Path]):
-    """Render infra/**/*.j2 secret templates (except nginx) from .env values."""
+    """Render infra/**/*.j2 secret templates (except nginx) from .env values.
+
+    Refused while a value of .env is still CHANGE_ME_BEFORE_DEPLOY.
+    """
     source = env_file if env_file is not None else ENV_FILE
     if not source.exists():
         click.echo(f"  ERROR: {source} not found — run `opm init` first.", err=True)
         sys.exit(1)
+    env = _read_env(source)
+    _refuse_sentinels(env)
 
     try:
         outputs = render_templates(
-            _read_env(source), out_root=out_dir, write=not validate
+            env, out_root=out_dir, write=not validate
         )
     except InfraRenderError as exc:
         click.echo(f"  ERROR: {exc}", err=True)
@@ -833,6 +848,12 @@ def demo_render(out_dir: Optional[Path]):
                 err=True,
             )
             sys.exit(1)
+        if env.get("KEYCLOAK_ADMIN_PASSWORD", "") in ("", _CHANGEME_SENTINEL):
+            # Compose has no default for it. Not from the layout of .env.example:
+            # its other values would contradict the demo realm.
+            ENV_FILE.touch(mode=0o600)
+            _write_env({"KEYCLOAK_ADMIN_PASSWORD": _generate_secret()})
+            click.echo(f"  Wrote KEYCLOAK_ADMIN_PASSWORD (Keycloak console, user admin) in {ENV_FILE}")
     try:
         outputs = render_templates(
             {**DEV_DEFAULTS, PUBLIC_URL_KEY: _read_env().get(PUBLIC_URL_KEY, "")},
