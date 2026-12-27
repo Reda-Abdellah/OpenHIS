@@ -11,7 +11,8 @@
   },
   "depends_on": ["postgres", "keycloak", "redis"],
   "env": {
-    "required": ["KEYCLOAK_URL", "REDIS_URL"]
+    "required": ["KEYCLOAK_URL", "REDIS_URL"],
+    "optional": ["AUDIT_RETENTION_DAYS"]
   },
   "description": "Management plane: users, config, service registry, announcements, live event stream."
 }

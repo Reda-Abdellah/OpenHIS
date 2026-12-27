@@ -2,10 +2,23 @@
 
 How long OpenHIS keeps data, and what each site has to do itself.
 
-**OpenHIS deletes no patient data and no audit log.** It has no setting for a retention
-period and no archival job: see T-21 in the
-[remediation plan](../task_planning/REMEDIATION_PLAN.md). Follow the size of the volumes, and
-apply the rules of your country with the tools of each application.
+**OpenHIS deletes no patient data, and no audit log unless you ask for it.** Follow the size of
+the volumes, and apply the rules of your country with the tools of each application.
+
+## Audit logs
+
+By default the three audit logs of the table below are kept for ever. To limit them, write the
+number of days in `.env`, then run `make up`:
+
+```
+AUDIT_RETENTION_DAYS=2190     # 6 years
+```
+
+- The integration-hub, the MPI and the administration delete the older rows at their start, then
+  once a day. Each deletion leaves a row in the log, with the number of rows and the date.
+- **It is final.** Make a backup before you set or lower the value. The backups keep the old rows.
+- The files do not get smaller: the free space is used again.
+- A value that is not a number of days stops these three services, and their log says why.
 
 ## Minimum retention
 
@@ -20,9 +33,10 @@ apply the rules of your country with the tools of each application.
 | Data | Where | How long |
 |---|---|---|
 | Medical records, laboratory, stock, images | OpenMRS, OpenELIS, Odoo, Orthanc | until someone deletes them there |
-| Patients of the MPI, their audit log | PostgreSQL (`pg-data`) | no limit |
-| Audit log of the exchanges between systems | SQLite (`hub-audit`) | no limit |
-| Audit log of the administration | SQLite (`admin-data`) | no limit |
+| Patients of the MPI | PostgreSQL (`pg-data`) | no limit |
+| Audit log of the MPI | PostgreSQL (`pg-data`) | `AUDIT_RETENTION_DAYS`, no limit by default |
+| Audit log of the exchanges between systems | SQLite (`hub-audit`) | `AUDIT_RETENTION_DAYS`, no limit by default |
+| Audit log of the administration | SQLite (`admin-data`) | `AUDIT_RETENTION_DAYS`, no limit by default |
 | HL7 messages, with their content | SQLite (`hl7-data`) | no limit |
 | Imaging orders and reports | SQLite (`ris-data`) | no limit |
 | AI jobs and their files, images included | `ai-controller-db`, `ai-jobs` | no limit; deleting a job leaves its files |

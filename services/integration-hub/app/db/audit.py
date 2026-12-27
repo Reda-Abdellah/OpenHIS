@@ -61,6 +61,20 @@ async def log_event(
         pass  # Audit failure must never break the sync path
 
 
+async def delete_before(date: datetime) -> int:
+    """Delete the rows older than a date; returns how many. A row about it stays in the log."""
+    async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
+        deleted = (await db.execute("DELETE FROM audit_events WHERE ts < ?", (date.isoformat(),))).rowcount
+        if deleted:
+            await db.execute(
+                "INSERT INTO audit_events (ts, event_type, status, detail) VALUES (?,?,?,?)",
+                (datetime.now(timezone.utc).isoformat(), "audit_pruned", "ok",
+                 f"{deleted} row(s) before {date:%Y-%m-%d %H:%M} UTC"),
+            )
+        await db.commit()
+    return deleted
+
+
 async def query_events(
     limit: int = 100,
     offset: int = 0,

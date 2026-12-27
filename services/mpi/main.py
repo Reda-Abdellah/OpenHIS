@@ -3,10 +3,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
-from database import init_db, get_db
+from database import init_db, get_db, delete_audit_before
 from routers import patients, crossref, matching, sync, audit, fhir
 import bus_consumer
 from openhis_sdk.logging import configure
+from openhis_sdk.retention import audit_retention_days, prune_audit_log
 
 configure("mpi")
 log = logging.getLogger("mpi")
@@ -36,14 +37,19 @@ def _check_env() -> None:
 async def lifespan(app: FastAPI):
     _check_env()
     init_db()
-    task = asyncio.create_task(bus_consumer.consume_loop())
+    tasks = [
+        asyncio.create_task(prune_audit_log(
+            audit_retention_days(), lambda date: asyncio.to_thread(delete_audit_before, date))),
+        asyncio.create_task(bus_consumer.consume_loop()),
+    ]
     log.info("MPI v1.0 ready")
     yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 from openhis_sdk.auth import JWTMiddleware
