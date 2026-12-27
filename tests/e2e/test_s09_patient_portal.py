@@ -34,7 +34,7 @@ import uuid
 import httpx
 import pytest
 
-from tests.e2e.conftest import PORTAL
+from .conftest import PORTAL
 
 
 pytestmark = pytest.mark.e2e

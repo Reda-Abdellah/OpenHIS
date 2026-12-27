@@ -394,7 +394,9 @@ def test_no_name_mrn_or_value_in_logs_and_audit(hub, openmrs, world, caplog):
     openmrs.patients["MRN-1"] = ["pat-uuid-1"]
     openmrs.refuse_value = 7.9
     poll(hub, world, 20)
-    text = caplog.text + json.dumps(hub.rows(), ensure_ascii=False)
+    # Without "ts": the microseconds of a date can contain "7.9".
+    rows = [{k: v for k, v in row.items() if k != "ts"} for row in hub.rows()]
+    text = caplog.text + json.dumps(rows, ensure_ascii=False)
     assert "718-7" in text
     for secret in ("TESTNAME", "Awa", "MRN-1", "7.9", "1990"):
         assert secret not in text
