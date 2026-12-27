@@ -33,9 +33,8 @@ Here is the full OpenHIS to-do list, organized by objective with granular tasks.
 
 **1.4 — Harden Keycloak for non-dev deployments**
 
-- [ ] Replace `start-dev` with `start` in the Keycloak `docker-compose` command for the `production` compose override
-- [ ] Create `compose/overrides/production.yml` that replaces dev-mode defaults (Keycloak, Postgres passwords, `ssl_required`)
-- [ ] Document the `production.yml` override in the README with a clear "DO NOT use base stack in production" callout
+- [x] Replace `start-dev` with `start` in the Keycloak `docker-compose` command (DEF-078: on every installation)
+- [x] ~~Create and document `compose/overrides/production.yml`~~ — removed by DEF-078: the base stack is the one to use in production
 
 ***
 

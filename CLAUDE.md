@@ -174,9 +174,8 @@ service and silently breaking another.
 - **Never name a module `token.py`** (or any stdlib name) in a service —
   it shadows the stdlib via `tokenize` and poisons imports; use
   `sa_token.py`.
-- Keycloak runs `start-dev` by default — production uses
-  `compose/overrides/production.yml`. `DEV_MODE=true` requires
-  `ENV=development` (SDK exits otherwise).
+- Keycloak always runs in production mode (`start`): there is no separate file
+  for production. `DEV_MODE=true` requires `ENV=development` (SDK exits otherwise).
 - MLLP 2575 is internal-only (re-expose via `overrides/mllp-public.yml`).
   `/metrics` is JWT-exempt but nginx blocks it externally — scrape from
   inside the compose network.

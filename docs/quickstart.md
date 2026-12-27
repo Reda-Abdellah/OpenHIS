@@ -258,20 +258,11 @@ manifeste sha256 — détails dans `scripts/README.md`.
 
 ## 7. Passage en production
 
-La pile par défaut est une pile de **développement** (Keycloak en
-`start-dev`). Avant toute donnée patient réelle :
+Il n'y a pas de mode à activer : `make up` démarre la même pile pour un essai et
+pour un hôpital. Avant toute donnée patient réelle :
 
-1. **Appliquer la surcouche production** — Keycloak en mode `start` + TLS,
-   suppression des ports de débogage :
-
-   ```bash
-   docker compose -f compose/base.yml \
-     -f compose/overrides/production.yml up -d
-   ```
-
-   Elle exige une [adresse `https://`](#ladresse-de-la-plateforme) et son
-   certificat. Relancez-la après chaque `make up`, qui remet Keycloak en mode
-   développement.
+1. **Adresse** — donnez à la plateforme son
+   [adresse `https://`](#ladresse-de-la-plateforme).
 
 2. **Certificat TLS** — remplacez le certificat auto-signé de `infra/ssl/` par
    un certificat émis par une AC ou par l'autorité de l'hôpital.
