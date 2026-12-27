@@ -14,6 +14,10 @@ x-openhis:
     - { path: /analytics/,      upstream: "analytics:8008" }
     - { path: /patient-portal/, upstream: "patient-portal:8010" }
 
+x-logs: &logs
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+
 networks:
   openhis-net:
     driver: bridge
@@ -30,6 +34,7 @@ services:
       context: ${PWD}
       dockerfile: services/analytics/Dockerfile
     environment:
+      <<: *logs
       DB_PATH: /data/analytics.db
       # OpenMRS and OpenELIS numbers come from the hub (/api/context/counts).
       INTEGRATION_HUB_URL: http://integration-hub:8012
@@ -63,6 +68,7 @@ services:
       context: ${PWD}
       dockerfile: services/patient-portal/Dockerfile
     environment:
+      <<: *logs
       DB_PATH: /data/portal.db
       OPENMRS_URL: http://openmrs:8080
       # Lab results and imaging are read through the hub (DEF-043).

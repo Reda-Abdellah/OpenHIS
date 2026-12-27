@@ -7,20 +7,24 @@ clinical environment with real patient data.
 
 ### Credentials
 
-- [ ] Replace ALL `CHANGEME_BEFORE_DEPLOY` values in `.env`
+- [ ] Replace ALL `CHANGE_ME_BEFORE_DEPLOY` values in `.env` (`opm init` does it)
 - [ ] Use strong, unique passwords for Postgres, Keycloak admin, and the
       OpenHIS admin user (min 20 chars, mixed case + digits + symbols)
-- [ ] Rotate the `SECRET_KEY` and `JWT_SECRET` values
 - [ ] Verify `.gitignore` contains `.env` and `.env.*`
 
 ### Keycloak
 
-- [ ] Set `KC_DB` to `postgres` (not the default H2 file store)
-- [ ] Enable `ssl-required: all` in the realm settings
+- [ ] Back up the volume `keycloak-data` (`make backup`): Keycloak keeps the accounts there, in
+      an embedded H2 database that its documentation does not recommend in production
+- [ ] Leave "Require SSL" on "External requests" in the realm settings. With "All requests",
+      no service can sign in any more: they reach Keycloak over HTTP inside the Docker network
+- [ ] The console is at `/keycloak/admin/` on the address of the platform: whoever reaches the
+      platform can try a password there. Use a strong one, with a second factor
 
 ### MLLP / HL7
 
-- [ ] Set `MLLP_TLS_CERT` and `MLLP_TLS_KEY` to valid certificate paths
+- [ ] Do not send HL7 messages across a network that you do not control: the port 2575 has no
+      encryption and no password, and no setting adds them. Use a VPN or a TLS proxy (stunnel)
 - [ ] Configure `MLLP_MAX_MSG_BYTES` (default: 1048576 — 1 MB)
 - [ ] If you set `OPENHIS_MLLP_PORT`, let only the known HL7 senders reach this port,
       with a firewall outside this server (ufw does not filter the ports of Docker)
@@ -30,7 +34,7 @@ clinical environment with real patient data.
 ### Redis
 
 - [ ] Ensure `infra/redis/redis.conf` has `appendonly yes`
-- [ ] Set `requirepass` in `redis.conf` and update `REDIS_URL` in `.env`
+- [ ] Set `REDIS_PASSWORD` in `.env`: the server and every service use it
 - [ ] Do not expose Redis port 6379 outside the Docker network
 
 ### TLS / Network
@@ -42,15 +46,23 @@ clinical environment with real patient data.
 - [ ] Restrict the Docker network to the hospital intranet / VPN
 - [ ] Give an account on the server to its administrators only: from there, Orthanc
       answers without a password (nginx protects it from everyone else)
-- [ ] Do not expose Keycloak admin console (port 9000) externally
 - [ ] Enable Postgres `ssl = on` and provide `sslcert`/`sslkey`
 
 ### Audit
 
-- [ ] Verify `openhis.audit` Redis stream is being written to
-- [ ] Configure `AUDIT_RETENTION_DAYS` (regulatory default: 6 years HIPAA,
-      varies EU)
-- [ ] Confirm Admin UI audit log view shows events from all services
+There is no common audit log. Each of these keeps its own, and nothing deletes them
+(see [data-retention.md](data-retention.md)):
+
+- [ ] the exchanges between systems: `/integration-hub/api/audit`
+- [ ] the changes to the patients of the MPI: *Audit* in the page of the MPI
+- [ ] the administration, users included: *Audit* in the admin page
+- [ ] the sign-ins: turn on *Realm settings → Events* in the Keycloak console
+- [ ] the clinical applications: OpenMRS, OpenELIS and Odoo have their own logs
+
+### Imaging
+
+- [ ] Set `ENV=production` in `.env`: the DICOM simulator, with which administrators and
+      radiologists can write invented images in Orthanc, then refuses to start
 
 ## What the platform already enforces (2026-06 hardening wave)
 
