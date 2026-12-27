@@ -39,8 +39,8 @@ CALLS = [
     ("openmrs", "find_concepts", ("LOINC", "718-7")),
     ("openmrs", "delete_resource", ("Observation", "o-1")),
     ("openelis", "upsert_patient", (PATIENT,)),
-    ("openelis", "put_service_request", (ORDER, "oe-1")),
-    ("openelis", "get_linked_patient_id", ("p-1",)),
+    ("openelis", "put_service_request", (ORDER, PATIENT)),
+    ("openelis", "get_linked_patient", ("p-1",)),
     ("openelis", "get_results", (0,)),
     ("openelis", "get_observations", ({"result": [{"reference": "Observation/o-1"}]},)),
     ("openelis", "get_unit", ("718-7", "HGB")),
@@ -87,7 +87,7 @@ def test_an_order_sent_twice_is_one_order(adapters, upstream):
         httpx.Response(404), httpx.Response(200, json={"id": "sr-1", "status": "accepted"})])
     post = upstream.post(store).mock(return_value=httpx.Response(200, json={}))
     for _ in range(2):
-        assert asyncio.run(adapters["openelis"].put_service_request(ORDER, "oe-1")) == "sr-1"
+        assert asyncio.run(adapters["openelis"].put_service_request(ORDER, PATIENT)) == "sr-1"
     assert post.call_count == 1
 
 

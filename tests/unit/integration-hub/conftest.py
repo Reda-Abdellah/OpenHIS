@@ -84,7 +84,8 @@ class World:
         # What OpenELIS copies to its store. RESULT is about this one, PAT-9.
         self.closed: list[str] = []            # sessions ended: "app:username"
         self.oe_patients: list[dict] = [
-            {"resourceType": "Patient", "id": "oe-9", "identifier": [{"system": LINK, "value": "PAT-9"}]}]
+            {"resourceType": "Patient", "id": "oe-9", "meta": {"versionId": "1"},
+             "identifier": [{"system": LINK, "value": "PAT-9"}]}]
         self.stored: dict[str, dict] = {}      # orders put in this store
         self.tasks: dict[str, dict] = {}       # what makes OpenELIS import them
         self.practitioners: dict[str, dict] = {}
@@ -295,7 +296,8 @@ class World:
         if kind != "Patient":
             return httpx.Response(404)     # its FHIR servlet takes nothing else
         self.writes.append(f"openelis:{kind}")
-        patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients)}"}
+        patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients)}",
+                   "meta": {"versionId": "1"}}
         self.oe_patients.append(patient)
         return httpx.Response(201, json=patient)
 
@@ -305,10 +307,21 @@ class World:
             if not self.up["openelis"]:
                 return httpx.Response(self.status)
             assert kind == "fhir", "one transaction: OpenELIS never sees half an order"
-            for entry in json.loads(req.content)["entry"]:
+            entries = json.loads(req.content)["entry"]
+            for entry in entries:
                 resource, rtype = entry["resource"], entry["resource"]["resourceType"]
-                assert entry["request"] == {"method": "PUT", "url": f"{rtype}/{resource['id']}"}
-                if rtype == "Task":
+                expected = {"method": "PUT", "url": f"{rtype}/{resource['id']}"}
+                if rtype == "Patient":
+                    [now] = [p for p in self.oe_patients if p["id"] == resource["id"]]
+                    if entry["request"].pop("ifMatch") != f'W/"{now["meta"]["versionId"]}"':
+                        return httpx.Response(412)
+                assert entry["request"] == expected
+            for resource in (e["resource"] for e in entries):
+                rtype = resource["resourceType"]
+                if rtype == "Patient":
+                    self.oe_patients = [resource if p["id"] == resource["id"] else p
+                                        for p in self.oe_patients]
+                elif rtype == "Task":
                     # OpenELIS rejects, as a duplicate, an order it is asked for again.
                     assert resource["id"] not in self.tasks
                     self.tasks[resource["id"]] = resource

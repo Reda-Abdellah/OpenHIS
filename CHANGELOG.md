@@ -71,6 +71,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 
 ### Fixed
 - DEF-085: the values of the laboratory results are in the results page of OpenMRS, and a result corrected in OpenELIS replaces the previous one. **Each site** must complete the dictionary of OpenMRS: a value needs a concept with the LOINC code of the test and its unit. Those refused are in the audit log (`value_route_failed`, `result_route_failed`) with the reason, and `POST /integration-hub/api/atomfeed/trigger` sends them again. **Existing sites:** the results of the last 7 days are sent
+- DEF-086: the laboratory sees the hospital number (MRN) of a patient of OpenMRS or of the MPI, in the order entry form and the results page of OpenELIS ("Unique Health ID number"). A patient already in OpenELIS gets it with the next order
 - DEF-087: when more than 50 laboratory results were validated within a minute, or while the integration-hub was stopped, the oldest never reached OpenMRS
 - DEF-060: a laboratory order placed in OpenMRS becomes an incoming order of OpenELIS within about three minutes, with its patient, test, priority and prescriber. **Each site** must give LOINC codes to the tests of its catalogue: OpenELIS rejects the other orders. **Existing sites:** `make up` recreates OpenELIS; the orders sent before are not sent again
 - DEF-083: the results of a patient went nowhere once the laboratory had saved an order for them: OpenELIS lost the link with OpenMRS
