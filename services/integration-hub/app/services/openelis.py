@@ -13,10 +13,12 @@ contract §6): an empty list or None means OpenELIS answered and had nothing.
 """
 import logging
 import os
+import time
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 import httpx
-from app.services import created_id, mrn_identifier
+from app.services import created_id, mrn_identifier, next_page
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
 
 log = logging.getLogger("hub.openelis")
@@ -280,18 +282,74 @@ async def get_patient_reports(openmrs_id: str) -> list[dict]:
     return reports
 
 
-async def get_completed_reports(count: int = 50) -> list[dict]:
-    """Fetch the latest final DiagnosticReports from OpenELIS's FHIR store.
+async def get_results(since: float) -> list[tuple[dict, dict]]:
+    """The results validated since then (epoch), oldest first, corrections
+    included: [(Observation, its DiagnosticReport)].
 
-    Newest first: without a sort the same first page comes back for ever, and
-    a result past it is never seen.
+    They are searched by Observation: OpenELIS corrects a result by a new version
+    of it, and leaves the report as it was.
     """
+    start = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    url, params = f"{_STORE}/Observation", {
+        "status": "final", "_lastUpdated": f"ge{start}", "_sort": "_lastUpdated",
+        "_revinclude": "DiagnosticReport:result", "_count": 100}
+    results: list[tuple[dict, dict]] = []
+    async with httpx.AsyncClient(timeout=20) as c:
+        while params:
+            r = await c.get(url, params=params, headers=_FRESH)
+            r.raise_for_status()
+            found = [e["resource"] for e in r.json().get("entry", [])]
+            report_of = {ref["reference"]: f for f in found
+                         if f["resourceType"] == "DiagnosticReport" for ref in f.get("result", [])}
+            results += [(f, report_of[f"Observation/{f['id']}"]) for f in found
+                        if f"{f['resourceType']}/{f['id']}" in report_of]
+            url, params = _STORE, next_page(r.json())
+    return results
+
+
+async def get_observations(report: dict) -> list[dict]:
+    """The results of a report as they are now, without the cancelled ones."""
+    ids = [ref["reference"].split("/")[-1] for ref in report.get("result", [])]
+    if not ids:
+        return []
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/DiagnosticReport",
-                        params={"status": "final", "_count": count,
-                                "_sort": "-_lastUpdated"})
+        r = await c.get(f"{_STORE}/Observation", headers=_FRESH,
+                        params={"_id": ",".join(ids), "_count": len(ids)})
         r.raise_for_status()
-        return [e["resource"] for e in r.json().get("entry", [])]
+    return [o for o in (e["resource"] for e in r.json().get("entry", []))
+            if o["status"] != "cancelled"]
+
+
+# Units of the catalogue by (LOINC code, name), and when it was read: it takes a
+# second, and each of the 15 results of a blood count asks for it.
+_units: tuple[float, dict[tuple, set]] = (0.0, {})
+_UNITS_TTL = 60
+
+
+async def get_unit(code: str, name: str) -> Optional[str]:
+    """Unit of the results of this test, "" if they have none, None when it is
+    not certain. OpenELIS leaves it out of a result that it keeps as text, such as
+    those of the blood count.
+
+    The code alone does not tell: two tests can share it, one in /mm3 and the
+    other in %.
+    """
+    global _units
+    read_at, units = _units
+    if time.time() - read_at > _UNITS_TTL:
+        async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
+            r = await c.get(f"{OPENELIS_URL}/OpenELIS-Global/rest/TestCatalog")
+            r.raise_for_status()
+        units = {}
+        for test in r.json()["testCatalogList"]:
+            units.setdefault((test.get("loinc"), test["localization"]["english"]),
+                             set()).add(test["uom"])
+        _units = (time.time(), units)
+    found = units.get((code, name), set())
+    if len(found) != 1:
+        return None
+    [unit] = found
+    return "" if unit == "n/a" else unit
 
 
 async def count_tests(resource_type: str, status: str) -> int:

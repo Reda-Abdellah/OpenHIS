@@ -24,6 +24,17 @@ def patient_mrn(patient: dict) -> str:
     return mrn_identifier(patient).get("value", "")
 
 
+def next_page(bundle: dict) -> dict:
+    """Parameters that give the next page of a FHIR search, {} after the last.
+
+    Only the parameters: the link starts with the public address of the site,
+    which may not lead anywhere from here.
+    """
+    following = next((link["url"] for link in bundle.get("link", [])
+                      if link["relation"] == "next"), "")
+    return dict(httpx.URL(following).params)
+
+
 def created_id(response: httpx.Response, rtype: str) -> str:
     """Id of a FHIR resource a server has just created, "created" if it gives none.
 

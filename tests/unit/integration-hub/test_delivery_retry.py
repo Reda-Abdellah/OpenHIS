@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 ALL_WRITES = ["odoo:res.partner", "openelis:Patient", "openelis:ServiceRequest",
-              "openmrs:DiagnosticReport"]
+              "openmrs:DiagnosticReport", "openmrs:Observation"]
 
 
 def test_everything_is_delivered_once_after_an_outage(world, start):
@@ -148,7 +148,7 @@ def test_a_failing_source_does_not_stop_the_others(world, start):
     world.up["openmrs_read"] = False
     hub.poll()
     hub.poll()
-    assert world.writes == ["openmrs:DiagnosticReport"]
+    assert world.writes == ["openmrs:Observation", "openmrs:DiagnosticReport"]
     # Said once per outage and per source, not at every cycle.
     assert sorted(e["resource_type"] for e in hub.rows(event_type="poll_error")) == [
         "Patient", "ServiceRequest"]
@@ -181,9 +181,9 @@ def test_items_marked_by_the_previous_version_are_not_sent_again(world, start):
         r = hub.worker._redis
         await r.sadd("hub:dedup:patients", "PAT-1")
         await r.sadd("hub:dedup:orders", "ORDER-1")
-        await r.sadd("hub:dedup:reports", "LAB-1")
+        await r.sadd("hub:dedup:results", "obs-1/1")
         await hub.worker.poll_once()
-        return await r.ttl("hub:dedup:reports")
+        return await r.ttl("hub:dedup:results")
     assert hub.run(upgrade) > 6 * 24 * 3600, "an item still listed upstream must not expire"
     assert world.writes == ["odoo:res.partner"]
 

@@ -175,7 +175,7 @@ def test_an_order_brings_its_patient_along(world, start):
     world.recent = []
     hub = start()
     hub.poll()
-    assert world.writes == ["openelis:Patient", "openmrs:DiagnosticReport"]
+    assert world.writes == ["openelis:Patient", "openmrs:Observation", "openmrs:DiagnosticReport"]
     world.now += 20
     hub.poll()
     assert world.stored["ORDER-1"]["subject"] == {"reference": "Patient/oe-1"}

@@ -4,13 +4,14 @@ Background polling worker.
 Runs a continuous loop every POLL_INTERVAL_S seconds:
   1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo
   2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS, or RIS
-  3. Result routing:    OpenELIS DiagnosticReport → OpenMRS DiagnosticReport
+  3. Result routing:    OpenELIS results → OpenMRS (app.lab_results)
   4. Retries:           items of any origin whose back-off has elapsed
 
 Each cycle reads the latest items and skips the ones already delivered (Redis
 sets) or already waiting in the retry queue. An item is marked as delivered only
 once its target accepted it. Audit rows and retries are handled by app.delivery.
-Orders cannot be read newest first: they are read from the last one seen.
+Orders and results are read from the last one seen: there can be more of them in
+one cycle than a page of the latest holds.
 """
 import asyncio
 import logging
@@ -23,7 +24,7 @@ import redis.asyncio as aioredis
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
 from app.services import odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
-from app import bus, delivery
+from app import bus, delivery, lab_results
 from app.delivery import Route
 from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
@@ -195,26 +196,6 @@ async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
     state.orders_synced += 1
 
 
-async def _send_result(dr: dict) -> bool:
-    openmrs_id = await openelis.get_openmrs_id(dr)
-    # OpenMRS accepts a report about a patient it does not have, and files it
-    # under nobody.
-    await openmrs.get_resource("Patient", openmrs_id)
-    # It refuses a report based on a request that it does not have, and OpenELIS
-    # makes a request of its own for each test.
-    report = {k: v for k, v in dr.items() if k != "basedOn"}
-    return await openmrs.post_diagnostic_report(
-        {**report, "subject": {"reference": f"Patient/{openmrs_id}"}})
-
-
-async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
-    await _mark_delivered("reports", rid)
-    await bus.publish("lab_result.ready", {
-        "oe_id": rid,
-        "subject": dr.get("subject", {}).get("reference"),
-    })
-
-
 # The keys double as names of the "hub:dedup:*" delivered sets.
 delivery.ROUTES.update({
     "patients": Route(
@@ -231,9 +212,6 @@ delivery.ROUTES.update({
     "imaging-orders": Route(
         "ServiceRequest", "omrs→ris", "order_routed", "order_route_failed",
         _send_imaging_order, _order_in_ris),
-    "reports": Route(
-        "DiagnosticReport", "oe→omrs", "result_routed", "result_route_failed",
-        _send_result, _result_in_openmrs),
 })
 
 
@@ -261,33 +239,54 @@ async def _sync_patients() -> int:
     return count
 
 
-# Time of the latest order seen. The next cycle starts a little before it, for an
-# order whose transaction ended after those of later ones.
-_ORDERS_CURSOR   = "hub:cursor:orders"
-_ORDERS_OVERLAP  = 600
-_ORDERS_LOOKBACK = _DEDUP_TTL   # the first time
+# Time of the latest item seen. The next cycle starts a little before it, for an
+# item whose transaction ended after those of later ones.
+_CURSOR   = "hub:cursor:"
+_OVERLAP  = 600
+_LOOKBACK = _DEDUP_TTL   # the first time
+
+
+async def _read_cursor(key: str) -> float:
+    r = _get_redis()
+    seen = await r.get(_CURSOR + key) if r else None
+    now = time.time()
+    return min(float(seen), now) if seen else now - _LOOKBACK
+
+
+async def _move_cursor(key: str, items: list[dict], latest: float) -> None:
+    """To be called once all these items are taken in charge."""
+    r = _get_redis()
+    if r:
+        await r.set(_CURSOR + key, max([latest, *(
+            datetime.fromisoformat(i["meta"]["lastUpdated"]).timestamp() for i in items)]))
 
 
 async def _sync_orders() -> int:
     """Read the new orders of OpenMRS and send each to its department."""
-    r = _get_redis()
-    seen = await r.get(_ORDERS_CURSOR) if r else None
-    now = time.time()
-    latest = min(float(seen), now) if seen else now - _ORDERS_LOOKBACK
+    latest = await _read_cursor("orders")
     before = state.orders_synced
-    for sr in await openmrs.get_service_requests(latest - _ORDERS_OVERLAP):
+    orders = await openmrs.get_service_requests(latest - _OVERLAP)
+    for sr in orders:
         if sr["status"] == "active":
             await _deliver_new("orders", sr)
-        latest = max(latest, datetime.fromisoformat(sr["meta"]["lastUpdated"]).timestamp())
-    if r:
-        await r.set(_ORDERS_CURSOR, latest)
+    await _move_cursor("orders", orders, latest)
     return state.orders_synced - before
 
 
 async def _sync_results() -> int:
+    """Read the results validated or corrected in OpenELIS and send their reports."""
     count = 0
-    for dr in await openelis.get_completed_reports():
-        count += await _deliver_new("reports", dr)
+    latest = await _read_cursor("results")
+    results = await openelis.get_results(latest - _OVERLAP)
+    for observation, report in results:
+        version = lab_results.version_key(observation)
+        if await _is_delivered("results", version):
+            continue
+        # One that awaits a retry will be read again then, with this version.
+        if not await retry_queue.refresh("reports", report["id"], report):
+            count += await delivery.deliver("reports", report["id"], report)
+        await _mark_delivered("results", version)
+    await _move_cursor("results", [o for o, _ in results], latest)
     return count
 
 
