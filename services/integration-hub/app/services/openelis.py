@@ -263,3 +263,13 @@ async def count_tests(resource_type: str, status: str) -> int:
                         params={"status": status, "_summary": "count"})
         r.raise_for_status()
         return r.json()["total"]
+
+
+async def close_sessions(username: str) -> int:
+    """End the open sessions of a user (infra/openelis/close-sessions.jsp).
+    Returns how many there were."""
+    async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
+        r = await c.post(f"{OPENELIS_URL}/OpenELIS-Global/close-sessions.jsp",
+                         data={"username": username})
+        r.raise_for_status()
+        return r.json()["closed"]

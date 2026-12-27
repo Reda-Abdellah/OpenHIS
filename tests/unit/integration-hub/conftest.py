@@ -80,6 +80,7 @@ class World:
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
         # What OpenELIS copies to its store. RESULT is about this one, PAT-9.
+        self.closed: list[str] = []            # sessions ended: "app:username"
         self.oe_patients: list[dict] = [
             {"resourceType": "Patient", "id": "oe-9", "identifier": [{"system": LINK, "value": "PAT-9"}]}]
         self.stored: dict[str, dict] = {}      # orders put in this store
@@ -147,6 +148,9 @@ class World:
 
     def _openmrs(self, req):
         *_, parent, kind = req.url.path.split("/")
+        if kind == "close-sessions.jsp":
+            assert req.method == "GET" and req.headers["Authorization"] == "Bearer hub-token"
+            return self._close("openmrs", req.url.params["username"], self.up["openmrs_write"])
         if req.method == "GET":
             if not self.up["openmrs_read"] and parent == "R4":     # the searches
                 return httpx.Response(503)
@@ -165,7 +169,17 @@ class World:
             self.reports.append(json.loads(req.content))
         return httpx.Response(201, json={})
 
+    def _close(self, app, username, up):
+        if not up:
+            return httpx.Response(self.status)
+        self.closed.append(f"{app}:{username}")
+        return httpx.Response(200, json={"closed": 0})      # nothing was open: still a success
+
     def _openelis(self, req):
+        if req.url.path == "/OpenELIS-Global/close-sessions.jsp":
+            assert req.method == "POST" and req.headers["Authorization"].startswith("Basic ")
+            return self._close("openelis", httpx.QueryParams(req.content.decode())["username"],
+                               self.up["openelis"])
         if not self.up["openelis"]:
             return httpx.Response(self.status)
         if req.method == "GET":

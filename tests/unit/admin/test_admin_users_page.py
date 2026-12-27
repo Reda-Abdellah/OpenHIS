@@ -133,14 +133,20 @@ def test_the_roles_of_a_user_are_shown(client, auth_headers, keycloak):
     assert client.get("/api/identity/users/kc-1", headers=auth_headers).json()["roles"] == ["clinician"]
 
 
-def test_deactivating_a_user_ends_the_sessions(client, auth_headers, keycloak):
+@pytest.fixture
+def jsmith(keycloak):
+    keycloak.get(f"{KEYCLOAK}/users/kc-1").respond(json={"id": "kc-1", "username": "jsmith"})
+    keycloak.get(f"{KEYCLOAK}/users/kc-1/role-mappings/realm").respond(json=[])
+
+
+def test_deactivating_a_user_ends_the_sessions(client, auth_headers, keycloak, jsmith, bus):
     keycloak.put(f"{KEYCLOAK}/users/kc-1").respond(204)
     logout = keycloak.post(f"{KEYCLOAK}/users/kc-1/logout").respond(204)
     assert client.delete("/api/identity/users/kc-1", headers=auth_headers).status_code == 200
     assert logout.called
 
 
-def test_a_session_that_stays_open_is_reported(client, auth_headers, keycloak):
+def test_a_session_that_stays_open_is_reported(client, auth_headers, keycloak, jsmith):
     keycloak.put(f"{KEYCLOAK}/users/kc-1").respond(204)
     keycloak.post(f"{KEYCLOAK}/users/kc-1/logout").mock(return_value=httpx.Response(500))
     assert client.delete("/api/identity/users/kc-1", headers=auth_headers).status_code == 503

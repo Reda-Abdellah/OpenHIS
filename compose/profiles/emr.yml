@@ -96,6 +96,7 @@ services:
     volumes:
       - openmrs-data:/openmrs/data
       - ../infra/openmrs/start.sh:/openhis/start.sh:ro
+      - ../infra/openmrs/close-sessions.jsp:/openhis/close-sessions.jsp:ro
       - ../infra/openmrs/modules/oauth2login-1.5.0.omod:/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod:ro
       # Mask out the authentication module shipped by the base image — it conflicts
       # with oauth2login (dual-registration causes DaemonToken null bug).

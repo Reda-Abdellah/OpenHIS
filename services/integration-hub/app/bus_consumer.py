@@ -11,7 +11,8 @@ Events published by the hub's own poll loop carry ``source ==
 "integration-hub"`` (or no source) and are ignored — the poll path
 already synced those patients.
 
-``observation.received`` (HL7 results) is handled by ``app.hl7_results``.
+``observation.received`` (HL7 results) is handled by ``app.hl7_results``,
+``identity.user-disabled`` by ``app.user_sessions``.
 
 Consumer group: integration-hub
 Consumer name:  hub-1
@@ -22,7 +23,7 @@ import os
 import httpx
 import redis.asyncio as aioredis
 
-from app import hl7_results
+from app import hl7_results, user_sessions
 from app.db import audit
 from app.delivery import describe
 from app.services import MRN_SYSTEM, openelis
@@ -173,6 +174,7 @@ async def _handle_patient_synced(payload: dict) -> None:
 _HANDLERS = {
     "patient.synced": _handle_patient_synced,
     "observation.received": hl7_results.take_in,
+    "identity.user-disabled": user_sessions.close_all,
 }
 
 

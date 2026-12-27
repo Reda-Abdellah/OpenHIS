@@ -14,6 +14,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).parents[3]
 SCRIPT = REPO_ROOT / "infra" / "openmrs" / "start.sh"
+WEBAPP = "/usr/local/tomcat/webapps/openmrs/"
 
 
 def _openmrs() -> dict:
@@ -39,6 +40,7 @@ def run(tmp_path):
             *oauth2login*) {page};;
         esac""")
         script = SCRIPT.read_text().replace("/openmrs/startup.sh", str(startup_sh))
+        script = script.replace("/openhis/", f"{SCRIPT.parent}/").replace(WEBAPP, f"{tmp_path}/")
         result = subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=30,
             env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
@@ -57,9 +59,11 @@ def test_openmrs_is_started_again_when_the_sign_in_page_is_missing(run):
     assert (result.returncode, starts) == (0, 2)
 
 
-def test_openmrs_is_started_once_when_the_sign_in_page_is_there(run):
+def test_openmrs_is_started_once_when_the_sign_in_page_is_there(run, tmp_path):
     result, starts = run(startup="sleep 1", page="printf 302")
     assert (result.returncode, starts) == (0, 1)
+    # the page that ends the sessions of a deactivated user (DEF-075)
+    assert (tmp_path / "close-sessions.jsp").exists()
 
 
 def test_a_failed_start_stops_the_container(run):
@@ -71,5 +75,6 @@ def test_a_failed_start_stops_the_container(run):
 def test_compose_uses_the_script_and_waits_for_the_sign_in_page():
     openmrs = _openmrs()
     assert openmrs["command"] == ["bash", "/openhis/start.sh"]
-    assert "../infra/openmrs/start.sh:/openhis/start.sh:ro" in openmrs["volumes"]
+    for file in ("start.sh", "close-sessions.jsp"):
+        assert f"../infra/openmrs/{file}:/openhis/{file}:ro" in openmrs["volumes"]
     assert "/openmrs/oauth2login" in openmrs["healthcheck"]["test"][1]

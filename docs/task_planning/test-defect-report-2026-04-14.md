@@ -1780,8 +1780,7 @@ and `last_name`, and never asks for the temporary password. The link says `/auth
 - The API gives the reason of Keycloak, with its status (400 or 409).
 - Deactivating a user ends the Keycloak sessions, and fails visibly if it cannot.
 
-**Limit:** a token already given stays valid until it expires (5 minutes), and a session already
-open in OpenMRS or OpenELIS stays open (DEF-075).
+**Limit:** a token already given stays valid until it expires (5 minutes).
 **Tests:** `S4.19`, `tests/unit/admin/test_admin_users_page.py` (the page runs in Node and the
 API receives what it sends)
 
@@ -1834,13 +1833,32 @@ sign-in (the workaround that this entry gave for OpenELIS did not work).
 
 ---
 
-### DEF-075 — A deactivated user stays signed in to OpenMRS and OpenELIS  *(OPEN)*
+### DEF-075 — A deactivated user stays signed in to OpenMRS and OpenELIS  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `services/admin/routers/identity.py`
+**Affected:** `services/admin/routers/identity.py`, `services/integration-hub/`,
+`infra/openmrs/`, `infra/openelis/`
 **Symptom:** after "Disable" in the dashboard, a session already open in OpenMRS or OpenELIS still
-works, until 30 minutes pass without using it. Odoo closes its own (DEF-066).
-**Root cause:** both applications ask Keycloak at the sign-in only, and nobody tells them.
-**Workaround:** also deactivate the account in OpenMRS and OpenELIS.
+worked, until 30 minutes passed without using it.
+**Root cause:** both applications ask Keycloak at the sign-in only, and nobody told them: the event
+`identity.user-disabled` had no subscriber. Neither has a function that ends the session of
+someone else.
+**Fix:**
+- `close-sessions.jsp`, added to each application, ends the sessions of one user. Only an
+  administrator of the application can call it.
+- The integration-hub calls it when it receives `identity.user-disabled`. The result is in its audit
+  (`sessions_closed`, `sessions_not_closed`). An application that does not answer is tried again,
+  like any other write of the hub.
+- The dashboard says so when the event cannot be sent: the user is disabled, but may still be working.
+  "Disable" can be used again.
+
+What the user sees: the page stays on the screen, but nothing can be read or saved any more. The
+next page that opens is the login page.
+
+**Limit:** only "Disable" in the dashboard ends the sessions. A user disabled in the Keycloak console
+stays signed in as before: use the dashboard, also for a user who is already disabled.
+**Existing sites:** `make up` recreates OpenMRS and OpenELIS (several minutes).
+**Tests:** `S4.24`, `tests/unit/integration-hub/test_user_sessions.py`,
+`tests/unit/admin/test_admin_identity.py`, `tests/unit/platform/test_module_access.py`
 
 ---
 
