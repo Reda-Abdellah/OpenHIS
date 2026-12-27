@@ -33,8 +33,8 @@ OpenHIS is a **middleware platform**, not a monolith. It provides:
 │                         │                                        │
 │              ┌──────────▼──────────┐                            │
 │              │   Redis Streams     │  ← Event bus backbone      │
-│              │  openhis.events     │                            │
-│              │  openhis.audit      │                            │
+│              │  openhis:events     │                            │
+│              │  openhis:events:dlq │                            │
 │              └─────────────────────┘                            │
 └──────────────────────────────────────────────────────────────────┘
                                │
@@ -69,7 +69,6 @@ All inter-service communication uses Redis Streams with consumer groups.
 | `ai.result.ready` | Integration Hub | Analytics (counters only) |
 | `odoo.patient.synced` | Integration Hub | Analytics |
 | `identity.user-disabled` | Admin | Integration Hub (ends the sessions in OpenMRS and OpenELIS) |
-| `openhis.audit` | All services | Admin |
 
 ## Data Flow: Patient Registration
 
