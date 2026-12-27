@@ -1032,7 +1032,7 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
    ```
    Requires Keycloak's health endpoint to be enabled — add `KC_HEALTH_ENABLED: "true"` to the keycloak service's environment.
 2. **Kill the admin/admin default.** *Done 2026-12-27: DEF-076.* Remove `${KEYCLOAK_ADMIN_PASSWORD:-admin}` — use `${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set}`. Docker Compose's `:?` syntax refuses to start if the env var is unset.
-3. **Production override:** *Done 2026-12-25 without `--optimized`: DEF-046.* Ensure `compose/overrides/production.yml` runs Keycloak without `start-dev`:
+3. **Production override:** *Done 2026-12-27 without a separate file: DEF-078.* Ensure `compose/overrides/production.yml` runs Keycloak without `start-dev`:
    ```yaml
    keycloak:
      command: ["start", "--optimized", "--http-enabled=false", "--hostname-strict=true"]

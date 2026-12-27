@@ -1908,21 +1908,36 @@ service has a setting to send: this password never worked.
 other modes, nginx checks the Keycloak role of everyone who reads the images.
 **Limit:** Orthanc has no password of its own: the containers of the platform and the accounts of the
 server read the images without one. See the checklist in `docs/explaining_the_project/security.md`.
-**Existing sites:** run the production command again: `docker compose -f compose/base.yml
--f compose/overrides/production.yml up -d`, after `make up` if Orthanc is stopped.
+**Existing sites:** `make up` starts Orthanc again. The production file itself is gone since DEF-078.
 **Tests:** `tests/unit/platform/test_keycloak_compose.py`
 
 ---
 
-### DEF-078 — `make up` puts Keycloak back in development mode  *(OPEN)*
+### DEF-078 — `make up` puts Keycloak back in development mode  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `Makefile`, `platform/opm.py`
-**Symptom:** on a site in production mode, the next `make up` or `opm up` starts Keycloak with
-`start-dev` again, without a warning. Users and passwords are kept.
-**Root cause:** neither knows `compose/overrides/production.yml`: nothing records that the site is in
-production.
-**Workaround:** run the production command of the quickstart after each `make up`.
-**Found:** 2026-12-27, while checking DEF-077.
+**Affected:** `compose/base.yml`, `compose/overrides/production.yml`
+**Symptom:** on a site in production mode, the next `make up` or `opm up` started Keycloak with
+`start-dev` again, without a warning.
+**Root cause:** the mode was in a separate file, `compose/overrides/production.yml`, that `make`, `opm`
+and `scripts/restore.sh` do not name.
+**Fix:** Keycloak runs in production mode (`start`) on every installation, and the separate file is
+removed: nothing else in it had an effect. It gave Keycloak a certificate that nobody used, since
+nginx serves the HTTPS. CI now tests the mode that the sites use.
+**Existing sites:** `make up`, without the production file. Keycloak is recreated: users and passwords
+are kept, and everybody signs in again.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`
+
+---
+
+### DEF-079 — `make up` closes the HL7 port of the site  *(OPEN)*
+
+**Affected:** `compose/overrides/mllp-public.yml`, `Makefile`, `platform/opm.py`
+**Symptom:** on a site that opened port 2575 with the documented command, the next `make up` closes it
+without a warning: the analysers and the other HL7 senders cannot connect any more.
+**Root cause:** the one of DEF-078: `make` and `opm` do not know this file.
+**Workaround:** after each `make up`, run `docker compose -f compose/base.yml
+-f compose/overrides/mllp-public.yml up -d hl7`.
+**Found:** 2026-12-27, while checking DEF-078.
 
 ---
 

@@ -15,9 +15,6 @@ clinical environment with real patient data.
 
 ### Keycloak
 
-- [ ] Use `compose/overrides/production.yml` which sets Keycloak to `start`
-      mode instead of `start-dev`
-- [ ] Configure `KC_HTTPS_CERTIFICATE_FILE` and `KC_HTTPS_CERTIFICATE_KEY_FILE`
 - [ ] Set `KC_DB` to `postgres` (not the default H2 file store)
 - [ ] Enable `ssl-required: all` in the realm settings
 
@@ -77,6 +74,8 @@ above covers what *you* still have to do per deployment:
   values. The rendered realm is gitignored: fresh clones must run
   `opm init` (or `opm demo-render` for throwaway dev values) before the
   first `make up`.
+- **Keycloak runs in production mode** — on every installation. nginx serves the
+  HTTPS; Keycloak is reachable over HTTP inside the Docker network only.
 - **No default password for the Keycloak console** — Compose refuses to start
   without `KEYCLOAK_ADMIN_PASSWORD`, and `opm render-infra` refuses an `.env`
   that still holds `CHANGE_ME_BEFORE_DEPLOY`.

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # ── gen_dev_certs.sh ──────────────────────────────────────────────────────────
 # Generates a self-signed TLS certificate + key for the public address of the
-# platform. nginx serves HTTPS with it; the production override
-# (compose/overrides/production.yml) also mounts it into Keycloak.
+# platform. nginx serves HTTPS with it.
 #
 # Usage:  scripts/gen_dev_certs.sh [name or IPv4 address]   (default: localhost)
 # Output: infra/ssl/tls.crt and infra/ssl/tls.key (gitignored), REPLACING the
