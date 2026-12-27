@@ -47,6 +47,11 @@ http {
     # ── EMR profile upstreams ───────────────────────────────────────────────────
     upstream openmrs_be    { zone openmrs_be 64k; server openmrs:8080 resolve; }
     upstream openmrs_fe    { zone openmrs_fe 64k; server openmrs-frontend:80 resolve; }
+    js_import openmrs from njs/openmrs.js;
+    # A sign-in updates the roles of the user in OpenMRS, but just too late for the
+    # session that it opens. So the browser that comes back from Keycloak (?code=)
+    # signs in to OpenMRS a second time; Keycloak is not asked again.
+    map $arg_code $openmrs_signed_in { default /openmrs/login-again; "" /openmrs/spa/home; }
 {% endif %}
 
 {% if 'laboratory' in active_profiles %}
@@ -175,6 +180,10 @@ http {
             return 302 /openmrs/oauth2login;
         }
 
+        location = /openmrs/login-again {
+            js_content openmrs.login_again;
+        }
+
         # SPA must come BEFORE the general /openmrs/ block.
         location /openmrs/spa/ {
             proxy_pass         http://openmrs_fe/;
@@ -195,6 +204,8 @@ http {
             proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
             proxy_set_header   X-Forwarded-Port   $public_port;
+            proxy_redirect     default;
+            proxy_redirect     "~^(https?://[^/]+)?/openmrs/(;.*)?$" $openmrs_signed_in;
             proxy_read_timeout 300s;
         }
 {% endif %}

@@ -1787,17 +1787,50 @@ API receives what it sends)
 
 ---
 
-### DEF-074 — Staff other than `admin` cannot work in OpenMRS and OpenELIS  *(OPEN)*
+### DEF-074 — Staff other than `admin` cannot work in OpenMRS and OpenELIS  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `infra/openmrs/oauth2.properties.j2`,
-`infra/openelis/CustomSSOAuthenticationSuccessHandler.java`, `services/admin/provisioning.py`
-**Symptom:** a new `clinician` signs in to OpenMRS, then cannot see any patient and lands on the
-login page again. A new `lab-tech` enters OpenELIS but cannot enter an order or a result.
-**Root cause:** both applications create the account at the first sign-in, without any role: the
+**Affected:** `infra/openmrs/`, `infra/openelis/CustomSSOAuthenticationSuccessHandler.java`,
+`infra/nginx/`, `services/admin/provisioning.py`
+**Symptoms:**
+- A new `clinician` signs in to OpenMRS, then cannot see any patient.
+- A new `lab-tech` enters OpenELIS but cannot enter an order or a result. A second `admin`
+  is refused everywhere.
+- **Anyone with a Keycloak account, even a `patient`, could sign in to OpenELIS and read the
+  identity and the results of every patient**: OpenELIS shows them to whoever is signed in.
+- After the sign-in, OpenMRS opens its old interface.
+
+**Root cause:** both applications create the account at the first sign-in, without any right: the
 Keycloak roles are not used.
-**Also:** when the dashboard creates a user, the admin service tries to register the user in both
-applications. Each attempt is refused (302), with a WARNING in its log; neither application needs it.
-**Workaround:** after the first sign-in of the user, `admin` gives the roles in each application.
+**Fix:** the Keycloak roles give the rights, at each sign-in:
+
+| Keycloak role | OpenMRS | OpenELIS |
+|---|---|---|
+| `admin` | everything | everything |
+| `clinician` | registers patients and keeps their record; no administration | reads the reports |
+| `lab-tech` | no right | orders, results, validation and reports, in every section |
+| other | no right | no entry |
+
+- OpenELIS: the rights are in the table `RIGHTS` of the sign-in class. For other rights, create
+  Keycloak roles that start with `openelis-`, for example `openelis-Validation-Hematology` (one
+  section), `openelis-Results-AllLabUnits` (every section) or `openelis-Audit Trail`.
+- OpenMRS: `infra/openmrs/init/20-staff-roles.sql` creates the OpenMRS roles `admin` and
+  `clinician`. A Keycloak role that has the name of another OpenMRS role gives that role. The
+  standard ones ("Organizational: Doctor"…) can change users and roles: do not give them to
+  staff who must not administer OpenMRS.
+- OpenMRS changes the roles just after it opens the session, so nginx makes the browser sign in
+  to OpenMRS twice, one second apart. OpenMRS no longer receives the e-mail address: it refuses
+  some, like `name@hospital.local`, and the roles with it.
+- The admin service no longer tries to register new users in both applications: every attempt was
+  refused, and neither needs it. `POST /api/identity/users` no longer answers `provisioned`.
+
+**Limit:** a role taken away in Keycloak is lost at the next sign-in, not in a session already open.
+**Existing sites:** `opm render-infra`, `opm nginx`, `make up`, then
+`make restart SVC="openmrs openelis"` (several minutes).
+Give each member of staff the right Keycloak role first: the rights given by hand in OpenMRS are
+replaced by those of Keycloak, and those given in OpenELIS never counted after a Keycloak
+sign-in (the workaround that this entry gave for OpenELIS did not work).
+**Tests:** `S4.20` to `S4.23`, `tests/unit/platform/test_module_access.py`,
+`tests/unit/admin/test_admin_deprovision.py`
 
 ---
 

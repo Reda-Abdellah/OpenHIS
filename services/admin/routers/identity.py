@@ -2,7 +2,7 @@
 User lifecycle management — single plane for creating, updating, and
 disabling platform users across Keycloak and all host applications.
 
-POST   /api/identity/users             — create user in Keycloak + provision in host apps
+POST   /api/identity/users             — create user in Keycloak
 PATCH  /api/identity/users/{id}/roles  — replace realm roles
 DELETE /api/identity/users/{id}        — disable user everywhere
 
@@ -61,7 +61,7 @@ async def create_user(
     body: CreateUserRequest,
     claims: dict = Depends(require_roles("admin")),
 ):
-    """Create a user in Keycloak, assign roles, and provision in host apps."""
+    """Create a user in Keycloak and give the roles. Each application makes its own account at the first sign-in."""
     try:
         kc_id = await keycloak_client.create_user(body)
     except keycloak_client.UserRefused as e:
@@ -71,32 +71,11 @@ async def create_user(
 
     await keycloak_client.assign_roles(kc_id, body.roles)
 
-    # Obtain a service token to provision in host apps
-    try:
-        import httpx
-        KC_TOKEN_URL = (
-            f"{os.environ.get('KEYCLOAK_URL', '')}/realms/"
-            f"{os.environ.get('KEYCLOAK_REALM', 'openhis')}/protocol/openid-connect/token"
-        )
-        async with httpx.AsyncClient(timeout=10.0) as c:
-            r = await c.post(KC_TOKEN_URL, data={
-                "grant_type":    "client_credentials",
-                "client_id":     os.environ.get("KEYCLOAK_CLIENT_ID", "openhis-platform"),
-                "client_secret": os.environ.get("KEYCLOAK_CLIENT_SECRET", ""),
-            })
-            r.raise_for_status()
-            service_token = r.json()["access_token"]
-    except Exception as e:
-        log.warning("Could not obtain service token for provisioning: %s", e)
-        service_token = ""
-
-    provision_results = await provisioning.provision_user(kc_id, body, service_token)
-
     await _publish("identity.user-created", {"keycloak_id": kc_id, "roles": body.roles})
     audit(claims.get("preferred_username", "unknown"), "user-created",
           target=kc_id, detail=f"username={body.username} roles={body.roles}")
 
-    return {"id": kc_id, "status": "created", "provisioned": provision_results}
+    return {"id": kc_id, "status": "created"}
 
 
 @router.patch("/users/{user_id}/roles")
