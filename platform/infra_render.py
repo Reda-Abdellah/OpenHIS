@@ -118,10 +118,11 @@ def render_templates(
         The output paths (written, or planned when write=False).
 
     Raises:
-        InfraRenderError: if any template needs a variable absent from context,
-            or if the public address cannot work.
+        InfraRenderError: if any template needs a variable absent from context
+            or empty, or if the public address cannot work.
     """
-    context = {**context, PUBLIC_URL_KEY: public_url(context.get(PUBLIC_URL_KEY))}
+    context = {key: value for key, value in context.items() if value}
+    context[PUBLIC_URL_KEY] = public_url(context.get(PUBLIC_URL_KEY))
     templates = find_templates(infra_dir)
 
     problems: list[str] = []

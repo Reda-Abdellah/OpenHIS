@@ -80,6 +80,36 @@ def test_demo_render_accepts_an_env_with_the_demo_values(tmp_path, monkeypatch):
     assert CliRunner().invoke(opm.cli, ["demo-render"]).exit_code == 0
 
 
+@pytest.mark.parametrize("before", [None, "OPENHIS_PROFILES=emr\n", "KEYCLOAK_ADMIN_PASSWORD=\n"])
+def test_demo_render_gives_keycloak_a_password_of_its_own(tmp_path, monkeypatch, before):
+    """T-23: Compose has no default for it, and the demo must start."""
+    env_file = tmp_path / ".env"
+    if before is not None:
+        env_file.write_text(before)
+    monkeypatch.setattr(opm, "ENV_FILE", env_file)
+    monkeypatch.setattr(opm, "render_templates", lambda *a, **k: [])
+
+    result = CliRunner().invoke(opm.cli, ["demo-render"])
+    assert result.exit_code == 0, result.output
+    env = opm._read_env(env_file)
+    password = env.pop("KEYCLOAK_ADMIN_PASSWORD")
+    assert opm._check_secret_strength(password)
+    assert password not in result.output
+    # nothing else: the values of .env.example would contradict the demo realm
+    assert env == ({"OPENHIS_PROFILES": "emr"} if before and "PROFILES" in before else {})
+
+    assert CliRunner().invoke(opm.cli, ["demo-render"]).exit_code == 0
+    assert opm._read_env(env_file)["KEYCLOAK_ADMIN_PASSWORD"] == password
+
+
+def test_env_example_offers_no_admin_password_that_works():
+    """T-23: a copied .env.example must not open an application with a public password."""
+    env = opm._read_env(REPO_ROOT / ".env.example")
+    assert env["KEYCLOAK_ADMIN_PASSWORD"] == ""     # Compose refuses to start
+    for key in ("ADMIN_PASS", "OPENMRS_PASSWORD", "OPENELIS_PASSWORD", "ODOO_ADMIN_PASS", "ODOO_MASTER_PASS"):
+        assert env[key] == opm._CHANGEME_SENTINEL
+
+
 def test_reload_nginx_targets_the_compose_service(monkeypatch):
     """Compose names the container openhis-nginx-1; `docker exec nginx` fails."""
     import subprocess

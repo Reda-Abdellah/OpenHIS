@@ -48,12 +48,10 @@ pip install -e platform/
 # 4. Install all service dev dependencies
 pip install -r requirements-dev.txt
 
-# 5. Copy and configure .env
-cp .env.example .env
-# Edit .env — change all CHANGEME_BEFORE_DEPLOY values
+# 5. Choose the profiles and write .env, with generated passwords
+opm init
 
-# 6. Start the base stack
-opm enable base
+# 6. Start the stack
 make up
 ```
 
