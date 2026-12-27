@@ -12,6 +12,7 @@ import time
 import httpx
 
 from app import bus, delivery
+from app.concepts import find_concept
 from app.db import audit, retry_queue
 from app.delivery import Route
 from app.services import openmrs
@@ -47,56 +48,15 @@ async def _push(result: dict) -> str:
         raise LookupError("no patient in OpenMRS has the MRN of this result")
     observation = to_fhir_observation_from_hl7(obx, result["observed_at"], patient_uuid)
     code = f"{obx['code']} ({obx['system'] or 'no coding system'})"
+    concept = await find_concept(
+        _CONCEPT_SOURCES.get(obx["system"], obx["system"]), obx["code"], code,
+        ("Numeric" if "valueQuantity" in observation else "Text",), obx["unit"])
     # A coding without system is an OpenMRS concept UUID.
-    observation["code"]["coding"].insert(0, {"code": await _find_concept(obx, observation, code)})
+    observation["code"]["coding"].insert(0, {"code": concept["uuid"]})
     try:
         return await openmrs.post_resource(observation)
     except httpx.HTTPStatusError as exc:
         raise RuntimeError(f"code {code}: {delivery.describe(exc)}") from exc
-
-
-async def _find_concept(obx: dict, observation: dict, code: str) -> str:
-    """UUID of the one concept of the site's dictionary that can hold this result.
-
-    OpenMRS keeps the number without its unit and shows it with the unit of the
-    concept: 79 g/L would become 79 g/dL. It must be refused here.
-    """
-    source = _CONCEPT_SOURCES.get(obx["system"], obx["system"])
-    concepts = await openmrs.find_concepts(source, obx["code"]) if source else []
-    if not concepts:
-        raise LookupError(f"OpenMRS has no concept for code {code}")
-    concepts = [c for c in concepts if _says_no_more(c, obx["code"])]
-    if not concepts:
-        raise LookupError(f"OpenMRS only has a more specific concept for code {code}")
-
-    datatype = "Numeric" if "valueQuantity" in observation else "Text"
-    usable = [c for c in concepts if c["datatype"]["name"] == datatype]
-    if not usable:
-        known = "/".join(sorted({c["datatype"]["name"] for c in concepts}))
-        raise ValueError(f"OpenMRS takes {known} values for code {code}, this result is {datatype}")
-
-    if datatype == "Numeric":
-        known = "/".join(c["units"] or "no unit" for c in usable)
-        usable = [c for c in usable if _unit(c["units"]) == _unit(obx["unit"])]
-        if not usable:
-            raise ValueError(f"OpenMRS holds code {code} in {known}, "
-                             f"this result is in {obx['unit'] or 'no unit'}")
-    if len(usable) > 1:
-        raise LookupError(f"{len(usable)} OpenMRS concepts match code {code}")
-    return usable[0]["uuid"]
-
-
-def _says_no_more(concept: dict, code: str) -> bool:
-    """False if the concept is narrower than the code: the record would then say
-    more than the laboratory did."""
-    return any(m["conceptMapType"]["name"] in ("SAME-AS", "BROADER-THAN")
-               for m in concept["mappings"] if m["conceptReferenceTerm"]["code"] == code)
-
-
-def _unit(text: str | None) -> str:
-    """Hide spelling differences only: l or L, 10*3 or 10^3, µ or u. Case matters
-    elsewhere (G/L is not g/L)."""
-    return (text or "").replace(" ", "").translate(str.maketrans("l*µμ", "L^uu"))
 
 
 async def _filed(_id: str, result: dict, omrs_id: str) -> None:

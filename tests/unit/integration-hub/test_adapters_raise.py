@@ -34,14 +34,16 @@ CALLS = [
     ("openmrs", "get_service_requests", (0,)),
     ("openmrs", "get_resource", ("Patient", "p-1")),
     ("openmrs", "get_order", ("sr-1",)),
-    ("openmrs", "post_diagnostic_report", ({"resourceType": "DiagnosticReport"},)),
+    ("openmrs", "post_resource", ({"resourceType": "DiagnosticReport"},)),
     ("openmrs", "find_patient_uuid", ("MRN-1",)),
     ("openmrs", "find_concepts", ("LOINC", "718-7")),
     ("openmrs", "delete_resource", ("Observation", "o-1")),
     ("openelis", "upsert_patient", (PATIENT,)),
     ("openelis", "put_service_request", (ORDER, "oe-1")),
     ("openelis", "get_linked_patient_id", ("p-1",)),
-    ("openelis", "get_completed_reports", ()),
+    ("openelis", "get_results", (0,)),
+    ("openelis", "get_observations", ({"result": [{"reference": "Observation/o-1"}]},)),
+    ("openelis", "get_unit", ("718-7", "HGB")),
     ("openelis", "get_rejected_orders", ()),
     ("openelis", "get_diagnostic_report", ("dr-1",)),
     ("openmrs", "close_sessions", ("alice",)),
@@ -69,7 +71,7 @@ def test_unreachable_raises(adapters, upstream, app, name, args):
 @pytest.mark.parametrize("app,name,args", [
     ("openmrs", "get_recent_patients", ()),
     ("openmrs", "get_service_requests", (0,)),
-    ("openelis", "get_completed_reports", ()),
+    ("openelis", "get_results", (0,)),
     ("openelis", "get_rejected_orders", ()),
 ])
 def test_empty_bundle_is_not_an_error(adapters, upstream, app, name, args):
@@ -92,14 +94,6 @@ def test_an_order_sent_twice_is_one_order(adapters, upstream):
 def test_patient_without_identifier_raises(adapters):
     with pytest.raises(ValueError):
         asyncio.run(adapters["openelis"].upsert_patient({"id": "p-1"}))
-
-
-def test_completed_reports_are_read_newest_first(adapters, upstream):
-    """Without a sort the page never moves: result 51 would not be seen."""
-    route = upstream.get(path__regex=r".*/DiagnosticReport$").mock(
-        return_value=httpx.Response(200, json={}))
-    asyncio.run(adapters["openelis"].get_completed_reports())
-    assert route.calls[0].request.url.params["_sort"] == "-_lastUpdated"
 
 
 def test_odoo_unreachable_raises(adapters, monkeypatch):

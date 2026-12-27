@@ -48,11 +48,13 @@ FHIR_DR = {
     "code": {"text": "CBC"},
     "issued": "2026-03-25T10:00:00Z",
     "subject": {"reference": "Patient/oe-uuid-001"},
+    "result": [{"reference": "Observation/obs-001"}],
 }
 
-FHIR_DR_BUNDLE = {
+FHIR_RESULT_BUNDLE = {
     "resourceType": "Bundle",
-    "entry": [{"resource": FHIR_DR}],
+    "entry": [{"resource": {"resourceType": "Observation", "id": "obs-001", "status": "final"}},
+              {"resource": FHIR_DR}],
 }
 
 
@@ -110,11 +112,11 @@ class TestHubLabOrderRouting:
                 return_value=httpx.Response(201, json={**FHIR_DR, "id": "created-dr"})
             )
             from app.services import openmrs
-            ok = asyncio.get_event_loop().run_until_complete(
-                openmrs.post_diagnostic_report(FHIR_DR)
+            created = asyncio.get_event_loop().run_until_complete(
+                openmrs.post_resource(FHIR_DR)
             )
 
-        assert ok is True
+        assert created == "created-dr"
 
 
 # ── Hub result routing ────────────────────────────────────────────────────────
@@ -122,8 +124,8 @@ class TestHubLabOrderRouting:
 class TestHubLabResultRouting:
     """Integration Hub routes completed OpenELIS results back to OpenMRS."""
 
-    def test_hub_openelis_get_completed_reports(self, hub_client):
-        """OpenELIS service layer fetches final DiagnosticReports.
+    def test_hub_openelis_get_results(self, hub_client):
+        """OpenELIS service layer fetches validated results with their report.
 
         Reads target the backing FHIR store, not OE's own servlet — the
         LIS writes DiagnosticReports only to the store (D-01/DEF-012).
@@ -133,16 +135,15 @@ class TestHubLabResultRouting:
         with respx.mock:
             _mock_keycloak_token(respx)
             from app.services import openelis
-            respx.get(f"{openelis._STORE}/DiagnosticReport").mock(
-                return_value=httpx.Response(200, json=FHIR_DR_BUNDLE)
+            respx.get(f"{openelis._STORE}/Observation", params={
+                "status": "final", "_lastUpdated": "ge2026-03-25T10:00:00Z"}).mock(
+                return_value=httpx.Response(200, json=FHIR_RESULT_BUNDLE)
             )
-            reports = asyncio.get_event_loop().run_until_complete(
-                openelis.get_completed_reports()
+            results = asyncio.get_event_loop().run_until_complete(
+                openelis.get_results(1774432800)
             )
 
-        assert len(reports) == 1
-        assert reports[0]["id"] == "dr-001"
-        assert reports[0]["status"] == "final"
+        assert [(o["id"], report["id"]) for o, report in results] == [("obs-001", "dr-001")]
 
     def test_hub_omrs_get_service_requests(self, hub_client):
         """OpenMRS service layer fetches the orders recorded since a date."""
