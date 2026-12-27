@@ -403,6 +403,7 @@
       "admin-cli": [],
       "patient-portal-sa": [],
       "ris-sa": [],
+      "ai-controller-sa": [],
       "odoo-oidc": [],
       "account": [
         {
@@ -579,6 +580,24 @@
           "manage-realm"
         ]
       },
+      "notBefore": 0,
+      "groups": []
+    },
+    {
+      "id": "bd9bbf59-b9c5-4e60-872f-39bf22f59835",
+      "username": "service-account-ai-controller-sa",
+      "emailVerified": false,
+      "createdTimestamp": 1774956420806,
+      "enabled": true,
+      "totp": false,
+      "serviceAccountClientId": "ai-controller-sa",
+      "credentials": [],
+      "disableableCredentialTypes": [],
+      "requiredActions": [],
+      "realmRoles": [
+        "default-roles-openhis",
+        "internal-sync"
+      ],
       "notBefore": 0,
       "groups": []
     },
@@ -874,6 +893,118 @@
         "offline_access",
         "microprofile-jwt"
       ]
+    },
+    {
+      "id": "d54fce79-0ab5-49e1-b887-5c68eb145005",
+      "clientId": "ai-controller-sa",
+      "name": "AI Controller (service account)",
+      "description": "Tells the integration-hub of the completed AI jobs, and reads laboratory results there",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "{{ AI_CONTROLLER_KC_CLIENT_SECRET }}",
+      "redirectUris": [],
+      "webOrigins": [],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "post.logout.redirect.uris": "+"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "protocolMappers": [
+        {
+          "id": "9bf0fdae-0ea2-4671-9c2c-d44444d0d8d1",
+          "name": "Client Host",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "clientHost",
+            "introspection.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "clientHost",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "id": "0d4f90a5-a3ce-4b08-90b9-99973e68dd2e",
+          "name": "Client IP Address",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "clientAddress",
+            "introspection.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "clientAddress",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "id": "d81dbc2f-a366-4648-949b-6796da83655e",
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "false",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "id": "88823c31-efae-446f-952f-6ed86995b642",
+          "name": "Client ID",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "client_id",
+            "introspection.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "client_id",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "id": "a6cd30a1-dc0c-4d50-9e5a-b5ae7d788a9c",
+          "name": "openhis-platform-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openhis-platform",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "openid",
+        "web-origins",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": []
     },
     {
       "id": "90595f40-5c54-45b7-bc1d-c3d1c0b9e7b7",

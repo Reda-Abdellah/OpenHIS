@@ -23,11 +23,17 @@ Covers:
   ✅ S3.8 — an imaging order placed in OpenMRS enters the RIS worklist
   ✅ S3.9 — the viewer page finds all its scripts and styles (DEF-062)
   ✅ S3.10 — the viewer and Orthanc Explorer get the scripts that report a failure (DEF-068)
+  ✅ S3.11 — the random result of S3.7 stops at the hub (DEF-041)
+  ✅ S3.12 — the result of a real pipeline reaches the right patient in OpenMRS (DEF-041)
 """
 import re
+import subprocess
 import time
 
+import httpx
 import pytest
+
+from .conftest import PORTAL, env_secret
 
 
 pytestmark = pytest.mark.e2e
@@ -201,3 +207,82 @@ class TestS3_DICOMImaging:
         for script in ("/session.js", "/orthanc-errors.js"):
             r = http.get(script)
             assert r.status_code == 200 and "javascript" in r.headers["content-type"], script
+
+    def test_s3_11_a_random_result_stops_at_the_hub(self, hub_api, request):
+        job_id = request.config.cache.get("s3/job_id", None)
+        assert job_id
+        [row] = _hub_rows(hub_api, job_id)
+        assert row["status"] == "not_supported" and "random" in row["detail"]
+
+    def test_s3_12_a_real_result_reaches_openmrs(
+            self, ai_api, hub_api, admin_api, simulator_api, orthanc, openmrs_patient,
+            docker_available):
+        """A pipeline of the site, with a fixed result. It sends nothing to OpenMRS
+        until the administrator switches it on. The demonstration pipeline runs on the
+        same images: its result must not be there."""
+        image = "openhis-e2e/ai:latest"
+        if image not in env_secret("POC_ALLOWED_IMAGES", "") or not docker_available:
+            pytest.skip(f"add {image} to POC_ALLOWED_IMAGES in .env to run this step")
+        subprocess.run(["docker", "build", "-q", "-t", image, "-"], input=REAL_PIPELINE,
+                       text=True, check=True, capture_output=True, timeout=60)
+        ai_api.post("/pipelines", json={
+            "id": "e2e-ai", "name": "E2E chest", "version": "2.1", "docker_image": image})
+
+        made = simulator_api.post("/generate", json={
+            "modality": "CR", "params": {"body_part": "CHEST", "view_position": "PA"},
+            "patient": {"patient_id": openmrs_patient["mrn"], "patient_name": "Probe^Endtoend",
+                        "dob": "1985-05-05", "sex": "F"}})
+        assert made.status_code == 200, made.text
+        series = orthanc.get(f"/instances/{made.json()['instance_ids'][0]}").json()["ParentSeries"]
+
+        def run() -> str:
+            started = ai_api.post("/jobs", json={"pipeline_id": "e2e-ai", "orthanc_series_id": series})
+            assert started.status_code == 202, started.text
+            job_id, deadline = started.json()["job_id"], time.monotonic() + 30
+            while (job := ai_api.get(f"/jobs/{job_id}").json())["status"] != "COMPLETED":
+                assert job["status"] != "FAILED" and time.monotonic() < deadline, job["error"]
+                time.sleep(0.5)
+            return job_id
+
+        def in_openmrs() -> list[dict]:
+            r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/Observation", timeout=30,
+                          params={"patient": openmrs_patient["uuid"]},
+                          headers=openmrs_patient["headers"])
+            assert r.status_code == 200, r.text[:200]
+            return [e["resource"] for e in r.json().get("entry", [])]
+
+        assert ai_api.patch("/pipelines/poc-xray", json={"to_openmrs": 1}).status_code == 422
+        ai_api.patch("/pipelines/e2e-ai", json={"to_openmrs": 0})
+        kept, deadline = run(), time.monotonic() + 30
+        while kept not in admin_api.get("/events/recent", params={"limit": 50}).text:
+            assert time.monotonic() < deadline, "no ai.result.ready on the bus"
+            time.sleep(0.5)
+        ai_api.patch("/pipelines/e2e-ai", json={"to_openmrs": 1})
+        try:
+            job_id = run()
+            [row] = _hub_rows(hub_api, job_id)
+        finally:
+            ai_api.patch("/pipelines/e2e-ai", json={"to_openmrs": 0})
+        assert (row["direction"], row["status"]) == ("hub→omrs", "ok"), row
+        [filed] = in_openmrs()
+        assert filed["status"] == "preliminary"
+        assert filed["valueString"].startswith("AI RESULT - NOT REVIEWED BY A RADIOLOGIST\n")
+        assert "E2E chest 2.1" in filed["valueString"]
+        assert filed["valueString"].endswith("\nNothing to report.\n- E2E finding (left)")
+
+
+REAL_PIPELINE = r"""
+FROM openhis/poc-xray:latest
+CMD ["python", "-c", "import json, os; json.dump({'normal': True, 'critical': False, 'impression': 'Nothing to report.', 'findings': [{'description': 'E2E finding', 'location': 'left'}]}, open(f'/data/jobs/{os.environ[\"JOB_ID\"]}/output/result.json', 'w'))"]
+"""
+
+
+def _hub_rows(hub_api, job_id: str) -> list[dict]:
+    """What the hub wrote about an AI job, as soon as there is something."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        events = hub_api.get("/audit", params={"limit": 200}).json()["events"]
+        if rows := [e for e in events if e["resource_id"] == job_id]:
+            return rows
+        time.sleep(1)
+    pytest.fail(f"the hub audit says nothing about the AI job {job_id}")

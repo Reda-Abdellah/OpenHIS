@@ -39,7 +39,7 @@ _RIS_STATUS_TO_FHIR = {"FINAL": "final", "ADDENDUM": "amended"}
 # UUID of the CIEL concept "Radiology results" (datatype Text). OpenMRS refuses a
 # report without a concept of its dictionary; without a system, it reads the code
 # as a concept UUID.
-_RADIOLOGY_RESULTS = {"code": "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+RADIOLOGY_RESULTS = {"code": "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 
 
 def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> dict:
@@ -54,7 +54,7 @@ def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> d
         "status": status,
         "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/v2-0074",
                                    "code": "RAD", "display": "Radiology"}]}],
-        "code": {"coding": [_RADIOLOGY_RESULTS],
+        "code": {"coding": [RADIOLOGY_RESULTS],
                  "text": f"{report.get('modality') or 'Radiology'} Report"},
         "subject": {"reference": f"Patient/{patient_fhir_id}"},
         # SQLite UTC timestamp, constant for a given report, addenda included.

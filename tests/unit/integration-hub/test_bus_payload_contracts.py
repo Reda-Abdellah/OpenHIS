@@ -8,7 +8,7 @@ and the analytics bus consumer.
 Contracts pinned here:
 
   lab_order.routed    worker._sync_orders   → {omrs_id, oe_id}
-  lab_result.ready    worker._sync_results  → {oe_id, subject}
+  lab_result.ready    worker._sync_results  → {oe_id, subject, version}
 
 imaging_order.routed, which the RIS reads, is pinned in test_order_routing.py.
 
@@ -29,7 +29,7 @@ MANIFEST_PATH = Path(HUB_PATH) / "openhis.service.json"
 # ── the contracts ───────────────────────────────────────────────────────────
 
 LAB_ORDER_ROUTED_FIELDS = {"omrs_id", "oe_id"}
-LAB_RESULT_READY_FIELDS = {"oe_id", "subject"}
+LAB_RESULT_READY_FIELDS = {"oe_id", "subject", "version"}
 
 
 # ── worker (OpenMRS → OpenELIS poll path) ───────────────────────────────────
@@ -54,10 +54,10 @@ class TestWorkerLabResultReady:
         (payload,) = [p for t, p in hub.published if t == "lab_result.ready"]
         assert set(payload) == LAB_RESULT_READY_FIELDS, (
             "lab_result.ready payload drifted — the hl7 "
-            "_handle_lab_result_ready reads exactly {oe_id, subject}"
+            "_handle_lab_result_ready reads oe_id, the ai-controller all three"
         )
         # Both are ids of OpenELIS: subscribers read the report back there.
-        assert payload == {"oe_id": "LAB-1", "subject": "Patient/oe-9"}
+        assert payload == {"oe_id": "LAB-1", "subject": "Patient/oe-9", "version": "obs-1/1"}
 
 
 def test_manifest_declares_all_published_lab_topics():

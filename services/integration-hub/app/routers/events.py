@@ -19,6 +19,7 @@ Ingest endpoints are role-gated (T-06): callers must present a JWT carrying
 "radiologist". In DEV_MODE the SDK dev-claims path supplies the admin role.
 """
 import asyncio
+import json
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends
@@ -28,7 +29,7 @@ from app.token import get_service_token
 from app.translators.diagnostic_report import (
     shorten_conclusion, to_fhir_conclusion_text, to_fhir_diagnostic_report_radiology)
 from app.translators.imaging_study import to_fhir_imaging_study
-from app.translators.observation import to_fhir_observations_from_ai
+from app.translators.observation import to_fhir_observation_from_ai
 from app import bus, delivery
 from app.db import audit, report_ids, retry_queue
 from app.delivery import Route
@@ -199,7 +200,7 @@ async def _push_imaging_study(payload: dict) -> str:
 @router.post("/ai-job-completed",
              dependencies=[Depends(require_roles("internal-sync", "admin"))])
 async def on_ai_job_completed(payload: dict, bg: BackgroundTasks) -> dict:
-    """AI controller job completed → FHIR Observations → OpenMRS."""
+    """AI controller job completed → FHIR Observation → OpenMRS."""
     entry = await _store("ai-job", payload.get("job_id"), payload)
     bg.add_task(_handle_ai_job, payload, entry)
     return {"status": "queued"}
@@ -211,22 +212,50 @@ async def _handle_ai_job(payload: dict, entry: int | None = None) -> None:
         await delivery.deliver("ai-job", payload["job_id"], payload, entry=entry)
 
 
-async def _fetch_ai_job(payload: dict) -> tuple[dict, list[dict]]:
+async def _fetch_ai_job(payload: dict) -> dict:
     job = await _get_json(
         f"http://ai-controller:8000/api/jobs/{payload['job_id']}", await _hub_token())
-    return job, to_fhir_observations_from_ai(job)
+    job["result_summary"] = json.loads(job["result_summary"] or "{}")
+    if job["result_summary"].get("demonstration") is not False:
+        raise delivery.NotSupported(
+            "the findings of a demonstration pipeline are random: they go no further")
+    return job
 
 
-async def _ai_job_fetched(job_id: str, _payload: dict, fetched: tuple[dict, list[dict]]) -> None:
-    job, observations = fetched
+async def _ai_job_fetched(job_id: str, _payload: dict, job: dict) -> None:
     await bus.publish("ai.result.ready", {
         "job_id": job_id,
         "pipeline_id": job.get("pipeline_id"),
         "patient_id": job.get("patient_id"),
     })
-    # Delivered one by one, so that a retry does not repeat the accepted ones.
-    for obs in observations:
-        await delivery.deliver("ai-observation", obs["id"], obs)
+    if job["to_openmrs"]:
+        await delivery.deliver("ai-observation", job_id, {"job_id": job_id})
+
+
+_ai_lock = asyncio.Lock()
+
+
+async def _push_ai_result(payload: dict) -> str:
+    """File the result in OpenMRS, once. The job is read again at each attempt: the
+    site can switch its pipeline off in the meantime."""
+    key = f"ai/{payload['job_id']}"
+    async with _ai_lock:
+        filed = await report_ids.get(key)
+        if filed:
+            return filed
+        job = await _fetch_ai_job(payload)
+        if not job["to_openmrs"]:
+            raise delivery.NotSupported("this pipeline does not send its results to OpenMRS")
+        patient_uuid = await openmrs.find_patient_uuid(job["patient_id"] or "")
+        if not patient_uuid:
+            raise LookupError("no patient in OpenMRS has the patient ID of these images")
+        try:
+            observation = to_fhir_observation_from_ai(job, patient_uuid)
+        except ValueError as exc:
+            raise delivery.NotSupported(str(exc)) from exc
+        filed = await openmrs.post_resource(observation)
+        await report_ids.put(key, filed)
+    return filed
 
 
 # ── delivery routes ───────────────────────────────────────────────────────────
@@ -246,5 +275,5 @@ delivery.ROUTES.update({
         _fetch_ai_job, _ai_job_fetched),
     "ai-observation": Route(
         "Observation", "hub→omrs", "fhir_pushed", "fhir_push_failed",
-        openmrs.post_resource),
+        _push_ai_result),
 })

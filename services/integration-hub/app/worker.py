@@ -275,7 +275,8 @@ async def _sync_results() -> int:
         if await _is_delivered("results", version):
             continue
         await bus.publish("lab_result.ready", {
-            "oe_id": report["id"], "subject": report.get("subject", {}).get("reference")})
+            "oe_id": report["id"], "subject": report.get("subject", {}).get("reference"),
+            "version": version})
         # One that awaits a retry will be read again then, with this version.
         if is_deployed("emr") and not await retry_queue.refresh("reports", report["id"], report):
             count += await delivery.deliver("reports", report["id"], report)

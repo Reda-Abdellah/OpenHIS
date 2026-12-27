@@ -219,7 +219,8 @@ jobs:
           python platform/opm.py init --non-interactive
           # S2.7 receives the HL7 results itself, in the container of the gateway.
           sed -i -e 's/^ORU_MLLP_HOST=.*/ORU_MLLP_HOST=127.0.0.1/' \
-                 -e 's/^ORU_MLLP_PORT=.*/ORU_MLLP_PORT=6661/' .env
+                 -e 's/^ORU_MLLP_PORT=.*/ORU_MLLP_PORT=6661/' \
+                 -e '/^POC_ALLOWED_IMAGES=/s|$|,openhis-e2e/ai:latest|' .env      # S3.12
 
       - name: Start stack with clinical profiles
         run: |

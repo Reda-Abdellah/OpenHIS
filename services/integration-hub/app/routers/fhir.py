@@ -94,8 +94,9 @@ _CAPABILITY_STATEMENT = {
                     "documentation": (
                         "AI results received on the POST "
                         "/api/events/ai-job-completed webhook are pushed "
-                        "to OpenMRS as Observations. Not readable or "
-                        "writable here."
+                        "to OpenMRS as Observations, for the pipelines "
+                        "that the site allows. Not readable or writable "
+                        "here."
                     ),
                 },
             ],
