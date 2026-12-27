@@ -234,6 +234,17 @@ def test_admin_gets_the_odoo_password_the_hub_uses():
     assert passwords == {"${ODOO_ADMIN_PASS:-admin}"}
 
 
+def test_the_hl7_port_of_the_site_is_kept_in_env():
+    """DEF-079: a separate file opened it, that `make up` and `opm` did not know: the next
+    `make up` cut off the HL7 senders. Without a value, only this computer reaches it."""
+    published = {(path.name, port)
+                 for path in (REPO_ROOT / "compose").rglob("*.yml")
+                 for service in (yaml.safe_load(path.read_text()).get("services") or {}).values()
+                 for port in (service or {}).get("ports", []) if port.endswith(":2575")}
+    assert published == {("base.yml", "${OPENHIS_MLLP_PORT:-127.0.0.1:}:2575")}
+    assert opm._read_env(REPO_ROOT / ".env.example")["OPENHIS_MLLP_PORT"] == ""
+
+
 def test_openelis_results_survive_a_restart():
     """DEF-053: in memory, a restart left patients with no result, and no warning."""
     store = _profile_service("laboratory", "oe-fhir-store")

@@ -1929,15 +1929,18 @@ are kept, and everybody signs in again.
 
 ---
 
-### DEF-079 — `make up` closes the HL7 port of the site  *(OPEN)*
+### DEF-079 — `make up` closes the HL7 port of the site  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `compose/overrides/mllp-public.yml`, `Makefile`, `platform/opm.py`
-**Symptom:** on a site that opened port 2575 with the documented command, the next `make up` closes it
-without a warning: the analysers and the other HL7 senders cannot connect any more.
-**Root cause:** the one of DEF-078: `make` and `opm` do not know this file.
-**Workaround:** after each `make up`, run `docker compose -f compose/base.yml
--f compose/overrides/mllp-public.yml up -d hl7`.
-**Found:** 2026-12-27, while checking DEF-078.
+**Affected:** `compose/base.yml`, `compose/overrides/mllp-public.yml`
+**Symptom:** on a site that had opened port 2575 with the documented command, the next `make up`
+closed it without a warning: the analysers and the other HL7 senders could not connect any more.
+**Root cause:** the one of DEF-078: the port was opened by a separate file that `make`, `opm` and
+`scripts/restore.sh` do not name.
+**Fix:** `OPENHIS_MLLP_PORT` in `.env` opens the port, for every command, and the separate file is
+removed. `2575` opens it on every address of the server, `192.168.1.10:2575` on one only. Empty, the
+default, closes it to other computers as before.
+**Existing sites:** if the port was open, write `OPENHIS_MLLP_PORT=2575` in `.env`, then `make up`.
+**Tests:** `tests/unit/platform/test_env_wiring.py`, `S7.6`
 
 ---
 

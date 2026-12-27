@@ -176,9 +176,8 @@ services:
 
   # ── HL7 Gateway ────────────────────────────────────────────────────────────
   # Accepts and emits HL7 v2 messages (ADT, ORU, ORM) via MLLP on port 2575.
-  # MLLP is internal-only (reachable at hl7:2575 inside openhis-net); the host
-  # port is NOT published because MLLP is cleartext HL7 v2 carrying PHI (F#47).
-  # To expose it deliberately, layer compose/overrides/mllp-public.yml.
+  # Other computers do not reach this port unless the site sets OPENHIS_MLLP_PORT
+  # (.env): MLLP is cleartext HL7 v2 carrying PHI (F#47).
   # Health:  http://localhost/hl7/api/health
   hl7:
     build:
@@ -200,6 +199,9 @@ services:
       MLLP_ENABLED: "true"
       MLLP_HOST: "0.0.0.0"
       MLLP_PORT: "2575"
+    ports:
+      # Without OPENHIS_MLLP_PORT: a free port of this computer, that nothing uses.
+      - "${OPENHIS_MLLP_PORT:-127.0.0.1:}:2575"
     volumes:
       - hl7-data:/data
     networks: [openhis-net]

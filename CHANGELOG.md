@@ -38,6 +38,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- `compose/overrides/mllp-public.yml` is removed: `OPENHIS_MLLP_PORT` in `.env` opens the HL7 port to other computers (DEF-079)
 - `compose/overrides/production.yml` is removed: Keycloak runs in production mode on every installation (DEF-078). Remove this file from your own commands; `make up` is enough
 - Compose refuses to start without `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `opm demo-render` generates one (DEF-076)
 - opm: `opm render-infra` and `opm set-address` refuse an `.env` that still holds `CHANGE_ME_BEFORE_DEPLOY` (DEF-076)
@@ -67,6 +68,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-079: `make up` and `opm up` no longer close the HL7 port of the site. **Existing sites** that opened it: write `OPENHIS_MLLP_PORT=2575` in `.env` before `make up`, or the analysers are cut off
 - DEF-078: `make up` and `opm up` no longer put Keycloak back in development mode. **Existing sites:** `make up` recreates Keycloak: users and passwords are kept, everybody signs in again
 - DEF-077: the production mode no longer stops Orthanc. `infra/orthanc/orthanc.production.json`, whose password no service could send, is removed
 - **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see the note above
