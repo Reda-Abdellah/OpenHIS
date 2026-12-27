@@ -1962,6 +1962,17 @@ a restart. If people who must not know the passwords have an account on the serv
 
 ---
 
+### DEF-081 — Every account of the server can read the backups  *(OPEN)*
+
+**Affected:** `scripts/backup.sh`
+**Symptom:** `make backup` writes the database dumps with the usual rights of the server (files 644,
+folders 755). Any account of the server can read the patients in them, and the password hashes. Seen
+on a real backup on 2026-12-27. As for DEF-080, a parent folder that is closed hides the problem.
+**Root cause:** the script never sets the rights of what it creates.
+**Existing sites, until the fix:** `chmod 700 backups`, or the folder given in `BACKUP_DIR`.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
