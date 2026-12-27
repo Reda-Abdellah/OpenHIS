@@ -59,6 +59,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-066: `admin` and `pharmacist` enter Odoo, as administrator and Inventory user; other roles are refused. Nobody can create an Odoo account without Keycloak any more, and deactivating a user in the dashboard closes the Odoo account. **Existing sites:** archive the portal users of Odoo that you do not know
 - DEF-071: Keycloak is reported healthy only when it answers and has its realm; `make health` always said that it was
 - DEF-069: a patient whose sex is not known now reaches OpenELIS
 - DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over

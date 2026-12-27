@@ -94,57 +94,19 @@ async def _openelis_provision(token: str, body) -> Optional[str]:
         return None
 
 
-# ── Odoo adapter ───────────────────────────────────────────────────────────────
-
-def _odoo_provision_sync(body) -> Optional[int]:
-    """Create a res.users record in Odoo via XML-RPC. Returns Odoo user ID or None."""
-    try:
-        common = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/common")
-        models = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/object")
-
-        uid = common.authenticate(ODOO_DB, "admin", ODOO_ADMIN_PASS, {})
-        if not uid:
-            log.warning("Odoo: admin authentication failed — skipping provision")
-            return None
-
-        existing = models.execute_kw(
-            ODOO_DB, uid, ODOO_ADMIN_PASS,
-            "res.users", "search",
-            [[["login", "=", body.username]]]
-        )
-        if existing:
-            log.info("Odoo: user %r already exists (id=%s)", body.username, existing[0])
-            return existing[0]
-
-        new_id = models.execute_kw(
-            ODOO_DB, uid, ODOO_ADMIN_PASS,
-            "res.users", "create",
-            [{
-                "name":     f"{body.first_name} {body.last_name}",
-                "login":    body.username,
-                "email":    body.email,
-                "active":   True,
-            }]
-        )
-        return new_id
-    except Exception as e:
-        log.warning("Odoo provision failed for %r: %s", body.username, e)
-        return None
-
-
 # ── Public API ─────────────────────────────────────────────────────────────────
 
 async def provision_user(keycloak_id: str, body, service_token: str) -> dict:
     """
     Provision a user across all active host applications.
     Returns a dict of system → id (or None on failure).
+    Not in Odoo, which makes the account at the first sign-in, if the roles
+    allow it (infra/odoo/auth_oauth_res_users.py).
     """
-    import asyncio
     openmrs_id  = await _openmrs_provision(service_token, body)
     openelis_id = await _openelis_provision(service_token, body)
-    odoo_id     = await asyncio.to_thread(_odoo_provision_sync, body)
 
-    results = {"openmrs": openmrs_id, "openelis": openelis_id, "odoo": odoo_id}
+    results = {"openmrs": openmrs_id, "openelis": openelis_id}
     failures = [k for k, v in results.items() if v is None]
     if failures:
         log.warning(
@@ -154,9 +116,9 @@ async def provision_user(keycloak_id: str, body, service_token: str) -> dict:
     return results
 
 
-async def deprovision_user(username: str) -> None:
+async def deprovision_user(keycloak_id: str) -> None:
     """
-    Disable the user in host applications (matched on their login).
+    Disable the user in host applications.
     Does not hard-delete — preserves audit trail.
     Keycloak must already be disabled before calling this.
     """
@@ -170,8 +132,7 @@ async def deprovision_user(username: str) -> None:
             existing = models.execute_kw(
                 ODOO_DB, uid, ODOO_ADMIN_PASS,
                 "res.users", "search",
-                [[["login", "=", username],
-                  ["active", "in", [True, False]]]]  # search archived too
+                [[["oauth_uid", "=", keycloak_id]]]
             )
             if existing:
                 models.execute_kw(
@@ -179,5 +140,7 @@ async def deprovision_user(username: str) -> None:
                     "res.users", "write",
                     [existing, {"active": False}]
                 )
+        else:
+            log.warning("Odoo refuses ODOO_ADMIN_PASS: account of user %s not closed", keycloak_id)
     except Exception as e:
-        log.warning("Odoo deprovision failed for user %r: %s", username, e)
+        log.warning("Odoo deprovision failed for user %s: %s", keycloak_id, e)

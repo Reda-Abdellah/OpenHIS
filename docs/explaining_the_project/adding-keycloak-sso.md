@@ -165,6 +165,10 @@ See `infra/odoo/setup_oidc.py` for the pattern. The important fields are
 `auth_endpoint`, `token_endpoint`, `validation_endpoint` (JWKS URI), and
 `client_id` / `client_secret`.
 
+Who enters, and with which rights, is decided at each sign-in from the `roles` claim:
+see `_openhis_groups` in `infra/odoo/auth_oauth_res_users.py`. Check what a new app does
+with a user who has none of its roles, and whether it lets people sign up by themselves.
+
 ---
 
 ## Step 5 — Ensure startup ordering

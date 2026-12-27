@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
-
-import json
+# OpenHIS patch: access and rights follow the Keycloak roles (DEF-066)
 
 import requests
 from werkzeug import http, datastructures
@@ -86,6 +85,16 @@ class ResUsers(models.Model):
         }
 
     @api.model
+    def _openhis_groups(self, roles):
+        """ OpenHIS patch: the groups that the Keycloak roles give; none means no access """
+        groups = self.env['res.groups']
+        if 'admin' in roles:
+            groups |= self.env.ref('base.user_admin').groups_id
+        if 'pharmacist' in roles:
+            groups |= self.env.ref('stock.group_stock_user', raise_if_not_found=False) or groups
+        return groups
+
+    @api.model
     def _auth_oauth_signin(self, provider, validation, params):
         """ retrieve and sign in the user corresponding to provider and validated access token
             :param provider: oauth provider id (int)
@@ -96,25 +105,32 @@ class ResUsers(models.Model):
 
             This method can be overridden to add alternative signin methods.
         """
+        # --- OpenHIS patch: Odoo's own version lets everybody in, as an external user ---
         oauth_uid = validation['user_id']
-        try:
-            oauth_user = self.search([("oauth_uid", "=", oauth_uid), ('oauth_provider_id', '=', provider)])
-            if not oauth_user:
-                raise AccessDenied()
-            assert len(oauth_user) == 1
-            oauth_user.write({'oauth_access_token': params['access_token']})
-            return oauth_user.login
-        except AccessDenied as access_denied_exception:
+        roles = validation.get('roles') or []
+        groups = self._openhis_groups(roles)
+        oauth_user = self.with_context(active_test=False).search(
+            [("oauth_uid", "=", oauth_uid), ('oauth_provider_id', '=', provider)])
+        if not groups:
+            oauth_user.write({'active': False})  # also ends the sessions that are open
+            raise AccessDenied()
+        if not oauth_user:
             if self.env.context.get('no_user_creation'):
                 return None
-            state = json.loads(params['state'])
-            token = state.get('t')
-            values = self._generate_signup_values(provider, validation, params)
             try:
-                login, _ = self.signup(values, token)
-                return login
-            except (SignupError, UserError):
-                raise access_denied_exception
+                oauth_user = self._create_user_from_template(
+                    self._generate_signup_values(provider, validation, params))
+            except (SignupError, UserError) as error:
+                raise AccessDenied() from error
+        values = {'active': True, 'oauth_access_token': params['access_token']}
+        was_admin = oauth_user.has_group('base.group_erp_manager') and 'admin' not in roles
+        if was_admin or not oauth_user._is_internal():
+            values['groups_id'] = [fields.Command.set(groups.ids)]
+        else:  # keep the rights that were added by hand in Odoo
+            values['groups_id'] = [fields.Command.link(group.id) for group in groups]
+        oauth_user.write(values)
+        return oauth_user.login
+        # --- end OpenHIS patch ---
 
     @api.model
     def auth_oauth(self, provider, params):

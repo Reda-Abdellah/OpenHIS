@@ -7,8 +7,8 @@
 # Direct: port 8069 (XML-RPC, REST API)
 # Default master password: admin (set in infra/odoo/odoo.conf)
 #
-# First boot shows the "Create Database" page. Create a DB named "odoo" with
-# master password "admin" and install: Sale, Inventory, Accounting.
+# odoo-init creates the database "odoo", the Keycloak sign-in and Inventory.
+# Who enters, with which rights: _openhis_groups in infra/odoo/auth_oauth_res_users.py.
 # ─────────────────────────────────────────────────────────────────────────────
 x-openhis:
   profile: erp
