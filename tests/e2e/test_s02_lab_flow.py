@@ -10,7 +10,8 @@ Covers:
   ✅ S2.4 — hub audit captures the queued event (within 5s)
   ✅ S2.5 — an order placed in OpenMRS is an incoming order of OpenELIS
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
-  ✅ S2.7 — the laboratory enters the order of S2.5, its result reaches OpenMRS
+  ✅ S2.7 — the laboratory enters the order of S2.5, its result reaches OpenMRS,
+            then the corrected one
 """
 import re
 import time
@@ -159,7 +160,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
 
     def test_s2_6_openelis_to_openmrs_diagnostic_report(
             self, hub_api, openmrs_patient, openelis_store):
-        """DEF-054: a result is filed under the patient it is about.
+        """DEF-054, DEF-085: a result is filed under the patient it is about, value included.
 
         The seed is what OpenELIS writes to its store when a result is validated:
         its own patient id, a LOINC code, and the value in an Observation.
@@ -178,23 +179,22 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
                  "code": {"coding": [{"system": "http://loinc.org", "code": "718-7",
                                       "display": "Hemoglobin"}]}}
         value = self._put({**about, "resourceType": "Observation",
+                           "effectiveDateTime": "2026-12-27T00:00:00+00:00",
                            "valueQuantity": {"value": 13.2, "unit": "g/dL"}})
         seeded = self._put({**about, "resourceType": "DiagnosticReport",
                             "result": [{"reference": f"Observation/{value}"}]})
         wait_for_audit(hub_api, seeded, resource_type="DiagnosticReport",
                        direction="oe→omrs", status="ok")
 
-        r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/DiagnosticReport", timeout=30,
-                      params={"patient": openmrs_patient["uuid"]},
-                      headers=openmrs_patient["headers"])
-        assert r.status_code == 200, r.text[:200]
-        [report] = [e["resource"] for e in r.json().get("entry", [])]
+        [report] = self._in_openmrs(openmrs_patient, "DiagnosticReport")
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
         assert report["status"] == "final"
+        assert self._values(openmrs_patient) == [(13.2, "g/dL")]
 
     def test_s2_7_a_result_entered_in_openelis_reaches_openmrs(
             self, hub_api, stack_secret, monkeypatch):
-        """DEF-083, DEF-084: a real result, not one written in the store as in S2.6.
+        """DEF-083, DEF-084, DEF-085: a real result, not one written in the store as
+        in S2.6. The laboratory then corrects it.
 
         These are the requests of the entry, result and validation pages of OpenELIS.
         Like its patient form, the entry leaves out the link to OpenMRS.
@@ -241,27 +241,49 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
                 "referringSiteName": "E2E clinic", "providerLastName": "Provider",
                 "providerFirstName": "Unknown"}})
 
-        page = get("rest/LogbookResults", labNumber=number, doRange="false", finished="true").json()
-        [row] = page["testResult"]
-        post("rest/LogbookResults", {
-            "currentDate": page["currentDate"], "paging": page["paging"],
-            "testResult": [{**row, "resultValue": "7.9", "isModified": True, "reportable": True}]})
-        page = get("rest/AccessionValidation", accessionNumber=number, doRange="false").json()
-        [row] = page["resultList"]
-        assert row["result"] == "7.9"
-        post("rest/AccessionValidation", {**page, "resultList": [{**row, "isAccepted": True}]})
+        def type_and_validate(value: str) -> None:
+            # By patient: a search by number leaves out a result already validated.
+            page = get("rest/LogbookResults", labNumber=number, patientPK=found["patientID"],
+                       doRange="false", finished="true").json()
+            [row] = page["testResult"]
+            row["result"] = {"id": row["result"]["id"]} if row.get("result") else None
+            post("rest/LogbookResults", {
+                "currentDate": page["currentDate"], "paging": page["paging"],
+                "testResult": [{**row, "resultValue": value, "isModified": True,
+                                "reportable": True}]})
+            page = get("rest/AccessionValidation", accessionNumber=number, doRange="false").json()
+            [row] = page["resultList"]
+            assert row["result"] == value
+            post("rest/AccessionValidation", {**page, "resultList": [{**row, "isAccepted": True}]})
 
-        deadline, reports = time.monotonic() + 90, []
-        while not reports and time.monotonic() < deadline:
-            hub_api.post("/atomfeed/trigger")
-            time.sleep(5)
-            r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/DiagnosticReport", timeout=30,
-                          params={"patient": patient["uuid"]}, headers=patient["headers"])
-            assert r.status_code == 200, r.text[:200]
-            reports = [e["resource"] for e in r.json().get("entry", [])]
-        [report] = reports
+        def report_with(value: float) -> dict:
+            deadline = time.monotonic() + 90
+            while self._values(patient) != [(value, "g/dL")] and time.monotonic() < deadline:
+                hub_api.post("/atomfeed/trigger")
+                time.sleep(5)
+            assert self._values(patient) == [(value, "g/dL")]
+            [report] = self._in_openmrs(patient, "DiagnosticReport")
+            [shown] = self._in_openmrs(patient, "Observation")
+            assert [ref["reference"] for ref in report["result"]] == [f"Observation/{shown['id']}"]
+            return report
+
+        type_and_validate("7.9")
+        report = report_with(7.9)
         assert report["status"] == "final"
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
+
+        type_and_validate("8.4")
+        assert report_with(8.4)["status"] == "amended"
+
+    def _in_openmrs(self, patient: dict, rtype: str) -> list[dict]:
+        r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/{rtype}", timeout=30,
+                      params={"patient": patient["uuid"]}, headers=patient["headers"])
+        assert r.status_code == 200, r.text[:200]
+        return [e["resource"] for e in r.json().get("entry", [])]
+
+    def _values(self, patient: dict) -> list[tuple]:
+        return [(o["valueQuantity"]["value"], o["valueQuantity"]["unit"])
+                for o in self._in_openmrs(patient, "Observation")]
 
     def _search(self, rtype: str, **params) -> list[dict]:
         r = httpx.get(f"{self.store}/{rtype}", params=params, timeout=15,
