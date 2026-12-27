@@ -1896,15 +1896,33 @@ password was no longer `admin`: there is nothing to do.
 
 ---
 
-### DEF-077 — Orthanc does not work with the production file  *(OPEN)*
+### DEF-077 — Orthanc does not work with the production file  *(FIXED 2026-12-27 — validated on a local stack)*
 
 **Affected:** `compose/overrides/production.yml`, `infra/orthanc/orthanc.production.json`
-**Symptom:** with the `imaging` profile, Orthanc asks for a password (401), and no other service has a
-setting to send one: the viewer, the RIS and the AI controller cannot read the images. Without this
-profile, the file starts Orthanc all the same, and it stops at once (`Inexistent directory for the
-Python script: /etc/orthanc/plugin.py`).
-**Found:** 2026-12-27, while checking T-23. The rest of the production file works: Keycloak starts in
-production mode and sign-in works.
+**Symptom:** on a site with the `imaging` profile, the command of the quickstart for production stopped
+Orthanc: no more images. On a site without this profile, it started an Orthanc that stopped at once.
+**Root cause:** the production file also described Orthanc, but without the settings of `imaging.yml`,
+which the command does not name. With both files, Orthanc asked for a password (401) that no other
+service has a setting to send: this password never worked.
+**Fix:** the production file changes services of `base.yml` only, and leaves Orthanc alone. As in the
+other modes, nginx checks the Keycloak role of everyone who reads the images.
+**Limit:** Orthanc has no password of its own: the containers of the platform and the accounts of the
+server read the images without one. See the checklist in `docs/explaining_the_project/security.md`.
+**Existing sites:** run the production command again: `docker compose -f compose/base.yml
+-f compose/overrides/production.yml up -d`, after `make up` if Orthanc is stopped.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`
+
+---
+
+### DEF-078 — `make up` puts Keycloak back in development mode  *(OPEN)*
+
+**Affected:** `Makefile`, `platform/opm.py`
+**Symptom:** on a site in production mode, the next `make up` or `opm up` starts Keycloak with
+`start-dev` again, without a warning. Users and passwords are kept.
+**Root cause:** neither knows `compose/overrides/production.yml`: nothing records that the site is in
+production.
+**Workaround:** run the production command of the quickstart after each `make up`.
+**Found:** 2026-12-27, while checking DEF-077.
 
 ---
 

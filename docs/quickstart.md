@@ -270,7 +270,8 @@ La pile par défaut est une pile de **développement** (Keycloak en
    ```
 
    Elle exige une [adresse `https://`](#ladresse-de-la-plateforme) et son
-   certificat.
+   certificat. Relancez-la après chaque `make up`, qui remet Keycloak en mode
+   développement.
 
 2. **Certificat TLS** — remplacez le certificat auto-signé de `infra/ssl/` par
    un certificat émis par une AC ou par l'autorité de l'hôpital.
