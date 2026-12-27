@@ -39,7 +39,9 @@ Hot mode keeps the stack running: databases are dumped logically (consistent
 online dumps), redis gets a `BGSAVE` checkpoint before its volume is tarred
 (AOF is enabled, so the appendonlydir is captured too), and SQLite files are
 copied with `sqlite3 .backup` inside a throwaway alpine container (falling
-back to a plain tar with a warning if sqlite can't be installed).
+back to a plain tar with a warning if sqlite can't be installed). The state of
+the hub is copied first, and the two databases of OpenELIS together: do not
+change this order without reading DEF-082 in the defect registry.
 
 Cold mode (`--cold`) stops the stack first and tars every volume raw,
 including the DB data directories — byte-exact, but with downtime. The stack

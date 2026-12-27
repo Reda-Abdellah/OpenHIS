@@ -1978,6 +1978,28 @@ them, or root.
 
 ---
 
+### DEF-082 — A patient registered during a hot backup is twice in OpenELIS after the restore  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `scripts/backup.sh`
+**Symptom:** seen on a real restore: a patient had reached OpenELIS while `make backup` was running.
+After the restore, OpenELIS held two records with the same OpenMRS id. A patient could also be
+missing in the MPI for good. With patients registered all along a backup, 46 of the 60 in the copy
+of OpenELIS were not in the copy of its FHIR store, and 2 were noted as sent but not in the MPI's.
+**Root cause:** a hot backup copied the databases one after the other, each at its own moment.
+OpenELIS writes a patient in its database and in the FHIR store, where the hub looks for it; the
+store was copied 19 seconds earlier, more on a large site. The list of what the hub has sent, in
+Redis, was copied after the MPI: the hub would never have sent these patients again.
+**Fix:** the two databases of OpenELIS are copied together, 3 to 41 ms apart in 12 measures, whatever
+their size. What the hub has sent is copied before everything else: after a restore it sends again
+what the other copies may already have, which changes nothing there.
+**Limit:** a patient registered in the very instant of the copy can still be in one database only.
+`--cold` is the only mode without this risk.
+**Existing sites:** nothing to do. The backups made before keep the defect: after restoring one, look
+in OpenELIS for the patients registered while it was made.
+**Tests:** `tests/unit/platform/test_backup_scripts.py`
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

@@ -135,25 +135,64 @@ def _covered(volume: str, plan: str) -> bool:
 FAKE_DOCKER = "#!/bin/sh\necho '1 rdb_bgsave_in_progress:0'\n"
 
 
-@pytest.mark.parametrize("mode", [[], ["--cold", "--keycloak-export"]])
-def test_no_other_account_can_read_a_backup(tmp_path: Path, mode: list[str]) -> None:
+def _backup_with(fake_docker: str, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run backup.sh for real, into tmp_path/backups, with this `docker` command."""
     (tmp_path / "bin").mkdir()
     docker = tmp_path / "bin" / "docker"
-    docker.write_text(FAKE_DOCKER)
+    docker.write_text(fake_docker)
     docker.chmod(0o755)
-    backups = tmp_path / "backups"
-    proc = subprocess.run(
+    return subprocess.run(
         # The rights a server gives to new files: readable by every account.
-        ["bash", "-c", 'umask 022; exec bash "$@"', "_", str(BACKUP_SH), "--all-profiles", *mode],
+        ["bash", "-c", 'umask 022; exec bash "$@"', "_", str(BACKUP_SH), "--all-profiles", *args],
         capture_output=True, text=True, cwd=REPO_ROOT, timeout=60,
         env={**os.environ, "PATH": f"{docker.parent}:{os.environ['PATH']}",
-             "BACKUP_DIR": str(backups)},
+             "BACKUP_DIR": str(tmp_path / "backups")},
     )
+
+
+@pytest.mark.parametrize("mode", [[], ["--cold", "--keycloak-export"]])
+def test_no_other_account_can_read_a_backup(tmp_path: Path, mode: list[str]) -> None:
+    proc = _backup_with(FAKE_DOCKER, tmp_path, *mode)
     assert proc.returncode == 0, proc.stderr
+    backups = tmp_path / "backups"
     written = [backups, *backups.rglob("*")]
     assert "manifest.json" in {path.name for path in written}
     open_to_others = [str(p.relative_to(tmp_path)) for p in written if p.stat().st_mode & 0o077]
     assert not open_to_others
+
+
+# ── Copies of the same moment (DEF-082) ───────────────────────────────────────
+
+def test_the_two_databases_of_openelis_are_copied_together(tmp_path: Path) -> None:
+    """OpenELIS writes a patient in both. Here each dump ends only if the other has started."""
+    meet = f"""#!/bin/sh
+echo '1 rdb_bgsave_in_progress:0'
+case "$*" in
+    *pg_dump*clinlims*)  me=clinlims; other=hapi_fhir ;;
+    *pg_dump*hapi_fhir*) me=hapi_fhir; other=clinlims ;;
+    *) exit 0 ;;
+esac
+touch "{tmp_path}/$me"
+for _ in $(seq 50); do [ -e "{tmp_path}/$other" ] && exit 0; sleep 0.1; done
+echo "$me was copied without $other" >&2
+exit 1
+"""
+    proc = _backup_with(meet, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.parametrize("database", ["clinlims", "hapi_fhir"])
+def test_a_dump_that_fails_makes_the_backup_fail(tmp_path: Path, database: str) -> None:
+    proc = _backup_with(FAKE_DOCKER + f'case "$*" in *pg_dump*{database}*) exit 1 ;; esac\n', tmp_path)
+    assert proc.returncode != 0
+    assert "Backup finished" not in proc.stdout
+
+
+def test_what_the_hub_has_sent_is_copied_before_the_rest(hot_plan: str) -> None:
+    """The other way round, the hub would skip a patient that the restored MPI does not have."""
+    first_dump = min(hot_plan.index(tool) for tool in ("pg_dump ", "mysqldump "))
+    for volume in ("redis-data", "hub-audit"):
+        assert hot_plan.index(f"openhis_{volume}:") < first_dump, volume
 
 
 # ── Static checks ─────────────────────────────────────────────────────────────
