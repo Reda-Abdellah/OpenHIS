@@ -195,11 +195,10 @@ jobs:
     needs: unit-tests
     timeout-minutes: 60
     env:
-      # No erp, although opm init enables every profile: the hub must know.
-      OPENHIS_PROFILES: emr,laboratory,imaging,analytics
       COMPOSE_FILE: "compose/base.yml:\
         compose/profiles/emr.yml:\
         compose/profiles/laboratory.yml:\
+        compose/profiles/erp.yml:\
         compose/profiles/imaging.yml:\
         compose/profiles/analytics.yml"
 

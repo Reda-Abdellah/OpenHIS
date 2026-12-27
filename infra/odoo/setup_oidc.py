@@ -8,8 +8,8 @@ Steps:
   1. Wait for Odoo HTTP to be reachable
   2. Create the database if it does not exist (via /web/database/create)
   3. Wait for the database to appear in db.list()
-  4. Install the auth_oauth module
-  5. Set web.base.url = OPENHIS_PUBLIC_URL
+  4. Install the auth_oauth and stock (Inventory) modules
+  5. Set web.base.url = OPENHIS_PUBLIC_URL, and close the public sign-up
   6. Upsert the Keycloak OAuth provider record
 
 Environment variables:
@@ -182,19 +182,20 @@ def main():
             ODOO_DB, uid, ADMIN_PASS, model, method, list(args), kwargs
         )
 
-    # ── Step 5a: install auth_oauth ────────────────────────────────────────
-    log("\n[4/5] Installing auth_oauth module...")
-    installed = call("ir.module.module", "search",
-                     [["name", "=", "auth_oauth"], ["state", "=", "installed"]])
-    if not installed:
-        mod_ids = call("ir.module.module", "search", [["name", "=", "auth_oauth"]])
-        if not mod_ids:
-            log("ERROR: auth_oauth not found in module registry (not in this Odoo image).")
-            sys.exit(1)
-        call("ir.module.module", "button_immediate_install", mod_ids)
-        log("  auth_oauth installed.")
-    else:
-        log("  auth_oauth already installed.")
+    # ── Step 5a: install the modules ───────────────────────────────────────
+    log("\n[4/5] Installing modules...")
+    for module in ("auth_oauth", "stock"):  # stock: what the pharmacist role opens
+        installed = call("ir.module.module", "search",
+                         [["name", "=", module], ["state", "=", "installed"]])
+        if not installed:
+            mod_ids = call("ir.module.module", "search", [["name", "=", module]])
+            if not mod_ids:
+                log(f"ERROR: {module} not found in module registry (not in this Odoo image).")
+                sys.exit(1)
+            call("ir.module.module", "button_immediate_install", mod_ids)
+            log(f"  {module} installed.")
+        else:
+            log(f"  {module} already installed.")
 
     # ── Step 5b: set web.base.url ──────────────────────────────────────────
     def set_param(key, value):
@@ -206,6 +207,9 @@ def main():
 
     set_param("web.base.url", PUBLIC_URL)
     log(f"  web.base.url = {PUBLIC_URL}")
+
+    # By default anyone can create an account on /web/signup, without Keycloak.
+    set_param("auth_signup.invitation_scope", "b2b")
 
     # ── Step 5c: upsert Keycloak OAuth provider ────────────────────────────
     log("\n[5/5] Configuring Keycloak OAuth provider...")
@@ -234,39 +238,12 @@ def main():
         new_id = call("auth.oauth.provider", "create", provider_vals)
         log(f"  Created provider 'Keycloak (OpenHIS)' (id={new_id})")
 
-    # ── Step 5d: configure Keycloak → Odoo group sync ──────────────────────
-    log("\n[5d] Configuring Keycloak → Odoo role/group mapping...")
-    # Map Keycloak realm roles to Odoo internal groups.
-    # Keycloak publishes roles in the `roles` claim and groups in `groups`.
-    # Odoo auth_oauth uses the `roles` claim from the userinfo endpoint to
-    # auto-assign res.groups based on the mapping below.
-    _ROLE_TO_ODOO_GROUP = {
-        "admin":      "base.group_system",
-        "pharmacist": "stock.group_stock_user",
-    }
-    for kc_role, odoo_group_xml_id in _ROLE_TO_ODOO_GROUP.items():
-        try:
-            parts = odoo_group_xml_id.split(".")
-            if len(parts) == 2:
-                grp_ids = call("ir.model.data", "search",
-                               [["module", "=", parts[0]], ["name", "=", parts[1]],
-                                ["model", "=", "res.groups"]])
-                if grp_ids:
-                    log(f"  Role '{kc_role}' → Odoo group '{odoo_group_xml_id}' (id={grp_ids[0]})")
-                else:
-                    log(f"  WARNING: Odoo group '{odoo_group_xml_id}' not found — skipping")
-        except Exception as e:
-            log(f"  WARNING: Could not map role '{kc_role}': {e}")
-
-    log("  Note: Odoo auto-assigns groups based on the 'roles' claim in the")
-    log("  Keycloak token. Ensure 'roles' claim is in the userinfo scope.")
-
     log("")
     log("=" * 60)
     log("Done — Odoo is fully bootstrapped.")
     log(f"  {PUBLIC_URL}/odoo/web/login → 'Keycloak (OpenHIS)' button")
-    log("  First login auto-creates the Odoo user from the Keycloak username.")
-    log("  Role mapping: admin→System Administrator, pharmacist→Inventory/User")
+    log("  The first sign-in creates the Odoo user. Keycloak roles decide (auth_oauth_res_users.py):")
+    log("  admin → rights of Odoo's own administrator, pharmacist → Inventory user, others → no access")
     log("=" * 60)
 
 

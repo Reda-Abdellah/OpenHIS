@@ -1610,13 +1610,43 @@ administrator sends them with `POST /integration-hub/api/atomfeed/trigger`.
 
 ---
 
-### DEF-066 — Staff who sign in to Odoo with Keycloak do not get into Odoo  *(OPEN)*
+### DEF-066 — Staff who sign in to Odoo with Keycloak do not get into Odoo  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `infra/odoo/setup_oidc.py`, `infra/odoo/auth_oauth_main.py`
-**Symptom:** the sign-in succeeds, then the user is sent to the OpenHIS portal.
-**Root cause:** Odoo creates them as external (portal) users. `setup_oidc.py` announces a
-mapping of the Keycloak roles, but only writes it in its log.
-**To decide first:** which roles are internal users of Odoo, and with which rights.
+**Affected:** `infra/odoo/auth_oauth_res_users.py`, `infra/odoo/setup_oidc.py`,
+`services/admin/provisioning.py`, `compose/base.yml`, `infra/portal/index.html`
+**Symptoms:**
+- The sign-in succeeds, then the user is sent to the OpenHIS portal.
+- Anyone who reaches the site can create an external Odoo account on `/web/signup`,
+  without Keycloak.
+- Deactivating a user in the admin dashboard leaves the Odoo account open.
+
+**Root causes:**
+- Odoo creates every user as external. `setup_oidc.py` announced a mapping of the Keycloak
+  roles, but only wrote it in its log; its Inventory group did not exist, as the module was
+  not installed.
+- Odoo's sign-in module opens the public sign-up when it is installed.
+- The admin service never had the Odoo password, and said nothing.
+
+**Decision (Reda, 2026-12-26):** `admin` administers Odoo, `pharmacist` uses the stock, nobody
+else has access.
+**Fix:**
+- The roles are read at each sign-in. `admin` has the rights of Odoo's own administrator,
+  `pharmacist` those of an Inventory user. Without one of these roles the sign-in is refused
+  and the account is closed, with its open sessions.
+- Rights added by hand in Odoo are kept, except administration.
+- `odoo-init` installs Inventory and closes the public sign-up.
+- The dashboard closes the account that the Keycloak sign-in made. It no longer tries to create
+  one: Odoo does it at the first sign-in.
+
+**Limit:** taking a role away in Keycloak acts at the next sign-in; an open Odoo session lasts
+up to 7 days. To close it at once, deactivate the user in the dashboard, or archive the user
+in Odoo.
+**Existing sites:** `make up` installs Inventory and closes the public sign-up. In Odoo,
+Settings → Users, look for portal users that you do not know and archive them. A user whose
+e-mail is already the login of such an account cannot sign in until it is deleted.
+**Tests:** `S4.15` to `S4.18` (the e2e job now includes Odoo),
+`tests/unit/admin/test_admin_deprovision.py`, `tests/unit/platform/test_module_access.py`,
+`tests/unit/platform/test_env_wiring.py`
 
 ---
 
@@ -1726,6 +1756,19 @@ not wait. In CI the smoke job passed, or not, by chance.
 shows the logs of every service when it fails, no longer those of `base` only.
 The smoke job now also runs on every pull request.
 **Limit:** the e2e job (17 minutes) runs on `master` and on demand, not on pull requests.
+
+---
+
+### DEF-073 — The admin dashboard cannot create a user  *(OPEN)*
+
+**Affected:** `services/admin/static/index.html`, `services/admin/keycloak_client.py`
+**Symptom:** "+ Create" always fails with a 422 error.
+**Root cause:** the page sends `firstName` and `lastName` where the API expects `first_name`
+and `last_name`, and never asks for the temporary password. The API itself works.
+**Also:** the page links to the Keycloak console at `/auth/`, which is `/keycloak/`; and
+deactivating a user calls a Keycloak route that does not exist (404) to end the sessions, so
+a token already given stays valid until it expires (5 minutes).
+**Workaround:** create users in the Keycloak console.
 
 ---
 
