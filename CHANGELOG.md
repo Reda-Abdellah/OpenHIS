@@ -38,6 +38,8 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- integration-hub: new audit event `order_rejected`, once for each laboratory order that OpenELIS rejects, for example because no active test has its LOINC code (DEF-060)
+- OpenELIS no longer requires a national number for a patient: OpenMRS gives none (`infra/openelis/SystemConfiguration.properties`, DEF-060)
 - `compose/overrides/mllp-public.yml` is removed: `OPENHIS_MLLP_PORT` in `.env` opens the HL7 port to other computers (DEF-079)
 - `compose/overrides/production.yml` is removed: Keycloak runs in production mode on every installation (DEF-078). Remove this file from your own commands; `make up` is enough
 - Compose refuses to start without `KEYCLOAK_ADMIN_PASSWORD` in `.env`; `opm demo-render` generates one (DEF-076)
@@ -68,6 +70,9 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-060: a laboratory order placed in OpenMRS becomes an incoming order of OpenELIS within about three minutes, with its patient, test, priority and prescriber. **Each site** must give LOINC codes to the tests of its catalogue: OpenELIS rejects the other orders. **Existing sites:** `make up` recreates OpenELIS; the orders sent before are not sent again
+- DEF-083: the results of a patient went nowhere once the laboratory had saved an order for them: OpenELIS lost the link with OpenMRS
+- DEF-084: OpenMRS refused every result validated in OpenELIS. **Existing sites:** `POST /integration-hub/api/atomfeed/trigger` sends them again. OpenMRS receives the report, not its values yet (DEF-085)
 - DEF-082: a patient registered during `make backup` is no longer twice in OpenELIS, or missing in the MPI, after a restore
 - **Security** — DEF-081: `make backup` closes the backups, which hold the patients, to the other accounts of the server. **Existing sites:** `chmod 700 backups` closes the older ones. If another account copies or restores the backups, use the account that makes them, or root, instead
 - **Security** — DEF-080: `.env` and the files that `opm` renders with its passwords can no longer be read by the other accounts of the server. **Existing sites:** `chmod 600 .env && chmod 700 infra/keycloak infra/openmrs infra/openelis`
@@ -125,7 +130,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - DEF-040: an AI result that does not say whether it is normal is shown as "Undetermined" instead of "Normal"
 - DEF-042: OpenMRS accepts the patient portal and the HL7 gateway, each with its own least-privilege account
 - DEF-051: imaging orders placed in OpenMRS appear in the RIS worklist, with the name of the exam and the clinician's notes
-- DEF-052: laboratory orders placed in OpenMRS are stored for OpenELIS, under the right patient. OpenELIS does not turn them into orders of its own yet: the laboratory still enters them by hand
+- DEF-052: laboratory orders placed in OpenMRS are stored for OpenELIS, under the right patient. OpenELIS turns them into orders of its own since DEF-060
 - DEF-054: a laboratory result is filed in OpenMRS under the patient it is about. When that patient is not certain, it is audited as failed and retried; it used to be filed under nobody and audited "ok"
 - DEF-055: patients registered in OpenMRS reach the MPI, under the MRN of the hospital when they have one. **Existing sites** must delete the Redis keys `hub:dedup:patients` and `hub:dedup:patients-mpi` once to announce the patients already registered
 - DEF-045: Keycloak keeps its users, passwords and settings when its container is recreated (new `keycloak-data` volume, included in `make backup`). **Existing sites** must export their realm first, see the defect report

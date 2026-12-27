@@ -72,9 +72,13 @@ curl -s -u admin:'adminADMIN!' \
 ### Check the hub sent the order
 
 In the audit log of the Integration Hub, the order has a row `order_routed`,
-direction `omrs→oe`. The hub stores it for OpenELIS, which does not make an order
-of its own from it yet (DEF-052): enter the order by hand in OpenELIS, for the
-patient that the hub created there.
+direction `omrs→oe`. OpenELIS imports it within two minutes: it is in **Order →
+Electronic Orders**, where **Edit** opens the entry form, already filled. Add a
+laboratory number and a site, then save.
+
+If the row `order_rejected` follows, no active test of OpenELIS has the LOINC code
+of the order: this is the case of most tests of the shipped catalogue (DEF-060).
+A haemoglobin is accepted.
 
 ### Record and check results
 
