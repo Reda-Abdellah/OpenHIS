@@ -252,7 +252,8 @@ make restore BACKUP=backups/<horodatage>      # restauration (confirme avant d'�
 ```
 
 Les sauvegardes atterrissent dans `./backups/<horodatage-UTC>/` avec un
-manifeste sha256 — détails dans `scripts/README.md`.
+manifeste sha256. Seuls root et le compte qui les a créées peuvent les lire, les
+copier ailleurs ou les restaurer — détails dans `scripts/README.md`.
 
 ---
 
