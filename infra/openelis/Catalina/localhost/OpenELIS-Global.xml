@@ -18,6 +18,8 @@
         <PreResources className="org.apache.catalina.webresources.FileResourceSet"
             base="/opt/patches/ClientRegistrations.class"
             webAppMount="/WEB-INF/classes/org/springframework/security/oauth2/client/registration/ClientRegistrations.class" />
+        <PostResources className="org.apache.catalina.webresources.FileResourceSet"
+            base="/opt/patches/close-sessions.jsp" webAppMount="/close-sessions.jsp" />
     </Resources>
     <Resource auth="Container"
         driverClassName="org.postgresql.Driver"

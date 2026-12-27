@@ -19,7 +19,7 @@ import pytest
 # ── Side-effect guards ───────────────────────────────────────────────────────
 
 @pytest.fixture
-def mutation_guards(client, monkeypatch, tmp_path):
+def mutation_guards(client, monkeypatch, tmp_path, bus):
     """Stub external side effects so every mutation can run in unit mode."""
     import keycloak_client
     import provisioning

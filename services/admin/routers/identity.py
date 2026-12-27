@@ -37,10 +37,10 @@ class CreateUserRequest(BaseModel):
     temporary_password: str = Field(min_length=1)
 
 
-async def _publish(event_type: str, payload: dict) -> None:
-    """Best-effort Redis event publish."""
+async def _publish(event_type: str, payload: dict) -> bool:
+    """Best-effort Redis event publish. False when the event is lost."""
     if not REDIS_URL:
-        return
+        return False
     try:
         import json, redis.asyncio as aioredis, datetime
         from datetime import timezone
@@ -52,8 +52,10 @@ async def _publish(event_type: str, payload: dict) -> None:
             "ts":      datetime.datetime.now(timezone.utc).isoformat(),
         })
         await r.aclose()
+        return True
     except Exception as e:
         log.warning("Event publish failed: %s", e)
+        return False
 
 
 @router.post("/users", status_code=201)
@@ -101,16 +103,24 @@ async def deactivate_user(
     user_id: str,
     claims: dict = Depends(require_roles("admin")),
 ):
-    """Disable a user, in Keycloak first: no new token is given."""
+    """Disable a user, in Keycloak first: no new token is given. The
+    integration-hub then ends the sessions open in OpenMRS and OpenELIS."""
     try:
-        await keycloak_client.disable_user(user_id)
+        user = await keycloak_client.get_user(user_id)
+        if user:
+            await keycloak_client.disable_user(user_id)
     except Exception as e:
         raise HTTPException(503, f"Keycloak unavailable: {e}")
+    if not user:
+        raise HTTPException(404, "User not found")
 
     await provisioning.deprovision_user(user_id)
-    await _publish("identity.user-disabled", {"keycloak_id": user_id})
     audit(claims.get("preferred_username", "unknown"), "user-disabled",
           target=user_id)
+    if not await _publish("identity.user-disabled",
+                          {"keycloak_id": user_id, "username": user["username"]}):
+        raise HTTPException(503, "The user is disabled, but may still be working in OpenMRS or "
+                                 "OpenELIS: the event bus does not answer. Try again.")
 
     return {"status": "disabled"}
 

@@ -30,6 +30,8 @@ import time
 
 import pytest
 
+from .conftest import needs_route
+
 
 pytestmark = pytest.mark.e2e
 
@@ -207,10 +209,9 @@ class TestS1_PatientIdentity:
         assert len(found) == 1, f"MPI records with this MRN: {found}"
         assert openmrs_patient["uuid"] in [i["value"] for i in found[0]["identifier"]]
 
-    def test_s1_9_openmrs_patient_is_in_odoo(self, http, hub_api, openmrs_patient):
+    def test_s1_9_openmrs_patient_is_in_odoo(self, hub_api, openmrs_patient):
         """DEF-065: Odoo refused every patient, for one unknown field."""
-        if http.get("/odoo/web/login").status_code in (404, 502):
-            pytest.skip("the erp profile is not running")
+        needs_route("/web/login")
         rows: list[dict] = []
         deadline = time.monotonic() + 90
         while not rows and time.monotonic() < deadline:

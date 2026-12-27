@@ -42,6 +42,8 @@ CALLS = [
     ("openelis", "get_linked_patient_id", ("p-1",)),
     ("openelis", "get_completed_reports", ()),
     ("openelis", "get_diagnostic_report", ("dr-1",)),
+    ("openmrs", "close_sessions", ("alice",)),
+    ("openelis", "close_sessions", ("alice",)),
     ("openmrs", "count_resources", ("Patient",)),
     ("openmrs", "count_active_visits", ()),
     ("openelis", "count_tests", ("ServiceRequest", "active")),

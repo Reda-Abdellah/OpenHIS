@@ -73,6 +73,14 @@ E2E_NOAUTH_SA   = "e2e-noauth-sa"   # zero-roles SA for RBAC tests
 E2E_PATIENT_SA  = "e2e-patient-sa"  # patient-role-only SA for gate tests
 
 
+def needs_route(path: str) -> None:
+    """Skip when the running profiles do not serve *path*. nginx then answers
+    with the page of the portal, or with 502 if it still has the route."""
+    page = httpx.get(f"{PORTAL}{path}", timeout=10)
+    if page.status_code in (404, 502) or page.text == httpx.get(f"{PORTAL}/", timeout=10).text:
+        pytest.skip(f"{path} is not part of the running profiles")
+
+
 # ── Pytest plumbing ─────────────────────────────────────────────────────────
 
 def pytest_addoption(parser: pytest.Parser) -> None:
