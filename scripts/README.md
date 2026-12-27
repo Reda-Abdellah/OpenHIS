@@ -43,7 +43,7 @@ back to a plain tar with a warning if sqlite can't be installed). The state of
 the hub is copied first, and the two databases of OpenELIS together: do not
 change this order without reading DEF-082 in the defect registry.
 
-Cold mode (`--cold`) stops the stack first and tars every volume raw,
+Cold mode (`--cold`) stops the stack first (after the realm export, if asked) and tars every volume raw,
 including the DB data directories — byte-exact, but with downtime. The stack
 is left down; restart with `make up`.
 

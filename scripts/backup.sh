@@ -321,6 +321,9 @@ run mkdir -p "${OUT_ABS}/volumes" "${OUT_ABS}/sqlite" \
     "${OUT_ABS}/db/odoo" "${OUT_ABS}/db/openmrs"
 
 if (( COLD )); then
+    if (( KEYCLOAK_EXPORT )); then
+        backup_keycloak     # it needs a Keycloak that runs
+    fi
     run mkdir -p "${OUT_ABS}/cold"
     note "cold mode: stopping the whole stack before the raw volume snapshot"
     run "${COMPOSE[@]}" down
@@ -420,7 +423,7 @@ fi
 backup_volume keycloak-data volumes
 
 # ── optional: Keycloak realm export ──────────────────────────────────────────
-if (( KEYCLOAK_EXPORT )); then
+if (( KEYCLOAK_EXPORT && ! COLD )); then
     backup_keycloak
 fi
 

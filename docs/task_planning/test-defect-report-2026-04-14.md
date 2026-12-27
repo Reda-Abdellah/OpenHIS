@@ -545,8 +545,8 @@ folder of the first `-f` file (`compose/`), not the working directory. Checked
 with Compose 2.20.3, 2.38.2 and 5.8.1.
 **Fix:** `compose/.env` is a link to `../.env`. `opm demo-render` now refuses to
 render a realm that contradicts an existing `.env`.
-**Upgrade:** see the note in `CHANGELOG.md`: volumes created before the fix
-hold the default passwords.
+**Upgrade:** volumes created before the fix hold the default passwords: see
+[upgrading-to-0.7.md](../upgrading-to-0.7.md).
 **Tests:** `tests/unit/platform/test_env_wiring.py`
 
 ---
@@ -2242,6 +2242,20 @@ e2e S4.25.
 
 **Tests:** `tests/unit/platform/test_env_wiring.py`: every setting of `.env.example` is read somewhere,
 and both pages only name settings that exist.
+
+---
+
+### DEF-090 — A cold backup leaves the realm export out  *(FIXED 2026-12-27 — validated on a real Keycloak 24)*
+
+**Affected:** `scripts/backup.sh`
+**Symptom:** `make backup ARGS="--cold --keycloak-export"`, the command of the quickstart, ends well
+but has no `keycloak/` folder. One line among many says "skipping realm export".
+**Root cause:** the script stops the platform first, and the export needs a Keycloak that runs.
+**Fix:** the export comes before the stop.
+**To know:** since DEF-045 every backup has the volume of Keycloak, accounts included, so nothing was
+lost. On v0.6.0-alpha there is no such volume: a cold backup has no account at all. Make a second
+one with `--keycloak-export` only, as [upgrading-to-0.7.md](../upgrading-to-0.7.md) says.
+**Tests:** `tests/unit/platform/test_backup_scripts.py`
 
 ---
 
