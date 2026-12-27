@@ -1,6 +1,8 @@
+import json
 import os
 import sys
 import tempfile
+import fakeredis
 import pytest
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -81,3 +83,14 @@ def auth_headers(client):
     claims regardless of token content — any Bearer value is accepted.
     """
     return {"Authorization": "Bearer dev-test-token"}
+
+
+@pytest.fixture
+def bus(client, monkeypatch):
+    """A pretend Redis; returns a function that lists the (type, payload) published."""
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(sys.modules["routers.identity"], "REDIS_URL", "redis://bus")
+    monkeypatch.setattr("redis.asyncio.from_url",
+                        lambda url, **kw: fakeredis.aioredis.FakeRedis(server=server, **kw))
+    stream = fakeredis.FakeRedis(server=server, decode_responses=True)
+    return lambda: [(e["type"], json.loads(e["payload"])) for _, e in stream.xrange("openhis:events")]

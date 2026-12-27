@@ -11,6 +11,7 @@ import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
 import pytest
 import yaml
@@ -199,3 +200,27 @@ def test_openmrs_sign_in_passes_twice(tmp_path):
         assert re.search(rule, end), end
     for other in ("/openmrs/login.htm", "http://localhost/keycloak/realms/openhis", "/openmrs/spa/home"):
         assert not re.search(rule, other), other
+
+
+# ── Sessions of a deactivated user (DEF-075) ─────────────────────────────────
+
+def test_openelis_has_the_page_that_ends_sessions():
+    assert ("../infra/openelis/close-sessions.jsp:/opt/patches/close-sessions.jsp:ro"
+            in _laboratory()["openelis"]["volumes"])
+    context = ElementTree.parse(REPO_ROOT / "infra/openelis/Catalina/localhost/OpenELIS-Global.xml")
+    page = context.find("Resources/PostResources").attrib
+    assert (page["base"], page["webAppMount"]) == ("/opt/patches/close-sessions.jsp", "/close-sessions.jsp")
+
+
+@pytest.mark.parametrize("app,checks", [
+    ("openmrs", ['request.getHeader("Authorization") == null',      # not a link on another site
+                 "!Context.hasPrivilege(PrivilegeConstants.EDIT_USERS)"]),
+    ("openelis", ['!"POST".equals(request.getMethod())',
+                  '!request.isUserInRole("USER_ACCOUNT_ADMINISTRATOR")']),
+])
+def test_only_an_administrator_ends_sessions(app, checks):
+    page = (REPO_ROOT / f"infra/{app}/close-sessions.jsp").read_text()
+    guard, work = page.split("response.sendError(403);")
+    condition = guard.split("if (")[1]
+    assert "&&" not in condition and all(check in condition for check in checks)
+    assert "expire()" in work and "expire()" not in guard

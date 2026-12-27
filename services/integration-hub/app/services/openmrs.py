@@ -236,3 +236,13 @@ async def count_active_visits() -> int:
                         headers={**hdrs, "Accept": "application/json"})
         r.raise_for_status()
         return r.json()["totalCount"]
+
+
+async def close_sessions(username: str) -> int:
+    """End the open sessions of a user (infra/openmrs/close-sessions.jsp).
+    Returns how many there were."""
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{OPENMRS_URL}/openmrs/close-sessions.jsp",
+                        params={"username": username}, headers=await _auth_headers())
+        r.raise_for_status()
+        return r.json()["closed"]
