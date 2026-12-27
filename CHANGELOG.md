@@ -25,6 +25,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 whatever `.env` says: see DEF-076 in the same registry for the command that changes it.
 
 ### Added
+- ai-controller: "To OpenMRS" switch in the Pipelines page (`to_openmrs` in `PATCH /api/pipelines/{id}`). The results of that imaging pipeline are filed in the record of the patient as preliminary observations, marked as not reviewed by a radiologist; the standard pages of the OpenMRS chart do not show them yet. Off by default, and refused for the demonstration pipelines (DEF-041)
 - hl7: each laboratory result validated or corrected in OpenELIS can be sent to another software of the site as an HL7 ORU^R01. Off by default: set `ORU_MLLP_HOST` and `ORU_MLLP_PORT` in `.env`, and read the warning in `.env.example` first. Results wait for the receiver and are sent in order; a refused one can be sent again from the page of the HL7 gateway (DEF-059)
 - integration-hub: subscribes to `identity.user-disabled`, which now carries the `username`, and ends the sessions of that user in OpenMRS and OpenELIS; new audit events `sessions_closed` and `sessions_not_closed` (DEF-075)
 - opm: `opm init --public-url` and `opm set-address` choose the address users type in their browser, `https://<name or IPv4 address>` or `http://localhost`. It is kept in `OPENHIS_PUBLIC_URL`; nginx serves HTTPS itself, with a self-signed certificate if the site has none in `infra/ssl/` (DEF-047)
@@ -39,6 +40,8 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- ai-controller: `REDIS_URL`, `KEYCLOAK_TOKEN_URL`, `KEYCLOAK_CLIENT_ID` and `KEYCLOAK_CLIENT_SECRET` are required at start-up, and `OPENELIS_URL` is no longer read: a `lab_result` pipeline gets the patient and the values from the integration-hub, in `payload.lab_result` instead of `payload.fhir_resource` (DEF-041)
+- integration-hub: `lab_result.ready` has a third field, `version` (DEF-041)
 - integration-hub: `lab_result.ready` is published as soon as the hub reads a validated result, no longer once OpenMRS accepted it; it is also published without the `emr` profile (DEF-059)
 - integration-hub: `GET /api/context/lab-results/{report_id}` replaces `/api/context/diagnostic-report/{oe_id}`, which only the HL7 gateway used (DEF-059)
 - integration-hub: new audit event `order_rejected`, once for each laboratory order that OpenELIS rejects, for example because no active test has its LOINC code (DEF-060)
@@ -73,6 +76,8 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-041: the hub is told of each completed AI job, and `ai.result.ready` is published. The rules of the AI controller on laboratory results now run, and run again when a result is corrected. **Existing sites** must add the Keycloak client `ai-controller-sa`: see DEF-041 in the defect registry. Without it the AI pages work as before, and the notices wait
+- ai-controller: an image stored in Orthanc no longer starts the laboratory and clinical pipelines whose rule has no modality (DEF-041)
 - DEF-085: the values of the laboratory results are in the results page of OpenMRS, and a result corrected in OpenELIS replaces the previous one. **Each site** must complete the dictionary of OpenMRS: a value needs a concept with the LOINC code of the test and its unit. Those refused are in the audit log (`value_route_failed`, `result_route_failed`) with the reason, and `POST /integration-hub/api/atomfeed/trigger` sends them again. **Existing sites:** the results of the last 7 days are sent
 - DEF-086: the laboratory sees the hospital number (MRN) of a patient of OpenMRS or of the MPI, in the order entry form and the results page of OpenELIS ("Unique Health ID number"). A patient already in OpenELIS gets it with the next order
 - DEF-087: when more than 50 laboratory results were validated within a minute, or while the integration-hub was stopped, the oldest never reached OpenMRS

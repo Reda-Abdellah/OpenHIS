@@ -92,7 +92,7 @@ This replaces direct service-to-service calls for asynchronous flows (lab result
 | `lab.result.ready` | A lab result from OpenELIS is available |
 | `dicom.stored` | A DICOM study has been stored in Orthanc |
 | `radiology.report.ready` | A radiologist has finalized a report in RIS |
-| `ai.result.ready` | An AI inference pipeline has completed |
+| `ai.result.ready` | An AI inference pipeline has completed (demonstrations excepted) |
 | `odoo.patient.synced` | A patient has been synced to Odoo |
 
 Adding a new module means **subscribing to existing events or publishing new ones** — not wiring direct HTTP calls between services.

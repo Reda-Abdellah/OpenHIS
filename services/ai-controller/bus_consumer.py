@@ -46,17 +46,20 @@ def _matches_clinical_rule(rule: dict, payload: dict) -> bool:
     return all(payload.get(k) == v for k, v in filter_dict.items())
 
 
-def _check_existing_clinical_job(event_source_id: str, pipeline_id: str) -> bool:
+def _check_existing_clinical_job(event_source_id: str, pipeline_id: str,
+                                 version: str | None = None) -> bool:
     """
-    Return True if a non-failed job already exists for this event + pipeline.
+    Return True if a non-failed job already exists for this event + pipeline, and
+    for this version of a laboratory result: a corrected one is analysed again.
     FAILED jobs are excluded so a retry can be triggered on a new event.
     """
     with get_db() as db:
         row = db.execute(
             """SELECT 1 FROM jobs
                WHERE event_source_id=? AND pipeline_id=?
-               AND status IN ('PENDING','RUNNING','COMPLETED')""",
-            (event_source_id, pipeline_id),
+               AND status IN ('PENDING','RUNNING','COMPLETED')
+               AND json_extract(event_payload, '$.version') IS ?""",
+            (event_source_id, pipeline_id, version),
         ).fetchone()
     return row is not None
 
@@ -104,7 +107,7 @@ async def _run_job_task(job_id: str) -> None:
 async def _handle_lab_result_ready(payload: dict) -> None:
     """
     Fired by integration-hub when an OpenELIS DiagnosticReport reaches status=final.
-    payload: {"oe_id": str, "subject": str}
+    payload: {"oe_id": str, "subject": str, "version": str}
     """
     oe_id = payload.get("oe_id")
     if not oe_id:
@@ -125,7 +128,7 @@ async def _handle_lab_result_ready(payload: dict) -> None:
     for rule in rules:
         if not _matches_clinical_rule(rule, payload):
             continue
-        if _check_existing_clinical_job(oe_id, rule["pipeline_id"]):
+        if _check_existing_clinical_job(oe_id, rule["pipeline_id"], payload.get("version")):
             log.debug("Dedup: job already exists for oe_id=%s pipeline=%s", oe_id, rule["pipeline_id"])
             continue
         await _create_and_enqueue_job(

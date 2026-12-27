@@ -270,6 +270,7 @@ def test_cli_demo_render_consumer_config_matches_dev_realm(tmp_path):
 #: access tokens, or openhis_sdk audience validation rejects them live
 #: (mirrors the mapper tests/e2e/conftest.py adds to harness SA clients).
 SA_CLIENTS = [
+    "ai-controller-sa",
     "analytics-sa",
     "hl7-sa",
     "integration-hub-sa",
@@ -415,7 +416,7 @@ def test_gitignore_covers_rendered_artifact(artifact):
     assert f"infra/{artifact}" in gitignore
 
 
-@pytest.mark.parametrize("client", ["hl7-sa", "integration-hub-sa", "orthanc-sa", "ris-sa"])
+@pytest.mark.parametrize("client", ["ai-controller-sa", "hl7-sa", "integration-hub-sa", "orthanc-sa", "ris-sa"])
 def test_machine_clients_calling_the_hub_have_its_role(tmp_path, client):
     """The hub answers 403 to an event or a context read without internal-sync."""
     infra_render.render_templates(_context(), out_root=tmp_path)

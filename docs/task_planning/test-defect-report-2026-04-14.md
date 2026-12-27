@@ -628,7 +628,7 @@ restore of Redis.
 **Also fixed:** `analytics` had no `REDIS_URL` and counted no event; Redis could
 evict the whole event stream when its memory was full (`allkeys-lru`), it now
 refuses writes instead (`noeviction`).
-**Known gap:** `ai-controller` still has no `REDIS_URL`, see DEF-041.
+**Known gap:** `ai-controller` had no `REDIS_URL` until DEF-041.
 **Tests:** `tests/unit/sdk/test_bus.py`, `tests/unit/platform/test_bus_wiring.py`,
 e2e S1.6 and S1.7
 
@@ -979,19 +979,57 @@ error naming the MRN, so the event is parked with a usable reason.
 
 ---
 
-### DEF-041 — AI results never reach OpenMRS  *(OPEN)*
+### DEF-041 — AI results never reach OpenMRS  *(FIXED 2026-12-27 — validated on a local full stack)*
 
 **Affected:** `ai-controller` → `integration-hub` → OpenMRS
 **Symptom:** a completed job leaves no Observation in the patient's record.
-**Root cause:** four breaks in a row: `runner.py` calls the hub without a token
-and ignores the refusal; `ai-controller` has no service account; its
-`GET /api/jobs/{id}` refuses the hub's role; the stored summary has no `findings`,
-so the translator produces nothing. `ai-controller` has no `REDIS_URL` either, so
-its bus rules never run.
-**Why it is not fixed:** the shipped pipelines (`pipelines/poc-*`) draw their
-findings at random, for demonstration. Connecting them would write invented
-findings in patient records. Connect them once real pipelines are in place, or
-mark demonstration results so that the hub refuses them.
+**Root cause:** `runner.py` called the hub without a token and ignored the refusal;
+`ai-controller` had no service account; its `GET /api/jobs/{id}` refused the hub's role; the
+stored summary had no `findings`, so the translator produced nothing. The hub would also have
+used the patient ID of the images as an OpenMRS id, without a concept, which OpenMRS refuses.
+`ai-controller` had no `REDIS_URL` either, so its rules on laboratory results never ran.
+
+It was left open on purpose: the shipped pipelines (`pipelines/poc-*`) draw their findings at
+random, for demonstration.
+**Fix:** a result goes to OpenMRS only if both conditions are met.
+- *It is not a demonstration.* The job keeps the mark: a pipeline whose id starts with `poc-`,
+  or whose image starts with `openhis/poc-`. The hub refuses any result that is not marked as real.
+- *An administrator switched "To OpenMRS" on* for this pipeline, in the page of the AI
+  controller. Off by default, imaging pipelines only.
+
+The Observation is `preliminary`. Its text starts with "AI RESULT - NOT REVIEWED BY A
+RADIOLOGIST" and names the pipeline, its version and the study. The patient is the one whose
+number is the patient ID of the images; without one, the hub tries again, then says so in its
+audit. A job waits in the database of the AI controller until the hub accepts its notice.
+
+Rules on laboratory results now run: the pipeline gets the patient and the values from the hub,
+and runs again when the laboratory corrects them. An image no longer starts these pipelines.
+**To know:**
+- The pages of the OpenMRS patient chart do not show the text of these observations (summary,
+  results, visits, orders and attachments checked). It is in the record and in the FHIR API
+  (`Observation?patient=…&code=<concept>`). Clinicians read it once the site adds a page or a
+  form that shows the concept "Radiology results" (CIEL 1392).
+- The patient ID of the images must be the number of the patient at the hospital.
+- The two seeded clinical demonstrations (`poc-lab-risk`, `poc-emr-alert`) have no image in this
+  repository. Their rules are off.
+
+**Existing sites:** Keycloak imports the realm at first boot only. Until the new client exists,
+the AI pages work as before and the notices wait. To add it:
+
+```bash
+echo "AI_CONTROLLER_KC_CLIENT_SECRET=$(openssl rand -hex 32)" >> .env
+opm render-infra
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user <KEYCLOAK_ADMIN>
+python3 -c "import json; print(json.dumps(next(c for c in json.load(open(
+  'infra/keycloak/openhis-realm.json'))['clients'] if c['clientId'] == 'ai-controller-sa')))" |
+  docker compose -f compose/base.yml exec -T keycloak /opt/keycloak/bin/kcadm.sh create clients -r openhis -f -
+$KC add-roles -r openhis --uusername service-account-ai-controller-sa --rolename internal-sync
+make up
+```
+
+**Tests:** `tests/unit/ai-controller/test_hub.py`, `tests/unit/integration-hub/test_ai_results.py`,
+`tests/unit/platform/test_bus_wiring.py` and `test_render_infra.py`; e2e S3.11 and S3.12.
 
 ---
 

@@ -31,6 +31,7 @@ _EXCLUDED = {Path("nginx") / "nginx.conf.j2"}
 #: outside a throwaway local demo.
 DEV_DEFAULTS: dict[str, str] = {
     "ADMIN_PASS": "admin123",
+    "AI_CONTROLLER_KC_CLIENT_SECRET": "ai-controller-sa-secret",
     "ANALYTICS_KC_CLIENT_SECRET": "analytics-sa-secret",
     "HL7_KC_CLIENT_SECRET": "hl7-sa-secret",
     "INTEGRATION_HUB_KC_CLIENT_SECRET": "integration-hub-sa-secret",
