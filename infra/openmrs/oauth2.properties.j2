@@ -14,7 +14,8 @@ clientId=openmrs
 clientSecret={{ OPENMRS_KC_CLIENT_SECRET }}
 
 # Scopes to request
-scope=openid profile email
+# microprofile-jwt: a standard Keycloak scope, which adds the realm roles as "groups"
+scope=openid profile email microprofile-jwt
 
 # Redirect URI after login — must match Keycloak client's Valid Redirect URIs
 redirectUri={{ OPENHIS_PUBLIC_URL }}/openmrs/oauth2login
@@ -32,5 +33,8 @@ keysUrl=http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/cer
 openmrs.mapping.user.username=preferred_username
 openmrs.mapping.person.givenName=given_name
 openmrs.mapping.person.familyName=family_name
-openmrs.mapping.user.email=email
+# No e-mail address: OpenMRS refuses some (name@hospital.local), and the roles with it
 openmrs.mapping.user.systemId=sub
+# At each sign-in the user gets the OpenMRS roles that have the name of one of these
+# Keycloak roles, and only them (infra/openmrs/init/20-staff-roles.sql makes the roles)
+openmrs.mapping.user.roles=groups

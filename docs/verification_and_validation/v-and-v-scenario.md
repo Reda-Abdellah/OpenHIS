@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.6 · **Last updated:** 2026-12-27
+**Version:** 2.7 · **Last updated:** 2026-12-27
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -203,6 +203,10 @@ of the DICOM store) · browser sign-in on the public address
 | S4.17 | `GET /web/signup` | 404 | 200 (anyone can create an Odoo account — **critical**) |
 | S4.18 | Deactivate a user who is signed in to Odoo with `DELETE /admin/api/identity/users/{id}` | The Odoo session is over | It stays open: see the WARNING in the log of the admin service |
 | S4.19 | Create a user with `POST /admin/api/identity/users`, twice; sign in with the temporary password; deactivate the user | 201 then 409 with the reason; Keycloak asks for a new password, then opens the page; after the deactivation the login form is back | 503 on the second call, or a Keycloak session that survives (DEF-073) |
+| S4.20 | Sign in to OpenELIS as `admin`, `lab-tech`, `clinician`, and with the last two roles together | Everything; orders, results, validation and reports; reports only; the rights of both roles. Self-skips without the `laboratory` profile, like the next one | A role without its rights, or with more (DEF-074) |
+| S4.21 | Sign in to OpenELIS as `patient`, `pharmacist` and `radiologist` | Back to the login page with "no module(s) assigned"; the patients and the FHIR data are refused | The user is signed in: OpenELIS shows every patient to anyone who is (**critical**) |
+| S4.22 | Sign in to OpenMRS as `admin`, `clinician`, `lab-tech` and `patient` | Patients and administration; patients only; nothing for the others. Self-skips without the `emr` profile, like the next one | A `clinician` who cannot find a patient, or who can administer (**critical**) |
+| S4.23 | Take the `admin` role, then the `clinician` role, away from an OpenMRS user who signs in again each time | Each right is lost at the next sign-in | It stays for one more session |
 
 ---
 

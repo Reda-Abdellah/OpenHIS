@@ -33,9 +33,8 @@ def mock_kc(monkeypatch):
 
 @pytest.fixture
 def mock_provisioning(monkeypatch):
-    """Stub host-app provisioning to return an empty per-app result map."""
+    """Stub the closing of the accounts in the host applications."""
     import provisioning
-    monkeypatch.setattr(provisioning, "provision_user",   AsyncMock(return_value={}))
     monkeypatch.setattr(provisioning, "deprovision_user", AsyncMock(return_value=None))
     return provisioning
 
@@ -61,7 +60,6 @@ class TestCreateUser:
         body = resp.json()
         assert body["id"]     == "kc-uuid-new"
         assert body["status"] == "created"
-        assert "provisioned" in body
 
     def test_create_user_missing_field_is_422(self, client, auth_headers):
         """Pydantic validation: missing `roles` list."""

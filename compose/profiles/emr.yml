@@ -62,7 +62,7 @@ services:
       openmrs:
         condition: service_healthy
     entrypoint: ["sh", "-c",
-      "mysql -h openmrs-db -u root -p\"$$MYSQL_ROOT_PASSWORD\" openmrs < /init/10-service-accounts.sql && echo 'openmrs-init: service accounts provisioned'"]
+      "cat /init/*.sql | mysql -h openmrs-db -u root -p\"$$MYSQL_ROOT_PASSWORD\" openmrs && echo 'openmrs-init: service accounts and staff roles provisioned'"]
     environment:
       MYSQL_ROOT_PASSWORD: ${OPENMRS_DB_ROOT_PASSWORD:-openmrs_root}
     volumes:
