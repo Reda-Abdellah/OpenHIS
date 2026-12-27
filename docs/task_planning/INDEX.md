@@ -140,7 +140,7 @@
 | DEF-076 | The Keycloak console opens with `admin` / `admin` when `.env` sets no password (T-23) | `FIXED 2026-12-27 — validated on a local stack` | `fix/admin-password` |
 | DEF-077 | Orthanc does not work with `compose/overrides/production.yml` | `FIXED 2026-12-27 — validated on a local stack` | `fix/orthanc-production` |
 | DEF-078 | `make up` puts Keycloak back in development mode on a site in production | `FIXED 2026-12-27 — validated on a local stack` | `fix/keep-production` |
-| DEF-079 | `make up` closes the HL7 port opened with `compose/overrides/mllp-public.yml` | `OPEN` | — |
+| DEF-079 | `make up` closes the HL7 port opened with `compose/overrides/mllp-public.yml` | `FIXED 2026-12-27 — validated on a local stack` | `fix/keep-hl7-port` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

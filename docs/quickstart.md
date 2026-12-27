@@ -208,11 +208,11 @@ Identifiants : ceux de votre `.env` (`ADMIN_USER` / `ADMIN_PASS` pour le
 tableau de bord ; `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` pour
 Keycloak).
 
-> Le port MLLP **2575** (HL7 v2) n'est **pas** publié sur l'hôte par défaut :
-> les flux HL7 restent internes au réseau Docker. Pour l'exposer (pare-feu
-> restreint ou proxy TLS obligatoire), ajoutez la surcouche opt-in
-> `compose/overrides/mllp-public.yml` — lisez d'abord l'avertissement de
-> sécurité en tête de ce fichier.
+> Le port MLLP **2575** (HL7 v2) est **fermé** aux autres ordinateurs par défaut.
+> Pour l'ouvrir aux automates ou aux logiciels de l'hôpital, écrivez
+> `OPENHIS_MLLP_PORT=2575` dans `.env`, puis lancez `make up`. Lisez d'abord
+> l'avertissement de `.env.example` : ce protocole n'a ni chiffrement ni mot de
+> passe, il faut un pare-feu restreint ou un proxy TLS.
 
 ### Validation de bout en bout
 

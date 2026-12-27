@@ -227,7 +227,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost/analytics/api/metrics
 
 ## 8 — HL7 v2 Inbound (MLLP)
 
-**Port:** 2575 (host) → `hl7` container
+**Port:** 2575 (host) → `hl7` container. Closed by default: set `OPENHIS_MLLP_PORT=127.0.0.1:2575` in `.env`, then `make up`.
 
 ### Send a test ADT^A01 (patient admit)
 

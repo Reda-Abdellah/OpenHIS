@@ -176,7 +176,7 @@ service and silently breaking another.
   `sa_token.py`.
 - Keycloak always runs in production mode (`start`): there is no separate file
   for production. `DEV_MODE=true` requires `ENV=development` (SDK exits otherwise).
-- MLLP 2575 is internal-only (re-expose via `overrides/mllp-public.yml`).
+- MLLP 2575 is closed to other computers unless `.env` sets `OPENHIS_MLLP_PORT`.
   `/metrics` is JWT-exempt but nginx blocks it externally — scrape from
   inside the compose network.
 - Integration tests mock with `respx` at the **HTTP boundary only** —

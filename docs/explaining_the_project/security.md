@@ -22,7 +22,8 @@ clinical environment with real patient data.
 
 - [ ] Set `MLLP_TLS_CERT` and `MLLP_TLS_KEY` to valid certificate paths
 - [ ] Configure `MLLP_MAX_MSG_BYTES` (default: 1048576 — 1 MB)
-- [ ] Restrict port 2575 to known HL7 sender IPs at the firewall level
+- [ ] If you set `OPENHIS_MLLP_PORT`, let only the known HL7 senders reach this port,
+      with a firewall outside this server (ufw does not filter the ports of Docker)
 
 ### Redis
 
@@ -54,10 +55,9 @@ clinical environment with real patient data.
 The following protections now ship enabled in the tree — the checklist
 above covers what *you* still have to do per deployment:
 
-- **MLLP is internal-only by default** — compose no longer publishes port
-  2575 on the host. Re-expose it deliberately with
-  `docker compose -f compose/base.yml -f compose/overrides/mllp-public.yml …`
-  and apply the firewall restriction from the MLLP checklist above.
+- **MLLP is closed to other computers by default** — open it deliberately with
+  `OPENHIS_MLLP_PORT` in `.env`, and apply the firewall restriction from the MLLP
+  checklist above.
 - **Redis AUTH** — set `REDIS_PASSWORD` in `.env` and every service and the
   event bus connect with it (empty keeps the open dev behaviour).
 - **nginx njs RS256 gate** — the njs guard verifies RS256 JWT signatures
