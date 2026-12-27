@@ -23,8 +23,8 @@ The master MRN is published under ``MPI_SYSTEM`` (env ``MPI_FHIR_SYSTEM``,
 default ``urn:openhis:mpi:mrn``). Each ``cross_references.system`` value is
 exposed as ``urn:openhis:<system>`` (e.g. ``urn:openhis:openmrs``).
 
-Auth: every route is gated by ``require_token`` (router-level dependency),
-mirroring routers/patients.py; JWTMiddleware in main.py applies globally.
+Auth: the roles that read routers/patients.py, and ``internal-sync`` for the
+other systems; JWTMiddleware in main.py applies globally.
 
 Route-ordering note: if a ``GET /fhir/Patient/{pid}`` read endpoint is ever
 added, it must be declared AFTER the ``$ihe-pix`` route or FastAPI will
@@ -38,9 +38,10 @@ from fastapi.responses import JSONResponse
 
 from database import get_db, rows_to_list
 from matcher import search_key
-from openhis_sdk.auth import require_token
+from openhis_sdk.auth import require_roles
 
-router = APIRouter(prefix="/fhir", tags=["fhir"], dependencies=[Depends(require_token)])
+router = APIRouter(prefix="/fhir", tags=["fhir"], dependencies=[Depends(require_roles(
+    "clinician", "radiologist", "lab-tech", "admin", "internal-sync"))])
 
 #: Identifier system under which the MPI publishes its master MRN.
 MPI_SYSTEM = os.environ.get("MPI_FHIR_SYSTEM", "urn:openhis:mpi:mrn")

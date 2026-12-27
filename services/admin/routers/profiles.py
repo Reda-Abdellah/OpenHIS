@@ -3,7 +3,7 @@ Profile management — enable/disable deployment profiles via the admin API.
 
 POST /api/profiles/enable   body: {"profiles": ["emr", "laboratory"]}
 POST /api/profiles/disable  body: {"profiles": ["erp"]}
-GET  /api/profiles/active   — current active profile list from .env (any valid token)
+GET  /api/profiles/active   — current active profile list from .env (admin role)
 
 These endpoints write to .env and trigger nginx config regeneration.
 They do NOT start/stop containers — that requires `make up` or `opm up`
@@ -15,7 +15,7 @@ import subprocess
 import sys
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from jwt_auth import require_token
+from jwt_auth import require_roles
 from database import audit
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -84,12 +84,12 @@ def _regen_nginx(active: list[str]) -> None:
 
 
 @router.get("/active")
-def active_profiles(claims: dict = Depends(require_token)):
+def active_profiles(claims: dict = Depends(require_roles("admin"))):
     return {"profiles": _read_active()}
 
 
 @router.post("/enable")
-def enable_profiles(body: ProfileList, claims: dict = Depends(require_token)):
+def enable_profiles(body: ProfileList, claims: dict = Depends(require_roles("admin"))):
     unknown = [p for p in body.profiles if p not in _KNOWN]
     if unknown:
         raise HTTPException(400, f"Unknown profiles: {unknown}")
@@ -112,7 +112,7 @@ def enable_profiles(body: ProfileList, claims: dict = Depends(require_token)):
 
 
 @router.post("/disable")
-def disable_profiles(body: ProfileList, claims: dict = Depends(require_token)):
+def disable_profiles(body: ProfileList, claims: dict = Depends(require_roles("admin"))):
     active = _read_active()
     to_remove = [p for p in body.profiles if p in active]
     if not to_remove:

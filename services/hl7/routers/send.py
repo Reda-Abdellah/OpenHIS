@@ -6,14 +6,16 @@ outbound HL7 messages for downstream external systems.
 import logging
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from openhis_sdk.auth import require_roles
 from database import get_db
 from builder  import build_adt, build_adt_a40, build_oru_r01, build_orm_o01
 from mllp_client import send_mllp
 from parser   import parse as hl7_parse
 
 log = logging.getLogger("hl7.send")
-router = APIRouter(prefix="/api/send", tags=["send"])
+router = APIRouter(prefix="/api/send", tags=["send"], dependencies=[Depends(require_roles(
+    "clinician", "radiologist", "lab-tech", "admin", "internal-sync"))])
 
 # Where to deliver ORM^O01 messages over MLLP. Unset disables MLLP
 # delivery (the message is still built + logged in the local DB for
