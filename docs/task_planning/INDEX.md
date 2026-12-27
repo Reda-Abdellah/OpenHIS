@@ -58,6 +58,7 @@
 | R-01 | `v0.6.0-alpha` cut — CHANGELOG frozen with release summary, annotated tag created locally, opm 0.6.0-alpha.1, release.yml upgraded (section-only notes + PyPI Trusted Publishing job); fires on `git push origin v0.6.0-alpha` | EP-03 | 2026-07-10 | merge `2e1f65a` |
 | R-02 | Docker images on GHCR and GitHub release of `v0.6.0-alpha`, by `release.yml` | EP-03 | 2026-07-10 | tag `v0.6.0-alpha` |
 | R-05 | `v0.7.0-alpha` cut — CHANGELOG frozen, [upgrade guide](../upgrading-to-0.7.md) replayed on a 0.6 site (`base` profile), opm 0.7.0-alpha.1 | EP-03 | 2026-12-27 | `release/0.7.0-alpha` |
+| T-19 | `opm status`, `config` and `upgrade` do what they say; time limits on the calls to Docker | EP-04 | 2026-12-27 | `fix/T-19-opm-commands` |
 
 ---
 
@@ -153,6 +154,7 @@
 | DEF-088 | The account of a patient opens the data of the staff: HL7 messages, search of the MPI, audit logs, configuration | `FIXED 2026-12-27 — validated on a local full stack`. Software that calls these routes needs the role `internal-sync` | `security/staff-roles` |
 | DEF-089 | Settings of `.env` and advice of the security checklist that change nothing; one stops the platform | `FIXED 2026-12-27 — validated on a local stack` | `fix/settings-that-exist` |
 | DEF-090 | A cold backup leaves the Keycloak export out | `FIXED 2026-12-27 — validated on a real Keycloak 24` | `release/0.7.0-alpha` |
+| DEF-091 | The settings and the profile switches of the dashboard change nothing | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

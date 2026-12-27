@@ -2259,6 +2259,22 @@ one with `--keycloak-export` only, as [upgrading-to-0.7.md](../upgrading-to-0.7.
 
 ---
 
+### DEF-091 — The settings and the profile switches of the dashboard change nothing  *(OPEN)*
+
+**Affected:** `services/admin/routers/` (`config.py`, `profiles.py`, `platform.py`), `services/admin/database.py`
+**Symptom:** an administrator believes that a setting is applied.
+- The page "System Configuration" has eight settings, such as `maintenance_mode`,
+  `max_login_attempts` and `hl7_mllp_enabled`. No service reads them.
+- `POST /admin/api/profiles/enable` answers `Enabled ['emr']`, but writes a `.env` inside its own
+  container, lost at the next start. No page of the dashboard calls it.
+- `GET /admin/api/platform/profiles` says that no profile is active, and `/ram` always answers 512 MB.
+
+**Root cause:** the container has neither the `.env` of the site nor the folder `platform/`.
+**Proposed fix:** give `OPENHIS_PROFILES` to the container, so that the readings are right; remove the
+two switches (`opm enable` does the work); remove each setting, or make its service read it.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
