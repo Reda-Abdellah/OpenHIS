@@ -107,3 +107,11 @@ Update the `x-openhis.nginx_routes` block in that profile file to add the nginx 
 ## 7. Scaffold with OPM
 
 `opm add-service <name>` generates a compliant skeleton (main.py, Dockerfile, requirements.txt, openhis.service.json). Modify as needed then add it to the correct profile compose file.
+
+---
+
+## 8. Roles
+
+Every route needs `require_roles(...)` from `openhis_sdk.auth`, except the health check, the page itself and what any
+account may see, patients included: a valid token is not enough. `tests/auth/` calls every route of the services of its
+catalogue (`harness.py`) with the account of a patient: add yours there.

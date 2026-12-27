@@ -5,12 +5,11 @@ Boots the admin app via the tests/auth harness (RS256 tokens validated
 against an in-memory JWKS — no Keycloak, no network) and asserts per router:
 
   * 401 with no token,
-  * 403 with a valid token lacking the admin role (role-gated routers:
-    events, platform, identity),
-  * 200/201 with the right token,
-  * require_token-only routers (registry, profiles, config, announcements,
-    audit) accept any valid platform JWT — intentional, OPM's
-    client-credentials token carries no admin realm role.
+  * 403 with a valid token lacking the admin role,
+  * 200/201 with the right token.
+
+Any account can read the announcements, and nothing else (DEF-088). The list of
+these routes, for all the services: tests/auth/test_every_service_rejects_no_token.py.
 
 Public paths (/, /api/health) must stay open.
 """
@@ -95,9 +94,9 @@ def test_identity_mutations_require_admin_role(admin_real_auth):
     assert resp.status_code == 503
 
 
-# ── require_token-only routers ───────────────────────────────────────────────
+# ── registry, config, audit, announcements, profiles ─────────────────────────
 
-def test_registry_mutations_require_token(admin_real_auth):
+def test_registry_mutations_require_the_admin_role(admin_real_auth):
     _, client = admin_real_auth
     payload = {"name": "auth-probe", "profile": "base",
                "internal_url": "http://p:1", "health_url": "http://p:1/h"}
@@ -105,16 +104,19 @@ def test_registry_mutations_require_token(admin_real_auth):
     assert client.post("/api/registry", json=payload).status_code == 401
     assert client.delete("/api/registry/auth-probe").status_code == 401
 
-    # Any valid platform JWT is enough (OPM service tokens have no realm role).
+    clinician = harness.auth_header(["clinician"])
+    assert client.post("/api/registry", json=payload, headers=clinician).status_code == 403
+    assert client.delete("/api/registry/auth-probe", headers=clinician).status_code == 403
+
     ok = client.post("/api/registry", json=payload,
-                     headers=harness.auth_header([]))
+                     headers=harness.auth_header(["admin"]))
     assert ok.status_code == 201
     gone = client.delete("/api/registry/auth-probe",
-                         headers=harness.auth_header([]))
+                         headers=harness.auth_header(["admin"]))
     assert gone.status_code == 200
 
 
-def test_config_audit_announcements_require_token(admin_real_auth):
+def test_config_audit_announcements_require_the_admin_role(admin_real_auth):
     _, client = admin_real_auth
 
     assert client.get("/api/audit").status_code == 401
@@ -122,6 +124,14 @@ def test_config_audit_announcements_require_token(admin_real_auth):
                       json={"value": "true"}).status_code == 401
     assert client.post("/api/announcements",
                        json={"title": "t", "body": "b"}).status_code == 401
+
+    clinician = harness.auth_header(["clinician"])
+    assert client.get("/api/audit", headers=clinician).status_code == 403
+    assert client.put("/api/config/maintenance_mode",
+                      json={"value": "true"}, headers=clinician).status_code == 403
+    assert client.post("/api/announcements",
+                       json={"title": "t", "body": "b"}, headers=clinician).status_code == 403
+    assert client.get("/api/announcements", headers=clinician).status_code == 200
 
     headers = harness.auth_header(["admin"])
     assert client.get("/api/audit", headers=headers).status_code == 200
@@ -132,7 +142,7 @@ def test_config_audit_announcements_require_token(admin_real_auth):
                        headers=headers).status_code == 201
 
 
-def test_profiles_mutations_require_token(admin_real_auth, monkeypatch, tmp_path):
+def test_profiles_require_the_admin_role(admin_real_auth, monkeypatch, tmp_path):
     app, client = admin_real_auth
 
     assert client.get("/api/profiles/active").status_code == 401
@@ -140,6 +150,8 @@ def test_profiles_mutations_require_token(admin_real_auth, monkeypatch, tmp_path
                        json={"profiles": ["emr"]}).status_code == 401
     assert client.post("/api/profiles/disable",
                        json={"profiles": ["emr"]}).status_code == 401
+    assert client.post("/api/profiles/disable", json={"profiles": ["emr"]},
+                       headers=harness.auth_header(["clinician"])).status_code == 403
 
     # Redirect the .env write + nginx regen before the authorized call so the
     # test never touches the real repo .env.
@@ -154,9 +166,8 @@ def test_profiles_mutations_require_token(admin_real_auth, monkeypatch, tmp_path
                      headers=harness.auth_header(["admin"]))
     assert ok.status_code == 200
 
-    # GET /active is readable with any valid platform JWT (no role needed).
     active = client.get("/api/profiles/active",
-                        headers=harness.auth_header([]))
+                        headers=harness.auth_header(["admin"]))
     assert active.status_code == 200
     assert "laboratory" in active.json()["profiles"]
 

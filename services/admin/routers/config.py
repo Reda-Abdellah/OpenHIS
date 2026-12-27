@@ -1,13 +1,13 @@
 import datetime
 from fastapi import APIRouter, HTTPException, Depends
 from database import get_db, rows_to_list, row_to_dict, audit
-from jwt_auth import require_token
+from jwt_auth import require_roles
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
 
 @router.get("")
-def list_config(claims: dict = Depends(require_token)):
+def list_config(claims: dict = Depends(require_roles("admin"))):
     with get_db() as db:
         return rows_to_list(db.execute(
             "SELECT * FROM system_config ORDER BY key"
@@ -15,7 +15,7 @@ def list_config(claims: dict = Depends(require_token)):
 
 
 @router.get("/{key}")
-def get_config(key: str, claims: dict = Depends(require_token)):
+def get_config(key: str, claims: dict = Depends(require_roles("admin"))):
     with get_db() as db:
         row = db.execute(
             "SELECT * FROM system_config WHERE key=?", (key,)
@@ -26,7 +26,7 @@ def get_config(key: str, claims: dict = Depends(require_token)):
 
 
 @router.put("/{key}")
-def set_config(key: str, body: dict, claims: dict = Depends(require_token)):
+def set_config(key: str, body: dict, claims: dict = Depends(require_roles("admin"))):
     value = body.get("value")
     if value is None:
         raise HTTPException(400, "'value' required")

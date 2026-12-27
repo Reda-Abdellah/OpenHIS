@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+from openhis_sdk.auth import require_roles
+
 from app.db.audit import query_events
 from app.db import retry_queue
 
-router = APIRouter(prefix="/api/audit", tags=["audit"])
+router = APIRouter(prefix="/api/audit", tags=["audit"],
+                   dependencies=[Depends(require_roles("admin"))])
 
 
 @router.get("")
