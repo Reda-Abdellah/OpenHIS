@@ -136,7 +136,7 @@
 | DEF-072 | The smoke and e2e jobs of CI never test the platform | `FIXED 2026-12-26 — both jobs pass on GitHub` | `fix/ci-e2e-job` |
 | DEF-073 | The admin dashboard cannot create a user | `FIXED 2026-12-27 — validated on a local stack` | `fix/admin-create-user` |
 | DEF-074 | Staff other than `admin` cannot work in OpenMRS and OpenELIS; any Keycloak account can read the laboratory's patients | `FIXED 2026-12-27 — validated on a local stack` | `fix/staff-rights` |
-| DEF-075 | A deactivated user stays signed in to OpenMRS and OpenELIS | `OPEN` | — |
+| DEF-075 | A deactivated user stays signed in to OpenMRS and OpenELIS | `FIXED 2026-12-27 — validated on a local stack` | `fix/close-sessions` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

@@ -68,6 +68,7 @@ All inter-service communication uses Redis Streams with consumer groups.
 | `radiology.report.ready` | RIS | HL7, Patient Portal |
 | `ai.result.ready` | AI Controller | RIS, Integration Hub |
 | `odoo.patient.synced` | Integration Hub | Analytics |
+| `identity.user-disabled` | Admin | Integration Hub (ends the sessions in OpenMRS and OpenELIS) |
 | `openhis.audit` | All services | Admin |
 
 ## Data Flow: Patient Registration

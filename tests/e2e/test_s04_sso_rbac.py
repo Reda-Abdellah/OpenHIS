@@ -27,11 +27,18 @@ Covers:
   ✅ S4.16 — losing the role closes the Odoo account
   ✅ S4.17 — nobody creates an Odoo account without Keycloak
   ✅ S4.18 — deactivating a user in the admin dashboard closes the Odoo account
+  ✅ S4.19 — life of a user made in the admin dashboard
+  ✅ S4.20 — OpenELIS rights follow the Keycloak roles
+  ✅ S4.21 — other roles do not enter OpenELIS
+  ✅ S4.22 — OpenMRS rights follow the Keycloak roles
+  ✅ S4.23 — a role taken away is lost at the next OpenMRS sign-in
+  ✅ S4.24 — deactivating a user ends the OpenMRS and OpenELIS sessions
 """
 import html
 import re
 import socket
 import ssl
+import time
 import uuid
 from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
@@ -39,7 +46,7 @@ from pathlib import Path
 import pytest
 import httpx
 
-from .conftest import REALM, _master_admin_token, env_secret
+from .conftest import REALM, _master_admin_token, env_secret, needs_route
 
 
 pytestmark = pytest.mark.e2e
@@ -109,14 +116,18 @@ class TestS4_OrthancGate:
     Orthanc DICOM store — regression-test its three outcomes directly.
     """
 
-    def test_s4_7_orthanc_no_token_is_401(self):
+    @pytest.fixture
+    def orthanc_route(self):
+        needs_route("/orthanc/system")
+
+    def test_s4_7_orthanc_no_token_is_401(self, orthanc_route):
         r = httpx.get(f"{PORTAL}/orthanc/system", timeout=5)
         assert r.status_code == 401, (
             f"tokenless /orthanc/system returned {r.status_code} — "
             "the njs radiologist gate is not enforcing auth"
         )
 
-    def test_s4_8_orthanc_admin_token_is_200(self, admin_token):
+    def test_s4_8_orthanc_admin_token_is_200(self, orthanc_route, admin_token):
         r = httpx.get(
             f"{PORTAL}/orthanc/system",
             headers={"Authorization": f"Bearer {admin_token}"},
@@ -126,7 +137,7 @@ class TestS4_OrthancGate:
         body = r.json()
         assert "Version" in body, f"unexpected /orthanc/system body: {body}"
 
-    def test_s4_9_orthanc_patient_role_token_is_403(self, patient_token):
+    def test_s4_9_orthanc_patient_role_token_is_403(self, orthanc_route, patient_token):
         claims = _decode_claims(patient_token)
         roles = set(claims.get("roles", [])) | set(
             claims.get("realm_access", {}).get("roles", [])
@@ -192,11 +203,6 @@ def browser(monkeypatch):
         yield client
 
 
-def _needs(profile_url: str) -> None:
-    if httpx.get(f"{PORTAL}{profile_url}", timeout=10).status_code in (404, 502):
-        pytest.skip(f"{profile_url} is not part of the running profiles")
-
-
 def _sign_in(browser: httpx.Client, start: str, username: str = "admin",
              password: str = env_secret("ADMIN_PASS", "admin123")) -> httpx.Response:
     """Follow *start* to the login page, sign in, return where it ends."""
@@ -229,13 +235,13 @@ class TestS4_PublicAddress:
         assert r.status_code == expected, f"{back}: {r.status_code}"
 
     def test_s4_12_openmrs_sign_in(self, browser):
-        _needs("/openmrs/health/started")
+        needs_route("/openmrs/health/started")
         _sign_in(browser, "/openmrs/oauth2login")
         session = browser.get(f"{PUBLIC_URL}/openmrs/ws/rest/v1/session").json()
         assert session["authenticated"] is True
 
     def test_s4_13_openelis_sign_in(self, browser):
-        _needs("/OpenELIS-Global/LoginPage")
+        needs_route("/OpenELIS-Global/LoginPage")
         done = _sign_in(browser, f"/OpenELIS-Global/oauth2/authorization/{HOST}")
         assert str(done.url).startswith(f"{PUBLIC_URL}/OpenELIS-Global/"), done.url
         session = browser.get(f"{PUBLIC_URL}/OpenELIS-Global/session").json()
@@ -288,7 +294,7 @@ class TestS4_OdooAccess:
 
     @pytest.fixture(autouse=True)
     def _odoo(self):
-        _needs("/web/login")
+        needs_route("/web/login")
 
     def _enter(self, browser: httpx.Client, name: str) -> httpx.Response:
         """Sign in to Odoo with the Keycloak button of its login page."""
@@ -387,7 +393,7 @@ class TestS4_LaboratoryRights:
 
     @pytest.fixture(autouse=True)
     def _openelis(self):
-        _needs("/OpenELIS-Global/LoginPage")
+        needs_route("/OpenELIS-Global/LoginPage")
 
     def _enter(self, browser: httpx.Client, name: str) -> httpx.Response:
         browser.cookies.clear()
@@ -428,7 +434,7 @@ class TestS4_MedicalRecordRights:
 
     @pytest.fixture(autouse=True)
     def _openmrs(self):
-        _needs("/openmrs/health/started")
+        needs_route("/openmrs/health/started")
 
     def _enter(self, browser: httpx.Client, name: str) -> tuple[set[str], int, int]:
         """Sign in; return the OpenMRS roles, then the answers to a search for
@@ -458,3 +464,34 @@ class TestS4_MedicalRecordRights:
         assert self._enter(browser, name) == ({"clinician"}, 200, 403)
         staff.roles("DELETE", name, "clinician")
         assert self._enter(browser, name) == (set(), 403, 403)
+
+
+# ── Deactivated users (DEF-075) ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("needs,start,session", [
+    pytest.param("/openmrs/health/started", "/openmrs/oauth2login", "/openmrs/ws/rest/v1/session", id="openmrs"),
+    pytest.param("/OpenELIS-Global/LoginPage", f"/OpenELIS-Global/oauth2/authorization/{HOST}",
+                 "/OpenELIS-Global/session", id="openelis"),
+])
+def test_s4_24_a_deactivated_user_is_out(browser, staff, admin_api, needs, start, session):
+    needs_route(needs)
+
+    def signed_in(cookies: httpx.Cookies) -> bool:
+        browser.cookies = cookies
+        answer = browser.get(f"{PUBLIC_URL}{session}")      # OpenELIS: or its login page
+        return "json" in answer.headers["content-type"] and answer.json()["authenticated"]
+
+    cookies = {}
+    leaver, colleague = staff.add("clinician"), staff.add("clinician")
+    for name in (leaver, colleague):
+        browser.cookies.clear()
+        _sign_in(browser, start, name, Staff.password)
+        cookies[name] = httpx.Cookies(browser.cookies)
+        assert signed_in(cookies[name])
+
+    assert admin_api.delete(f"/identity/users/{staff.ids[leaver]}").status_code == 200
+    deadline = time.monotonic() + 15        # the integration-hub is told by the event bus
+    while signed_in(cookies[leaver]) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert not signed_in(cookies[leaver])
+    assert signed_in(cookies[colleague])

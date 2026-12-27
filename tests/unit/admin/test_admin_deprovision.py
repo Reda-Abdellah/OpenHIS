@@ -30,8 +30,9 @@ def odoo(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def keycloak(monkeypatch):
+def keycloak(monkeypatch, bus):
     import keycloak_client
+    monkeypatch.setattr(keycloak_client, "get_user", AsyncMock(return_value={"username": "alice"}))
     monkeypatch.setattr(keycloak_client, "disable_user", AsyncMock())
     return keycloak_client
 

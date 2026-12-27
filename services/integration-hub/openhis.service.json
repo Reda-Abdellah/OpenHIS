@@ -16,7 +16,8 @@
     ],
     "subscribes": [
       "patient.synced",
-      "observation.received"
+      "observation.received",
+      "identity.user-disabled"
     ]
   },
   "depends_on": [

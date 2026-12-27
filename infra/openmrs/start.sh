@@ -11,6 +11,7 @@ until curl -sf -o /dev/null "$URL/health/started"; do
   kill -0 "$pid" 2>/dev/null || { wait "$pid"; exit; }
   sleep 5
 done
+cp /openhis/close-sessions.jsp /usr/local/tomcat/webapps/openmrs/
 
 if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/oauth2login")" = 404 ]; then
   echo "OpenHIS: the sign-in page is missing after the installation, starting OpenMRS once more."

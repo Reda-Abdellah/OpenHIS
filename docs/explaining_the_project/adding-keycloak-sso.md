@@ -177,6 +177,8 @@ With any new app, sign in as each kind of user, `patient` included, and check:
 
 - what it shows to a user who has none of its roles (OpenELIS showed every patient, DEF-074);
 - that a role taken away in Keycloak is lost at the next sign-in;
+- that a user disabled in the dashboard is signed out. If the app asks Keycloak at the sign-in
+  only, end its sessions from `services/integration-hub/app/user_sessions.py` (DEF-075);
 - that people cannot sign up by themselves (Odoo let them, DEF-066).
 
 ---

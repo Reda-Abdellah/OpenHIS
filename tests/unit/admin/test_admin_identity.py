@@ -135,7 +135,7 @@ class TestUpdateRoles:
 
 class TestDeactivateUser:
     def test_delete_user_disables_and_deprovisions(
-        self, client, auth_headers, mock_kc, mock_provisioning
+        self, client, auth_headers, mock_kc, mock_provisioning, bus
     ):
         resp = client.delete(
             "/api/identity/users/kc-uuid-1",
@@ -145,6 +145,26 @@ class TestDeactivateUser:
         assert resp.json()["status"] == "disabled"
         mock_kc.disable_user.assert_awaited_once_with("kc-uuid-1")
         mock_provisioning.deprovision_user.assert_awaited_once_with("kc-uuid-1")
+        # what the integration-hub reads (app/user_sessions.py)
+        assert bus() == [("identity.user-disabled", {"keycloak_id": "kc-uuid-1", "username": "alice"})]
+
+    def test_sessions_that_may_stay_open_are_reported(
+        self, client, auth_headers, mock_kc, mock_provisioning, bus, monkeypatch
+    ):
+        """The applications are told through the bus only (DEF-075)."""
+        def down(url, **kw):
+            raise ConnectionError("no Redis")
+        monkeypatch.setattr("redis.asyncio.from_url", down)
+        resp = client.delete("/api/identity/users/kc-uuid-1", headers=auth_headers)
+        assert resp.status_code == 503
+        assert "disabled, but may still be working" in resp.json()["detail"]
+        mock_kc.disable_user.assert_awaited_once_with("kc-uuid-1")
+
+    def test_an_unknown_user_is_404(self, client, auth_headers, mock_kc, bus):
+        mock_kc.get_user.return_value = None
+        assert client.delete("/api/identity/users/nobody", headers=auth_headers).status_code == 404
+        mock_kc.disable_user.assert_not_awaited()
+        assert bus() == []
 
 
 # ── GET /api/identity/users/{id} ────────────────────────────────────────────
