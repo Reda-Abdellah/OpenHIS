@@ -13,6 +13,7 @@ contract §6): an empty list or None means OpenELIS answered and had nothing.
 """
 import logging
 import os
+import uuid
 from typing import Optional
 import httpx
 from app.services import created_id, mrn_identifier
@@ -178,22 +179,64 @@ async def get_openmrs_id(report: dict) -> str:
     return openmrs_id
 
 
-async def put_service_request(sr: dict, patient_id: str) -> str:
-    """Store an OpenMRS lab order for this OpenELIS patient. Returns its id, the
-    one it has in OpenMRS: storing it again does not make a second one.
+# OpenELIS imports the orders addressed to this organisation, every two minutes:
+# remote.source.identifier in compose/profiles/laboratory.yml. It must be a UUID.
+_LABORATORY = "818e57dd-ba84-593f-8e01-b0cf752f70c6"
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        return bool(uuid.UUID(value))
+    except ValueError:
+        return False
+
+
+async def put_service_request(sr: dict, patient_id: str, prescriber: Optional[dict] = None) -> str:
+    """Give an OpenMRS lab order to OpenELIS, for this OpenELIS patient. Returns
+    its id, the one it has in OpenMRS. prescriber is the Practitioner of OpenMRS.
 
     It goes to the FHIR store, the FHIR servlet of OpenELIS does not take orders.
-    OpenELIS makes no order of its own from it: see DEF-052 in the defect report.
+    OpenELIS makes an order of its own from the Task, then accepts or rejects it.
     """
-    # What only makes sense inside OpenMRS is left out.
-    order = {k: v for k, v in sr.items() if k not in ("meta", "text", "encounter", "requester")}
+    oid = sr["id"]
+    # What only makes sense inside OpenMRS is left out. So is the order number:
+    # OpenELIS would keep it as the id by which it reads the order again.
+    order = {k: v for k, v in sr.items()
+             if k not in ("meta", "text", "encounter", "requester", "identifier")}
     order["subject"] = {"reference": f"Patient/{patient_id}"}
-    if requester := sr.get("requester", {}).get("display"):
-        order["requester"] = {"display": requester}
+    task = {"resourceType": "Task", "id": oid, "status": "requested", "intent": "order",
+            "basedOn": [{"reference": f"ServiceRequest/{oid}"}], "for": order["subject"],
+            "owner": {"reference": f"Organization/{_LABORATORY}"},
+            "authoredOn": sr["meta"]["lastUpdated"]}
+    resources = [{"resourceType": "Organization", "id": _LABORATORY, "name": "OpenELIS"}, order, task]
+    if prescriber and _is_uuid(prescriber["id"]):     # OpenELIS fails on another id
+        order["requester"] = task["requester"] = {"reference": f"Practitioner/{prescriber['id']}"}
+        resources.append({k: v for k, v in prescriber.items()
+                          if k in ("resourceType", "id", "active", "name", "telecom")})
+    elif display := sr.get("requester", {}).get("display"):
+        order["requester"] = {"display": display}
+
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.put(f"{_STORE}/ServiceRequest/{sr['id']}", json=order, headers=_HDR)
+        # Written once: a second time, OpenELIS would reject its own order as a duplicate.
+        r = await c.get(f"{_STORE}/Task/{oid}", headers=_FRESH)
+        if r.status_code == 404:
+            r = await c.post(_STORE, headers=_HDR, json={
+                "resourceType": "Bundle", "type": "transaction", "entry": [
+                    {"resource": res, "request": {
+                        "method": "PUT", "url": f"{res['resourceType']}/{res['id']}"}}
+                    for res in resources]})
         r.raise_for_status()
-        return sr["id"]
+    return oid
+
+
+async def get_rejected_orders(count: int = 50) -> list[str]:
+    """OpenMRS ids of the latest orders that OpenELIS rejected."""
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Task", headers=_FRESH, params={
+            "owner": f"Organization/{_LABORATORY}", "status": "rejected",
+            "_count": count, "_sort": "-_lastUpdated"})
+        r.raise_for_status()
+        return [e["resource"]["id"] for e in r.json().get("entry", [])]
 
 
 async def get_diagnostic_report(oe_id: str) -> Optional[dict]:

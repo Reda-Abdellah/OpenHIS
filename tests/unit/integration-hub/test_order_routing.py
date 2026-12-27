@@ -22,9 +22,48 @@ def test_a_laboratory_order_reaches_openelis(world, start):
     assert order["subject"] == {"reference": "Patient/oe-1"}, "the patient as OpenELIS knows it"
     assert {"system": "http://loinc.org", "code": "718-7"} in order["code"]["coding"]
     assert order["requester"] == {"display": "Dr Grey"}
-    # OpenELIS has neither the encounter nor the page OpenMRS made of the order.
-    assert not {"encounter", "text", "meta"} & set(order)
+    # OpenELIS has neither the encounter nor the page OpenMRS made of the order. It
+    # would look for the order by its number of OpenMRS, and not find it.
+    assert not {"encounter", "text", "meta", "identifier"} & set(order)
     assert "priority" not in order
+
+
+def test_openelis_is_asked_to_import_the_order(world, start):
+    """DEF-060: OpenELIS reads the Tasks addressed to the laboratory, not the orders."""
+    start().poll()
+    task = world.tasks["ORDER-1"]
+    assert (task["status"], task["intent"]) == ("requested", "order")
+    assert task["basedOn"] == [{"reference": "ServiceRequest/ORDER-1"}]
+    assert task["for"] == world.stored["ORDER-1"]["subject"]
+    # OpenMRS does not call it so. Without it, the list of OpenELIS shows no test.
+    assert task["authoredOn"] == world.orders[0]["meta"]["lastUpdated"]
+
+
+def test_the_prescriber_is_known_to_openelis(world, start):
+    pid = "f9badd80-ab76-11e2-9e96-0800200c9a66"
+    name = [{"text": "Meredith Grey", "family": "Grey", "given": ["Meredith"]}]
+    world.providers[pid] = {"resourceType": "Practitioner", "id": pid, "active": True, "name": name,
+                            "meta": {"versionId": "1"}, "identifier": [{"value": "dr-grey"}]}
+    world.orders[0]["requester"]["reference"] = f"Practitioner/{pid}"
+    start().poll()
+    assert world.practitioners == {
+        pid: {"resourceType": "Practitioner", "id": pid, "active": True, "name": name}}
+    signed = {"reference": f"Practitioner/{pid}"}
+    assert world.stored["ORDER-1"]["requester"] == world.tasks["ORDER-1"]["requester"] == signed
+
+
+def test_an_order_that_openelis_rejects_is_reported_once(world, start):
+    world.add_order("ORDER-2")
+    hub = start()
+    hub.poll()
+    world.tasks["ORDER-1"]["status"] = "accepted"
+    world.tasks["ORDER-2"]["status"] = "rejected"
+    for _ in range(2):
+        world.now += 60
+        hub.poll()
+    (row,) = hub.rows(event_type="order_rejected")
+    assert (row["resource_id"], row["direction"], row["status"]) == ("ORDER-2", "oe→hub", "failed")
+    assert "LOINC" in row["detail"] and "sex" in row["detail"]
 
 
 def test_an_urgent_order_stays_urgent(world, start):

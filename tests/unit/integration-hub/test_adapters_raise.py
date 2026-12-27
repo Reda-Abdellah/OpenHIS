@@ -14,7 +14,8 @@ OMRS = "http://openmrs-hub-test:9998/openmrs/ws/fhir2/R4"
 OE   = "http://openelis-hub-test:9998/OpenELIS-Global/fhir"
 
 PATIENT = {"resourceType": "Patient", "id": "p-1", "identifier": [{"value": "MRN-1"}]}
-ORDER   = {"resourceType": "ServiceRequest", "id": "sr-1", "identifier": [{"value": "SR-1"}]}
+ORDER   = {"resourceType": "ServiceRequest", "id": "sr-1", "identifier": [{"value": "SR-1"}],
+           "meta": {"lastUpdated": "2026-12-27T10:00:00.000+00:00"}}
 
 
 @pytest.fixture
@@ -41,6 +42,7 @@ CALLS = [
     ("openelis", "put_service_request", (ORDER, "oe-1")),
     ("openelis", "get_linked_patient_id", ("p-1",)),
     ("openelis", "get_completed_reports", ()),
+    ("openelis", "get_rejected_orders", ()),
     ("openelis", "get_diagnostic_report", ("dr-1",)),
     ("openmrs", "close_sessions", ("alice",)),
     ("openelis", "close_sessions", ("alice",)),
@@ -68,6 +70,7 @@ def test_unreachable_raises(adapters, upstream, app, name, args):
     ("openmrs", "get_recent_patients", ()),
     ("openmrs", "get_service_requests", (0,)),
     ("openelis", "get_completed_reports", ()),
+    ("openelis", "get_rejected_orders", ()),
 ])
 def test_empty_bundle_is_not_an_error(adapters, upstream, app, name, args):
     upstream.route().mock(return_value=httpx.Response(200, json={"resourceType": "Bundle"}))
@@ -75,13 +78,15 @@ def test_empty_bundle_is_not_an_error(adapters, upstream, app, name, args):
 
 
 def test_an_order_sent_twice_is_one_order(adapters, upstream):
-    """The answer to the first call can be lost. No search is needed: the order
-    keeps the id it has in OpenMRS."""
-    put = upstream.put("http://oe-fhir-store:8080/fhir/ServiceRequest/sr-1").mock(
-        return_value=httpx.Response(200, json={"id": "sr-1"}))
+    """The answer to the first call can be lost. OpenELIS would reject the second
+    one as a duplicate, even if it has accepted the first."""
+    store = "http://oe-fhir-store:8080/fhir"
+    upstream.get(f"{store}/Task/sr-1").mock(side_effect=[
+        httpx.Response(404), httpx.Response(200, json={"id": "sr-1", "status": "accepted"})])
+    post = upstream.post(store).mock(return_value=httpx.Response(200, json={}))
     for _ in range(2):
         assert asyncio.run(adapters["openelis"].put_service_request(ORDER, "oe-1")) == "sr-1"
-    assert put.call_count == upstream.calls.call_count == 2
+    assert post.call_count == 1
 
 
 def test_patient_without_identifier_raises(adapters):
