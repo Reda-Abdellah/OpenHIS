@@ -7,22 +7,42 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
-**Upgrading an existing stack:** `.env` is now really applied (DEF-030). Volumes
-created before this release were initialised with the default passwords, so
-either put those values in `.env` (`POSTGRES_USER=orthanc`,
-`POSTGRES_PASSWORD=orthanc`, `MPI_DB_PASS=mpi`, …) or change them in each
-database first. OpenMRS no longer uses the mounted `openmrs-runtime.properties`:
-to keep reading values it encrypted, copy the old `encryption.key` and
+---
+
+## [0.7.0-alpha] — 2026-12-27
+
+This version makes the clinical flows work from end to end, and closes several security holes:
+**every site on 0.6.0-alpha should upgrade.** Follow the
+[upgrade guide](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.7.0-alpha/docs/upgrading-to-0.7.md):
+passwords and staff accounts need your attention.
+
+- **Orders and results.** A laboratory or imaging order placed in OpenMRS reaches OpenELIS or the
+  RIS. The results, their values and their corrections come back to the patient's record.
+- **Identity.** Patients registered in OpenMRS reach the MPI, OpenELIS and Odoo. The MPI finds
+  names without accents, in any order, and in Arabic script. A person confirms every merge.
+- **HL7 v2.** Admissions and results received are filed in OpenMRS, and acknowledged for what
+  really happened. Validated results can be sent to another software.
+- **Sign-in.** One address over HTTPS, for every computer. The Keycloak roles give the rights in
+  OpenMRS, OpenELIS and Odoo, and a deactivated user is out at once.
+- **Security.** 0.6 ran with public default passwords whatever `.env` said, and a patient's
+  account could open the laboratory, the HL7 messages and the settings of the platform.
+- **No open defect** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.7.0-alpha/docs/task_planning/test-defect-report-2026-04-14.md).
+  The end-to-end suite passes on a new installation with every profile.
+
+Still an alpha, not certified for clinical use: keep it inside a trusted network.
+
+**Known limits**
+- Each site must give LOINC codes to its laboratory tests and complete the OpenMRS dictionary. With
+  the supplied one, haemoglobin is the only value that always reaches OpenMRS.
+- The pages of OpenMRS do not show the AI results yet (off by default).
+- `opm config` does not work: it does not sign in.
+- Audit logs are never deleted.
+
+**If you encrypted settings in OpenMRS:** it no longer uses the mounted
+`openmrs-runtime.properties`. To keep reading these values, copy the old `encryption.key` and
 `encryption.vector` into the file in the `openmrs-data` volume.
-
-**To open the platform from another computer** on an existing site, four Keycloak
-clients must be updated once, before `opm set-address`: see DEF-047 in the
-[defect registry](docs/task_planning/test-defect-report-2026-04-14.md).
-`KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`:
-`OPENHIS_PUBLIC_URL` replaces both.
-
-**The Keycloak console of an existing site may still open with `admin` / `admin`**,
-whatever `.env` says: see DEF-076 in the same registry for the command that changes it.
+`KEYCLOAK_PUBLIC_URL` and `KEYCLOAK_HOSTNAME` are no longer read from `.env`: `OPENHIS_PUBLIC_URL`
+replaces both.
 
 ### Added
 - ai-controller: "To OpenMRS" switch in the Pipelines page (`to_openmrs` in `PATCH /api/pipelines/{id}`). The results of that imaging pipeline are filed in the record of the patient as preliminary observations, marked as not reviewed by a radiologist; the standard pages of the OpenMRS chart do not show them yet. Off by default, and refused for the demonstration pipelines (DEF-041)
@@ -76,6 +96,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-090: `make backup ARGS="--cold --keycloak-export"` exports the accounts of Keycloak; it used to leave them out
 - DEF-089: `LOG_LEVEL`, `LOG_FORMAT`, `MLLP_MAX_MSG_BYTES`, `MPI_MATCH_THRESHOLD`, `MPI_FHIR_SYSTEM` and `ENV` in `.env` now reach the services; a value that a site had already written takes effect at the next `make up`. `ENV=production` stops the DICOM simulator. The security checklist asked for settings that do not exist, among them a certificate for the HL7 port, and for one that stops the platform ("Require SSL: all requests" in Keycloak): **read it again** if you followed it. Removed from `.env.example`, because nothing read them: `AUDIT_RETENTION_DAYS`, `PATIENT_DATA_RETENTION_YEARS`, `OPENELIS_FHIR_STORE_URL` and the twelve `*_KC_TOKEN_URL` and `*_KC_CLIENT_ID`
 - DEF-088: a Keycloak account with the `patient` role, or without a role, could read the HL7 messages, the patients of the MPI and the audit logs, and change the configuration of the platform. These routes now ask for a staff role; those of the admin service ask for `admin`. **Existing sites:** a software that calls `/hl7/api`, `/mpi/fhir` or `/mpi/api/crossref` with its own Keycloak client needs the role `internal-sync`
 - DEF-041: the hub is told of each completed AI job, and `ai.result.ready` is published. The rules of the AI controller on laboratory results now run, and run again when a result is corrected. **Existing sites** must add the Keycloak client `ai-controller-sa`: see DEF-041 in the defect registry. Without it the AI pages work as before, and the notices wait
@@ -92,7 +113,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - DEF-079: `make up` and `opm up` no longer close the HL7 port of the site. **Existing sites** that opened it: write `OPENHIS_MLLP_PORT=2575` in `.env` before `make up`, or the analysers are cut off
 - DEF-078: `make up` and `opm up` no longer put Keycloak back in development mode. **Existing sites:** `make up` recreates Keycloak: users and passwords are kept, everybody signs in again
 - DEF-077: the production mode no longer stops Orthanc. `infra/orthanc/orthanc.production.json`, whose password no service could send, is removed
-- **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see the note above
+- **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see DEF-076 in the defect registry
 - DEF-075: disabling a user in the dashboard ends the sessions open in OpenMRS and OpenELIS at once; the user could go on working there. **Existing sites:** `make up` recreates both applications
 - **Security** — DEF-074: any Keycloak account, even a `patient`, could sign in to OpenELIS and read every patient. OpenELIS now lets in `admin`, `lab-tech` and `clinician` only
 - DEF-074: the Keycloak roles give the rights in OpenMRS and OpenELIS, at each sign-in: a new `clinician` or `lab-tech` can work at once. OpenMRS opens its current interface after the sign-in, no longer the old one. **Existing sites:** give the staff their Keycloak roles, then follow DEF-074 in the [defect registry](docs/task_planning/test-defect-report-2026-04-14.md); the rights given by hand in OpenMRS are replaced

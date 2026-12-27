@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2026-07-10** (R-01 done — v0.6.0-alpha tagged locally; push master + tag to fire GHCR/PyPI/Release).
+> PR as the work. Last updated: **2026-12-27** (R-05: `v0.7.0-alpha`).
 
 ---
 
@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | EP-01 | **Salvage platform work from study branch** | Every non-CDS improvement of the June-2026 wave merged to `master`; zero BioGML/CDS artefact imported; study branch retired | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase S | `DONE 2026-07-09` (9/9) |
 | EP-02 | **Live validation — zero open defects** | Full-stack e2e green, all `xfail` markers for fixed defects removed, defect registry at 0 open | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase V | `DONE 2026-07-10` — **0 open defects**; remaining e2e xfails are seed gaps, not defects |
-| EP-03 | **First public release `v0.6.0-alpha`** | Tag + GHCR images + `openhis-opm` on PyPI + quickstart demo | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase R | `WIP` — tag & pipeline ready; fires on push |
+| EP-03 | **Public releases** (`v0.6.0-alpha`, then `v0.7.0-alpha`) | Tag + GHCR images + `openhis-opm` on PyPI + quickstart demo | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase R | `WIP` — images and GitHub releases are out; R-03 and R-04 remain |
 | EP-04 | **Audit remediation backlog** | Remaining T-tasks not covered by the salvage (T-12…T-15, T-17…T-35) triaged and executed | [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md) | `TODO` — schedule after EP-01, many T-tasks land via S-01…S-05 |
 | EP-05 | **Product backlog (OBJ 1–8)** | Long-term objectives: compliance (OBJ 5), open-source readiness (OBJ 6), observability (OBJ 8)… | [4_TODO_list.md](4_TODO_list.md) | `TODO` — unscheduled reservoir |
 
@@ -24,8 +24,7 @@
 
 | Task | Title | Epic | Prio | Depends on |
 |---|---|---|---|---|
-| R-02 | Publish Docker images to GHCR — release.yml fires on tag push (`git push origin v0.6.0-alpha`) | EP-03 | P1 | tag push |
-| R-03 | Publish `openhis-opm` to PyPI — job ready (Trusted Publishing); one-time setup on pypi.org: project `openhis-opm`, workflow `release.yml`, environment `pypi` (+ create the GitHub environment) | EP-03 | P1 | tag push |
+| R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
 
 ### 🟡 In progress
@@ -57,6 +56,8 @@
 | D-02 | OpenELIS backing FHIR store (`oe-fhir-store` HAPI, laboratory profile) — DEF-012 **and** DEF-010 closed live; e2e S1.6 passes hard (65 passed, 0 failed); also fixed empty-body-201 parse + master→oe dedup map in the hub | EP-02 | 2026-07-10 | see merge |
 | D-01 | DEF-011 closed — oauth2login's `OAuth2ServiceAccountFilter` accepts bearer JWTs once the matching OpenMRS user exists: new `openmrs-init` one-shot provisions `service-account-integration-hub-sa` (SQL, idempotent); lab-result reads moved to the OE FHIR store; e2e S2.4 & S2.6 pass live end-to-end — **67 passed, 0 failed, 2 seed-gap xfail** | EP-02 | 2026-07-10 | see merge |
 | R-01 | `v0.6.0-alpha` cut — CHANGELOG frozen with release summary, annotated tag created locally, opm 0.6.0-alpha.1, release.yml upgraded (section-only notes + PyPI Trusted Publishing job); fires on `git push origin v0.6.0-alpha` | EP-03 | 2026-07-10 | merge `2e1f65a` |
+| R-02 | Docker images on GHCR and GitHub release of `v0.6.0-alpha`, by `release.yml` | EP-03 | 2026-07-10 | tag `v0.6.0-alpha` |
+| R-05 | `v0.7.0-alpha` cut — CHANGELOG frozen, [upgrade guide](../upgrading-to-0.7.md) replayed on a 0.6 site (`base` profile), opm 0.7.0-alpha.1 | EP-03 | 2026-12-27 | `release/0.7.0-alpha` |
 
 ---
 
@@ -151,6 +152,7 @@
 | DEF-087 | Laboratory results are lost when more than 50 are validated between two cycles of the hub | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-result-values` |
 | DEF-088 | The account of a patient opens the data of the staff: HL7 messages, search of the MPI, audit logs, configuration | `FIXED 2026-12-27 — validated on a local full stack`. Software that calls these routes needs the role `internal-sync` | `security/staff-roles` |
 | DEF-089 | Settings of `.env` and advice of the security checklist that change nothing; one stops the platform | `FIXED 2026-12-27 — validated on a local stack` | `fix/settings-that-exist` |
+| DEF-090 | A cold backup leaves the Keycloak export out | `FIXED 2026-12-27 — validated on a real Keycloak 24` | `release/0.7.0-alpha` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

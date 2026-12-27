@@ -152,7 +152,8 @@ def render_templates(
     if problems:
         raise InfraRenderError(
             "cannot render infra templates — variables missing from the "
-            "environment (add them to .env or re-run `opm init`):\n"
+            "environment (add them to .env; `opm init` is for a new site only, it "
+            "replaces every password):\n"
             + "\n".join(f"    • {p}" for p in problems)
         )
 

@@ -235,6 +235,9 @@ sont des défauts connus et tracés — seul un `FAILED` est une régression.
 
 ## 6. Exploitation au quotidien
 
+Pour passer un site existant à la version 0.7 : [upgrading-to-0.7.md](upgrading-to-0.7.md) (en anglais).
+Ne relancez jamais `opm init` sur un site existant : il remplace tous les mots de passe.
+
 ```bash
 opm status                       # profils actifs + santé des services
 opm enable imaging               # activer un profil (régénère nginx, démarre)
@@ -299,6 +302,6 @@ pour un hôpital. Avant toute donnée patient réelle :
 ## En cas de problème
 
 - `make health` montre un service `unhealthy` → `make logs-service SVC=<nom>`.
-- `.env` incomplet ou secrets faibles → relancez `opm init` (il revalide le
-  fichier écrit) .
+- `.env` incomplet ou secrets faibles → sur un site neuf, relancez `opm init`. Sur un site
+  existant, complétez `.env` à la main puis lancez `opm render-infra`.
 - Référence complète des commandes, URLs et API : [`README.md`](../README.md).
