@@ -40,7 +40,8 @@
     ],
     "optional": [
       "OPENELIS_FHIR_STORE_URL",
-      "OPENHIS_PROFILES"
+      "OPENHIS_PROFILES",
+      "AUDIT_RETENTION_DAYS"
     ]
   },
   "description": "Polling sync engine: OpenMRS \u2194 OpenELIS via FHIR R4 with retry queue and audit log."

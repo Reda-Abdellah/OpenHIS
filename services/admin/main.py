@@ -3,9 +3,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
-from database import init_db, get_db
+from database import init_db, get_db, delete_audit_before
 from routers import services, config, audit as audit_router, announcements, registry, platform, profiles, events as events_router, identity
 import log_config
+from openhis_sdk.retention import audit_retention_days, prune_audit_log
 
 log_config.configure("admin")
 log = logging.getLogger('admin')
@@ -27,19 +28,20 @@ async def lifespan(app: FastAPI):
     init_db()
     from routers.registry import seed_base_services
     seed_base_services()
+    tasks = [asyncio.create_task(prune_audit_log(
+        audit_retention_days(), lambda date: asyncio.to_thread(delete_audit_before, date)))]
     # DEF-002: bridge bus events (patient.synced) into the admin audit log.
     # Guarded on REDIS_URL so unit tests / minimal stacks boot without Redis.
-    bus_task = None
     if os.environ.get("REDIS_URL"):
         import bus_consumer
-        bus_task = asyncio.create_task(bus_consumer.build_consumer().run())
+        tasks.append(asyncio.create_task(bus_consumer.build_consumer().run()))
         log.info("Admin bus consumer started (patient.synced -> audit_log)")
     log.info("Admin Dashboard v2.0 ready (Keycloak-only auth)")
     yield
-    if bus_task is not None:
-        bus_task.cancel()
+    for task in tasks:
+        task.cancel()
         try:
-            await bus_task
+            await task
         except asyncio.CancelledError:
             pass
 

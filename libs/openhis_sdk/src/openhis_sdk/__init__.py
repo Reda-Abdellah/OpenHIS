@@ -7,6 +7,7 @@ Canonical source for cross-cutting concerns:
   - Structured JSON logging setup (logging.py)
   - Retry decorator (retry.py)
   - Request logging FastAPI middleware (middleware.py)
+  - Deletion of old audit rows (retention.py)
 
 Services install this via:
     pip install -e ../../libs/openhis_sdk   # local dev
