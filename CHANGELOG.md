@@ -34,6 +34,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- admin: `POST /api/identity/users` no longer answers `provisioned`; OpenMRS and OpenELIS create the account at the first sign-in (DEF-074)
 - nginx: with an `https://` public address, requests for any other address are redirected to it, except `http://localhost` (DEF-047)
 - `compose/overrides/production.yml` requires `OPENHIS_PUBLIC_URL` instead of `KEYCLOAK_HOSTNAME` (DEF-047)
 - analytics: metrics are `null` when their source could not be read. `active_encounters` is replaced by `active_visits` and `new_patients_today` by `patients_updated_today`; `ward_breakdown`, `lab_tat_hours` and `imaging_tat_hours`, never filled, are removed
@@ -59,6 +60,8 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- **Security** — DEF-074: any Keycloak account, even a `patient`, could sign in to OpenELIS and read every patient. OpenELIS now lets in `admin`, `lab-tech` and `clinician` only
+- DEF-074: the Keycloak roles give the rights in OpenMRS and OpenELIS, at each sign-in: a new `clinician` or `lab-tech` can work at once. OpenMRS opens its current interface after the sign-in, no longer the old one. **Existing sites:** give the staff their Keycloak roles, then follow DEF-074 in the [defect registry](docs/task_planning/test-defect-report-2026-04-14.md); the rights given by hand in OpenMRS are replaced
 - DEF-066: `admin` and `pharmacist` enter Odoo, as administrator and Inventory user; other roles are refused. Nobody can create an Odoo account without Keycloak any more, and deactivating a user in the dashboard closes the Odoo account. **Existing sites:** archive the portal users of Odoo that you do not know
 - admin: users can be created in the dashboard again, with a temporary password to replace at the first sign-in; `POST /api/identity/users` answers 400 or 409 with the reason when Keycloak refuses a user (previously 503); deactivating a user ends the Keycloak sessions; the link to the Keycloak console works (DEF-073)
 - DEF-071: Keycloak is reported healthy only when it answers and has its realm; `make health` always said that it was

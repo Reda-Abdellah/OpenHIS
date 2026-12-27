@@ -158,6 +158,9 @@ And the callback is:
 
 Make sure the Keycloak `redirectUris` match the callback path exactly.
 
+The Keycloak roles give the rights at each sign-in: see `RIGHTS` in
+`infra/openelis/CustomSSOAuthenticationSuccessHandler.java`.
+
 ### B — Odoo (OAuth provider module)
 
 Odoo reads its OIDC client from the database, pre-seeded by a setup script.
@@ -166,8 +169,15 @@ See `infra/odoo/setup_oidc.py` for the pattern. The important fields are
 `client_id` / `client_secret`.
 
 Who enters, and with which rights, is decided at each sign-in from the `roles` claim:
-see `_openhis_groups` in `infra/odoo/auth_oauth_res_users.py`. Check what a new app does
-with a user who has none of its roles, and whether it lets people sign up by themselves.
+see `_openhis_groups` in `infra/odoo/auth_oauth_res_users.py`.
+
+### Check who enters
+
+With any new app, sign in as each kind of user, `patient` included, and check:
+
+- what it shows to a user who has none of its roles (OpenELIS showed every patient, DEF-074);
+- that a role taken away in Keycloak is lost at the next sign-in;
+- that people cannot sign up by themselves (Odoo let them, DEF-066).
 
 ---
 

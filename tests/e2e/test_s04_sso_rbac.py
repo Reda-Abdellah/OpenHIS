@@ -200,12 +200,13 @@ def _needs(profile_url: str) -> None:
 def _sign_in(browser: httpx.Client, start: str, username: str = "admin",
              password: str = env_secret("ADMIN_PASS", "admin123")) -> httpx.Response:
     """Follow *start* to the login page, sign in, return where it ends."""
-    page = browser.get(f"{PUBLIC_URL}{start}")
+    as_browser = {"Accept": "text/html"}    # OpenMRS answers other clients with JSON errors
+    page = browser.get(f"{PUBLIC_URL}{start}", headers=as_browser)
     assert str(page.url).startswith(f"{PUBLIC_URL}/keycloak/"), page.url
     assert page.status_code == 200, "Keycloak refuses the return address"
     form = re.search(r'id="kc-form-login"[^>]*action="([^"]+)"', page.text)
     assert form, "no login form"
-    done = browser.post(html.unescape(form[1]), data={
+    done = browser.post(html.unescape(form[1]), headers=as_browser, data={
         "username": username, "password": password})
     if "kc-form-login" in done.text:
         pytest.skip("ADMIN_PASS is no longer the password of the admin user")
@@ -375,3 +376,85 @@ def test_s4_19_life_of_a_user_made_in_the_dashboard(browser, staff, admin_api):
     assert admin_api.delete(f"/identity/users/{user_id}").status_code == 200
     assert staff.api.get(f"users/{user_id}/sessions").json() == []
     assert "kc-form-login" in browser.get(f"{PUBLIC_URL}{start}").text, "still signed in"
+
+
+# ── Rights in OpenELIS and OpenMRS (DEF-074) ─────────────────────────────────
+
+LAB = {"Reception", "Results", "Validation", "Reports"}
+
+
+class TestS4_LaboratoryRights:
+
+    @pytest.fixture(autouse=True)
+    def _openelis(self):
+        _needs("/OpenELIS-Global/LoginPage")
+
+    def _enter(self, browser: httpx.Client, name: str) -> httpx.Response:
+        browser.cookies.clear()
+        return _sign_in(browser, f"/OpenELIS-Global/oauth2/authorization/{HOST}", name, Staff.password)
+
+    def _opens(self, browser: httpx.Client, path: str) -> bool:
+        r = browser.get(f"{PUBLIC_URL}/OpenELIS-Global/{path}", follow_redirects=False)
+        assert r.status_code in (200, 302, 401), f"{path}: {r.status_code}"
+        return r.status_code == 200
+
+    @pytest.mark.parametrize("roles,expected,orders,users", [
+        (["admin"], LAB | {"Global Administrator", "User Account Administrator"}, True, True),
+        (["lab-tech"], LAB, True, False),
+        (["clinician"], {"Reports"}, False, False),
+        (["clinician", "lab-tech"], LAB, True, False),
+    ])
+    def test_s4_20_rights_follow_the_roles(self, browser, staff, roles, expected, orders, users):
+        self._enter(browser, staff.add(*roles))
+        session = browser.get(f"{PUBLIC_URL}/OpenELIS-Global/session").json()
+        assert session["authenticated"] is True
+        assert set(session["roles"]) >= expected
+        assert "admin" in roles or set(session["roles"]) == expected
+        assert set(session["userLabRolesMap"]["AllLabUnits"]) == expected & LAB
+        assert self._opens(browser, "rest/SamplePatientEntry") is orders
+        assert self._opens(browser, "rest/UnifiedSystemUserMenu") is users
+
+    @pytest.mark.parametrize("role", ["patient", "pharmacist", "radiologist"])
+    def test_s4_21_others_do_not_enter(self, browser, staff, role):
+        """OpenELIS shows every patient to whoever is signed in, whatever the rights."""
+        done = self._enter(browser, staff.add(role))
+        assert "no module(s) assigned" in done.text, done.url
+        assert browser.get(f"{PUBLIC_URL}/OpenELIS-Global/session").json()["authenticated"] is False
+        for path in ("rest/patient-search-results?lastName=a", "fhir/Patient", "fhir/Observation"):
+            assert not self._opens(browser, path), path
+
+
+class TestS4_MedicalRecordRights:
+
+    @pytest.fixture(autouse=True)
+    def _openmrs(self):
+        _needs("/openmrs/health/started")
+
+    def _enter(self, browser: httpx.Client, name: str) -> tuple[set[str], int, int]:
+        """Sign in; return the OpenMRS roles, then the answers to a search for
+        patients and to a request for administrators."""
+        browser.cookies.clear()
+        done = _sign_in(browser, "/openmrs/oauth2login", name, Staff.password)
+        assert str(done.url) == f"{PUBLIC_URL}/openmrs/spa/home"
+        api = f"{PUBLIC_URL}/openmrs/ws/rest/v1"
+        roles = browser.get(f"{api}/session").json()["user"]["roles"]
+        return ({role["display"] for role in roles},
+                browser.get(f"{api}/patient?q=john").status_code,
+                browser.get(f"{api}/systeminformation").status_code)
+
+    @pytest.mark.parametrize("role,expected", [
+        ("admin", ({"admin"}, 200, 200)),
+        ("clinician", ({"clinician"}, 200, 403)),
+        ("lab-tech", (set(), 403, 403)),
+        ("patient", (set(), 403, 403)),
+    ])
+    def test_s4_22_rights_follow_the_roles(self, browser, staff, role, expected):
+        assert self._enter(browser, staff.add(role)) == expected
+
+    def test_s4_23_a_role_taken_away_is_lost_at_the_next_sign_in(self, browser, staff):
+        name = staff.add("admin", "clinician")
+        assert self._enter(browser, name) == ({"admin", "clinician"}, 200, 200)
+        staff.roles("DELETE", name, "admin")
+        assert self._enter(browser, name) == ({"clinician"}, 200, 403)
+        staff.roles("DELETE", name, "clinician")
+        assert self._enter(browser, name) == (set(), 403, 403)
