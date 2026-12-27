@@ -1944,6 +1944,24 @@ default, closes it to other computers as before.
 
 ---
 
+### DEF-080 — Every account of the server can read the passwords  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `platform/opm.py`, `platform/infra_render.py`
+**Symptom:** `opm init` wrote `.env` with the usual rights of the server (644 or 664): any account of
+the server could read every password of the platform. A folder that is closed itself, such as a home
+folder on Ubuntu 22.04, hid the problem; `/opt` does not.
+**Root cause:** nothing set the rights. The Keycloak realm that `opm init` renders was open too, and
+it holds `ADMIN_PASS` and the client secrets: closing `.env` alone would have protected nothing.
+**Fix:** `opm` gives `.env` to its owner only (600), each time it writes it. The three rendered files
+(realm, `oauth2.properties`, `extra.properties`) stay readable, because the containers read them with
+accounts of their own, but their folders are closed (700). Rights that already leave the other
+accounts out, such as 640 for a group of administrators, are kept.
+**Existing sites:** `chmod 600 .env && chmod 700 infra/keycloak infra/openmrs infra/openelis`, without
+a restart. If people who must not know the passwords have an account on the server, change them.
+**Tests:** `tests/unit/platform/test_opm_init.py`
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

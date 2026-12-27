@@ -78,7 +78,7 @@ L'assistant de premier lancement fait tout le travail de configuration :
 - choix des profils à activer (avec estimation RAM) ;
 - génération de **secrets forts** pour chaque mot de passe et secret client
   Keycloak (rien ne reste à la valeur sentinelle `CHANGE_ME_BEFORE_DEPLOY`) ;
-- écriture du fichier `.env` ;
+- écriture du fichier `.env`, que seul votre compte peut lire ;
 - rendu de `infra/nginx/nginx.conf` et des gabarits d'infrastructure
   porteurs de secrets (realm Keycloak, …) ;
 - validation du `.env` écrit sur disque (valeurs vides, faibles ou
