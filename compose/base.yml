@@ -215,13 +215,13 @@ services:
   # Single sign-on for all native services (JWT Bearer tokens).
   # Admin console: http://localhost/keycloak/
   # OIDC discovery: http://keycloak:8080/realms/openhis/.well-known/openid-configuration
-  # Default admin credentials: admin / admin  (change in production!)
+  # Console login: KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD (.env), read at first boot only
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     command: ["start-dev", "--import-realm"]
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
       KC_HTTP_RELATIVE_PATH: /keycloak
       KC_HOSTNAME_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
       KC_HOSTNAME_STRICT: "false"

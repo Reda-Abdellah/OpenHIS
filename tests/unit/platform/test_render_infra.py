@@ -209,6 +209,27 @@ def test_cli_render_infra_missing_var_exits_nonzero(tmp_path):
     assert "RIS_KC_CLIENT_SECRET" in _all_output(result)
 
 
+@pytest.mark.parametrize("key, value", [
+    ("ADMIN_PASS", ""),
+    ("ADMIN_PASS", opm._CHANGEME_SENTINEL),
+    ("OPENMRS_PASSWORD", opm._CHANGEME_SENTINEL),   # in no template, but as public
+])
+@pytest.mark.parametrize("command", [["render-infra"], ["set-address", "http://localhost"]])
+def test_a_password_that_was_not_chosen_is_refused(tmp_path, monkeypatch, command, key, value):
+    """T-23: .env.example, copied, gave the administrators a public password."""
+    env_file, infra = tmp_path / ".env", tmp_path / "infra"
+    env_file.write_text("".join(f"{k}={v}\n" for k, v in _context(**{key: value}).items()))
+    monkeypatch.setattr(opm, "ENV_FILE", env_file)
+    monkeypatch.setattr(opm, "nginx_render", lambda *a, **k: pytest.fail("changed the site"))
+    monkeypatch.setattr(opm, "render_templates",
+                        lambda env, **k: infra_render.render_templates(env, out_root=infra))
+
+    result = CliRunner().invoke(opm.cli, command)
+    assert result.exit_code == 1
+    assert key in _all_output(result)
+    assert not infra.exists()
+
+
 # ── opm demo-render (CLI) ─────────────────────────────────────────────────────
 
 def test_cli_demo_render_produces_dev_realm(tmp_path):

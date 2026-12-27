@@ -1031,14 +1031,14 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
      start_period: 60s
    ```
    Requires Keycloak's health endpoint to be enabled — add `KC_HEALTH_ENABLED: "true"` to the keycloak service's environment.
-2. **Kill the admin/admin default.** Remove `${KEYCLOAK_ADMIN_PASSWORD:-admin}` — use `${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set}`. Docker Compose's `:?` syntax refuses to start if the env var is unset.
-3. **Production override:** ensure `compose/overrides/production.yml` runs Keycloak without `start-dev`:
+2. **Kill the admin/admin default.** *Done 2026-12-27: DEF-076.* Remove `${KEYCLOAK_ADMIN_PASSWORD:-admin}` — use `${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set}`. Docker Compose's `:?` syntax refuses to start if the env var is unset.
+3. **Production override:** *Done 2026-12-25 without `--optimized`: DEF-046.* Ensure `compose/overrides/production.yml` runs Keycloak without `start-dev`:
    ```yaml
    keycloak:
      command: ["start", "--optimized", "--http-enabled=false", "--hostname-strict=true"]
    ```
    Document the TLS requirement.
-4. Update `.env.example` — remove the implication that admin passwords can be omitted.
+4. *Done 2026-12-27: DEF-076.* Update `.env.example` — remove the implication that admin passwords can be omitted.
 
 **Acceptance criteria:**
 
@@ -1363,7 +1363,7 @@ Check tasks off as they land. Link the PR number after the title.
 
 ### Phase 4 — Hardening (P2)
 - [ ] T-22: nginx security headers + rate limits + path allowlist
-- [ ] T-23: Keycloak real healthcheck + admin password enforcement
+- [x] T-23: Keycloak real healthcheck + admin password enforcement
 - [ ] T-24: Dockerfiles — non-root, pin, multi-stage, .dockerignore
 - [ ] T-25: Fix simulator build context + add SDK
 - [ ] T-26: CI supply chain — pip-audit, trivy, SBOM, provenance
