@@ -15,6 +15,12 @@ def test_keycloak_keeps_its_database():
     assert "keycloak-data:/opt/keycloak/data" in _keycloak("compose/base.yml")["volumes"]
 
 
+def test_keycloak_has_no_default_admin_password():
+    """T-23: without a value in .env, the console opened with admin / admin."""
+    value = _keycloak("compose/base.yml")["environment"]["KEYCLOAK_ADMIN_PASSWORD"]
+    assert value.startswith("${KEYCLOAK_ADMIN_PASSWORD:?")     # Compose refuses to start
+
+
 def test_production_override_can_start():
     """Checked on Keycloak 24: it refuses --optimized without a build, and
     KC_HOSTNAME together with the KC_HOSTNAME_URL of base.yml."""

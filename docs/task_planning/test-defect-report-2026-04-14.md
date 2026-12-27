@@ -1862,6 +1862,52 @@ stays signed in as before: use the dashboard, also for a user who is already dis
 
 ---
 
+### DEF-076 — The Keycloak console opens with `admin` / `admin`  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `compose/base.yml`, `.env.example`, `platform/opm.py`
+**Symptom:** when `.env` does not set `KEYCLOAK_ADMIN_PASSWORD`, anyone who reaches the public address
+can administer every account of the site. `opm init` sets it; `opm demo-render` and an `.env` made by
+hand did not.
+**Root cause:** the default value in Compose (F#19, second point of T-23). Also, `opm render-infra`
+accepted an `.env` that still held `CHANGE_ME_BEFORE_DEPLOY`, and `.env.example` presented the public
+passwords of OpenMRS and OpenELIS as usable.
+**Fix:**
+- Compose refuses to start without `KEYCLOAK_ADMIN_PASSWORD`, and `.env.example` leaves it empty.
+- `opm demo-render` writes a generated one in `.env` when there is none.
+- `opm render-infra` and `opm set-address` refuse an `.env` that still holds
+  `CHANGE_ME_BEFORE_DEPLOY`, or an empty value that they need.
+
+**Limit:** without `OPENMRS_PASSWORD`, `OPENELIS_PASSWORD` or `ODOO_ADMIN_PASS` in `.env`, these
+applications still start with their public password. `opm init` sets all three.
+**Existing sites:** Keycloak reads this password at its first start only, and before DEF-030 it never
+received the one of `.env`: the console may still open with `admin` / `admin`. Set
+`KEYCLOAK_ADMIN_PASSWORD` in `.env` (not with `opm init`, which replaces every password), run
+`make up`, then:
+
+```bash
+docker compose -f compose/base.yml exec keycloak bash -c '/opt/keycloak/bin/kcadm.sh set-password \
+  -r master --username "$KEYCLOAK_ADMIN" --new-password "$KEYCLOAK_ADMIN_PASSWORD" --no-config \
+  --server http://localhost:8080/keycloak --realm master --user "$KEYCLOAK_ADMIN" --password admin'
+```
+
+It replaces the password `admin` by the one of `.env`. `Invalid user credentials` means that the
+password was no longer `admin`: there is nothing to do.
+**Tests:** `tests/unit/platform/test_keycloak_compose.py`, `test_env_wiring.py`, `test_render_infra.py`
+
+---
+
+### DEF-077 — Orthanc does not work with the production file  *(OPEN)*
+
+**Affected:** `compose/overrides/production.yml`, `infra/orthanc/orthanc.production.json`
+**Symptom:** with the `imaging` profile, Orthanc asks for a password (401), and no other service has a
+setting to send one: the viewer, the RIS and the AI controller cannot read the images. Without this
+profile, the file starts Orthanc all the same, and it stops at once (`Inexistent directory for the
+Python script: /etc/orthanc/plugin.py`).
+**Found:** 2026-12-27, while checking T-23. The rest of the production file works: Keycloak starts in
+production mode and sign-in works.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

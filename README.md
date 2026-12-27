@@ -278,10 +278,10 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 | Service | URL | Default credentials |
 |---|---|---|
 | **Portal** | `http://localhost/` | — |
-| **Admin Dashboard** | `http://localhost/admin/` | admin / admin123 |
+| **Admin Dashboard** | `http://localhost/admin/` | admin / `ADMIN_PASS` of `.env` |
 | **Admin API** | `http://localhost/admin/docs` | — |
 | **MPI** | `http://localhost/mpi/` | — |
-| **Keycloak** | `http://localhost/keycloak/` | admin / admin |
+| **Keycloak** | `http://localhost/keycloak/` | admin / `KEYCLOAK_ADMIN_PASSWORD` of `.env` |
 | **Integration Hub** | `http://localhost/integration-hub/docs` | — |
 | **HL7 Gateway** | `http://localhost/hl7/` | — |
 
@@ -289,7 +289,7 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 
 | Service | URL | Default credentials |
 |---|---|---|
-| **OpenMRS O3** (SPA) | `http://localhost/openmrs/spa/` | admin / Admin123 |
+| **OpenMRS O3** (SPA) | `http://localhost/openmrs/spa/` | admin / `ADMIN_PASS` of `.env` |
 | **OpenMRS REST** | `http://localhost/openmrs/ws/rest/v1/` | — |
 | **OpenMRS FHIR** | `http://localhost/openmrs/ws/fhir2/R4/` | — |
 
@@ -459,7 +459,7 @@ curl -X POST http://localhost/simulator/api/generate \
 Use the OpenMRS O3 Registration app at `http://localhost/openmrs/spa/` or the REST API:
 
 ```bash
-curl -u admin:Admin123 -X POST http://localhost/openmrs/ws/rest/v1/patient \
+curl -u "admin:$OPENMRS_PASSWORD" -X POST http://localhost/openmrs/ws/rest/v1/patient \
   -H "Content-Type: application/json" \
   -d '{"person":{"names":[{"givenName":"Jane","familyName":"Doe"}],"birthdate":"1985-03-15","gender":"F"},"identifiers":[{"identifier":"P-001","identifierType":"05a29f94-c0ed-11e2-94be-8c13b969e334","location":"44c3efb0-2583-4c80-a79e-1f756a03c0a1"}]}'
 ```
@@ -488,7 +488,7 @@ Findings are randomly generated for demonstration purposes.
 
 ## Configuration
 
-Copy `.env.example` to `.env`. All variables have safe defaults for local development.
+`opm init` writes `.env`, with generated passwords. `.env.example` describes every variable.
 
 ### Platform
 
@@ -503,9 +503,9 @@ Copy `.env.example` to `.env`. All variables have safe defaults for local develo
 | `POSTGRES_USER` | `orthanc` | PostgreSQL user |
 | `POSTGRES_PASSWORD` | `orthanc` | PostgreSQL password |
 | `ADMIN_USER` | `admin` | Admin dashboard username |
-| `ADMIN_PASS` | `admin123` | Admin dashboard password |
+| `ADMIN_PASS` | none (`admin123` with `opm demo-render`) | Password of the `admin` user: portal, dashboard and applications. Read at first boot only |
 | `KEYCLOAK_ADMIN` | `admin` | Keycloak admin username |
-| `KEYCLOAK_ADMIN_PASSWORD` | `admin` | Keycloak admin password |
+| `KEYCLOAK_ADMIN_PASSWORD` | none, required | Keycloak console password. Read at first boot only |
 | `KEYCLOAK_CLIENT_SECRET` | `openhis-platform-secret` | Keycloak OIDC client secret |
 
 ### Services
