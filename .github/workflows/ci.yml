@@ -215,7 +215,11 @@ jobs:
 
       # Same path as docs/quickstart.md: generated secrets, rendered realm.
       - name: Initialise the platform
-        run: python platform/opm.py init --non-interactive
+        run: |
+          python platform/opm.py init --non-interactive
+          # S2.7 receives the HL7 results itself, in the container of the gateway.
+          sed -i -e 's/^ORU_MLLP_HOST=.*/ORU_MLLP_HOST=127.0.0.1/' \
+                 -e 's/^ORU_MLLP_PORT=.*/ORU_MLLP_PORT=6661/' .env
 
       - name: Start stack with clinical profiles
         run: |

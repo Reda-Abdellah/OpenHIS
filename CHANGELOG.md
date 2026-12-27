@@ -25,6 +25,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 whatever `.env` says: see DEF-076 in the same registry for the command that changes it.
 
 ### Added
+- hl7: each laboratory result validated or corrected in OpenELIS can be sent to another software of the site as an HL7 ORU^R01. Off by default: set `ORU_MLLP_HOST` and `ORU_MLLP_PORT` in `.env`, and read the warning in `.env.example` first. Results wait for the receiver and are sent in order; a refused one can be sent again from the page of the HL7 gateway (DEF-059)
 - integration-hub: subscribes to `identity.user-disabled`, which now carries the `username`, and ends the sessions of that user in OpenMRS and OpenELIS; new audit events `sessions_closed` and `sessions_not_closed` (DEF-075)
 - opm: `opm init --public-url` and `opm set-address` choose the address users type in their browser, `https://<name or IPv4 address>` or `http://localhost`. It is kept in `OPENHIS_PUBLIC_URL`; nginx serves HTTPS itself, with a self-signed certificate if the site has none in `infra/ssl/` (DEF-047)
 - RIS: `POST /api/reports/{id}/addendum` to correct or complete a final report; author, time and text are kept in `report_addenda` and the original text is never rewritten
@@ -38,6 +39,8 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - RIS: `GET /api/orders/counts`, number of orders per status; ai-controller: `GET /api/jobs/stats`, number of jobs per status and average duration. Readable by the same roles as the lists and by the new `platform-counts` role
 
 ### Changed
+- integration-hub: `lab_result.ready` is published as soon as the hub reads a validated result, no longer once OpenMRS accepted it; it is also published without the `emr` profile (DEF-059)
+- integration-hub: `GET /api/context/lab-results/{report_id}` replaces `/api/context/diagnostic-report/{oe_id}`, which only the HL7 gateway used (DEF-059)
 - integration-hub: new audit event `order_rejected`, once for each laboratory order that OpenELIS rejects, for example because no active test has its LOINC code (DEF-060)
 - OpenELIS no longer requires a national number for a patient: OpenMRS gives none (`infra/openelis/SystemConfiguration.properties`, DEF-060)
 - `compose/overrides/mllp-public.yml` is removed: `OPENHIS_MLLP_PORT` in `.env` opens the HL7 port to other computers (DEF-079)

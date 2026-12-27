@@ -45,7 +45,7 @@ CALLS = [
     ("openelis", "get_observations", ({"result": [{"reference": "Observation/o-1"}]},)),
     ("openelis", "get_unit", ("718-7", "HGB")),
     ("openelis", "get_rejected_orders", ()),
-    ("openelis", "get_diagnostic_report", ("dr-1",)),
+    ("openelis", "get_report", ("dr-1",)),
     ("openmrs", "close_sessions", ("alice",)),
     ("openelis", "close_sessions", ("alice",)),
     ("openmrs", "count_resources", ("Patient",)),
@@ -113,7 +113,7 @@ def test_odoo_refused_login_raises(adapters, monkeypatch):
         asyncio.run(adapters["odoo"].upsert_patient(PATIENT))
 
 
-def test_context_read_still_answers_404_when_openelis_is_down(client, upstream):
-    """Documented failure model of /api/context: 404, never 5xx."""
+def test_an_outage_does_not_say_that_a_report_is_gone(client, upstream):
+    """The HL7 gateway tries again after a 503, not after a 404."""
     upstream.route().mock(return_value=httpx.Response(503))
-    assert client.get("/api/context/diagnostic-report/dr-1").status_code == 404
+    assert client.get("/api/context/lab-results/dr-1").status_code == 503

@@ -5,11 +5,10 @@ rule): this surface performs the read through the hub's single adapter
 and writes an audit row. Machine-to-machine; ``admin`` is accepted for
 operator debugging.
 
-``/diagnostic-report/{oe_id}``, for the hl7 gateway's ``lab_result.ready``
-bus handler, which turns it into an outbound ORU^R01. Role ``internal-sync``
-(same pattern as the /api/events ingest gates, T-06). Upstream fetch failures
-surface as 404 (resource unavailable), never 5xx — the caller degrades
-gracefully.
+``/lab-results/{report_id}``, for the hl7 gateway, which sends it to the software
+of the site. Role ``internal-sync`` (same pattern as the /api/events ingest gates,
+T-06). 404: the report is gone. 409: the laboratory is correcting it. 422: it
+cannot be sent as it is, and why. 503: not read, try again.
 
 ``/patients/{openmrs_id}/...``, for the patient portal: one patient's record,
 reduced to what the portal shows. Role ``patient-context``, which opens nothing
@@ -29,9 +28,11 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
 
+from app import lab_results
+from app.concepts import Refused
 from app.config import is_deployed
 from app.db import audit
-from app.delivery import describe
+from app.delivery import NotSupported, describe
 from app.services import openelis, openmrs, ris
 
 log = logging.getLogger("hub.context")
@@ -41,24 +42,30 @@ router = APIRouter(prefix="/api/context", tags=["context"])
 _GATE = [Depends(require_roles("internal-sync", "admin"))]
 
 
-@router.get("/diagnostic-report/{oe_id}", dependencies=_GATE)
-async def get_diagnostic_report(oe_id: str) -> dict:
-    """Resolve an OpenELIS DiagnosticReport by id (audited hub read)."""
-    try:
-        report = await openelis.get_diagnostic_report(oe_id)
-    except (httpx.HTTPError, ValueError) as exc:
-        log.warning("DiagnosticReport/%s unavailable: %s", oe_id, exc)
-        report = None
-    if report is None:
-        raise HTTPException(status_code=404, detail="DiagnosticReport unavailable")
-    await audit.log_event(
-        "context_read", "DiagnosticReport", oe_id, "oe→hub", "ok",
-    )
-    return {"diagnostic_report": report}
-
-
 # The id ends up in upstream searches, where "," and "|" have a meaning.
-OpenMRSId = Annotated[str, Path(pattern="^[A-Za-z0-9-]+$")]
+RecordId = Annotated[str, Path(pattern="^[A-Za-z0-9-]+$")]
+
+
+@router.get("/lab-results/{report_id}", dependencies=_GATE)
+async def get_lab_results(report_id: RecordId) -> dict:
+    """The results of one OpenELIS report and the patient they are about."""
+    row = ("DiagnosticReport", report_id, "oe→hub")
+    try:
+        report = await lab_results.read_report(report_id)
+    except NotSupported as exc:
+        raise HTTPException(409, str(exc))
+    except (Refused, LookupError) as exc:
+        await audit.log_event("context_read_failed", *row, "failed", describe(exc))
+        raise HTTPException(422, str(exc))
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("DiagnosticReport/%s not read: %s", report_id, describe(exc))
+        raise HTTPException(503, describe(exc))
+    if report is None:
+        raise HTTPException(404, "this report is no longer in OpenELIS")
+    await audit.log_event("context_read", *row, "ok")
+    return report
+
+
 PatientReader = Annotated[dict, Depends(require_roles("patient-context", "admin"))]
 
 
@@ -86,7 +93,7 @@ def _name(code: dict) -> str | None:
 
 
 @router.get("/patients/{openmrs_id}/lab-reports")
-async def get_patient_lab_reports(openmrs_id: OpenMRSId, claims: PatientReader) -> dict:
+async def get_patient_lab_reports(openmrs_id: RecordId, claims: PatientReader) -> dict:
     """Final lab reports of one patient, and how many are still preliminary."""
     found = await _read_patient("lab reports", "oe", openmrs_id, claims,
                                 openelis.get_patient_reports(openmrs_id))
@@ -119,7 +126,7 @@ _REPORT_FIELDS = ("status", "impression", "recommendation", "finalized_at")
 
 
 @router.get("/patients/{openmrs_id}/imaging")
-async def get_patient_imaging(openmrs_id: OpenMRSId, claims: PatientReader) -> list[dict]:
+async def get_patient_imaging(openmrs_id: RecordId, claims: PatientReader) -> list[dict]:
     """Completed imaging orders of one patient, with their published report.
     The impression of a corrected report ends with its addenda."""
     orders = await _read_patient("imaging orders", "ris", openmrs_id, claims,

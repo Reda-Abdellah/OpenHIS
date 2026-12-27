@@ -1,7 +1,9 @@
 import datetime
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional
 from database import get_db, row_to_dict, rows_to_list
+from openhis_sdk.auth import require_roles
+import results_out
 
 router = APIRouter(prefix="/api/messages", tags=["messages"])
 
@@ -59,6 +61,14 @@ def get_message(mid: int):
     if not row:
         raise HTTPException(404, "Message not found")
     return row_to_dict(row)
+
+
+@router.post("/{mid}/resend", dependencies=[Depends(require_roles("admin"))])
+def resend(mid: int):
+    """Queue again a laboratory result that ended in error."""
+    if not results_out.requeue(mid):
+        raise HTTPException(409, "Only a laboratory result in error can be sent again")
+    return {"status": "pending"}
 
 
 @router.post("/inbound", status_code=202)
