@@ -40,6 +40,8 @@ clinical environment with real patient data.
 - [ ] Close ports 8082 (OpenELIS) and 8069 (Odoo) in the firewall: they serve
       plain HTTP, and everything is available through nginx
 - [ ] Restrict the Docker network to the hospital intranet / VPN
+- [ ] Give an account on the server to its administrators only: from there, Orthanc
+      answers without a password (nginx protects it from everyone else)
 - [ ] Do not expose Keycloak admin console (port 9000) externally
 - [ ] Enable Postgres `ssl = on` and provide `sslcert`/`sslkey`
 

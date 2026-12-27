@@ -138,7 +138,8 @@
 | DEF-074 | Staff other than `admin` cannot work in OpenMRS and OpenELIS; any Keycloak account can read the laboratory's patients | `FIXED 2026-12-27 — validated on a local stack` | `fix/staff-rights` |
 | DEF-075 | A deactivated user stays signed in to OpenMRS and OpenELIS | `FIXED 2026-12-27 — validated on a local stack` | `fix/close-sessions` |
 | DEF-076 | The Keycloak console opens with `admin` / `admin` when `.env` sets no password (T-23) | `FIXED 2026-12-27 — validated on a local stack` | `fix/admin-password` |
-| DEF-077 | Orthanc does not work with `compose/overrides/production.yml` | `OPEN` | — |
+| DEF-077 | Orthanc does not work with `compose/overrides/production.yml` | `FIXED 2026-12-27 — validated on a local stack` | `fix/orthanc-production` |
+| DEF-078 | `make up` puts Keycloak back in development mode on a site in production | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

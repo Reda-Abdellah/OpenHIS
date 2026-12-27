@@ -67,6 +67,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- DEF-077: `compose/overrides/production.yml` no longer stops Orthanc. `infra/orthanc/orthanc.production.json`, whose password no service could send, is removed
 - **Security** — DEF-076: the Keycloak console no longer opens with `admin` / `admin` when `.env` sets no password. **Existing sites:** see the note above
 - DEF-075: disabling a user in the dashboard ends the sessions open in OpenMRS and OpenELIS at once; the user could go on working there. **Existing sites:** `make up` recreates both applications
 - **Security** — DEF-074: any Keycloak account, even a `patient`, could sign in to OpenELIS and read every patient. OpenELIS now lets in `admin`, `lab-tech` and `clinician` only
