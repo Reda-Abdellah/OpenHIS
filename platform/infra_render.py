@@ -13,6 +13,7 @@ nginx/nginx.conf.j2 is deliberately excluded — it is profile-driven and
 rendered by nginx_gen.py instead.
 """
 import re
+import sys
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -75,6 +76,22 @@ def public_url(value: Optional[str]) -> str:
             "address only, without a port or a path."
         )
     return url
+
+
+def keep_private(path: Path) -> None:
+    """
+    Close *path*, a file or a folder that holds secrets, to the other accounts of the server.
+
+    Rights that already leave them out are kept: a site may share the platform with a group.
+    """
+    mode = path.stat().st_mode
+    if not mode & 0o007:
+        return
+    try:
+        path.chmod(mode & 0o700)
+    except PermissionError:
+        print(f"  WARNING: every account of this server can read the passwords in {path}. "
+              f"Only its owner can change that, with `chmod o= {path}`.", file=sys.stderr)
 
 
 def _jinja_env() -> Environment:
@@ -146,6 +163,8 @@ def render_templates(
         target = (target_root / template.relative_to(infra_dir)).with_suffix("")
         if write:
             target.parent.mkdir(parents=True, exist_ok=True)
+            # The folder and not the file: a container reads the file with an account of its own.
+            keep_private(target.parent)
             target.write_text(rendered)
         outputs.append(target)
     return outputs

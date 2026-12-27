@@ -74,6 +74,10 @@ above covers what *you* still have to do per deployment:
   values. The rendered realm is gitignored: fresh clones must run
   `opm init` (or `opm demo-render` for throwaway dev values) before the
   first `make up`.
+- **The passwords are closed to the other accounts of the server** — `opm`
+  gives `.env` to its owner only, and closes the folders of the files it
+  renders with secrets. To share them with a group of administrators, use
+  `chmod 640 .env` and `chmod 750` on the folders: `opm` keeps these rights.
 - **Keycloak runs in production mode** — on every installation. nginx serves the
   HTTPS; Keycloak is reachable over HTTP inside the Docker network only.
 - **No default password for the Keycloak console** — Compose refuses to start

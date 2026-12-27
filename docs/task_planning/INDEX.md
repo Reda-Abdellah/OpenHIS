@@ -141,6 +141,7 @@
 | DEF-077 | Orthanc does not work with `compose/overrides/production.yml` | `FIXED 2026-12-27 — validated on a local stack` | `fix/orthanc-production` |
 | DEF-078 | `make up` puts Keycloak back in development mode on a site in production | `FIXED 2026-12-27 — validated on a local stack` | `fix/keep-production` |
 | DEF-079 | `make up` closes the HL7 port opened with `compose/overrides/mllp-public.yml` | `FIXED 2026-12-27 — validated on a local stack` | `fix/keep-hl7-port` |
+| DEF-080 | Every account of the server can read the passwords in `.env` and in the rendered Keycloak realm | `FIXED 2026-12-27 — validated on a local stack` | `fix/env-rights` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
