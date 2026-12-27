@@ -70,6 +70,7 @@ RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
            "subject": {"reference": "Patient/oe-9"},
            "basedOn": [{"reference": "ServiceRequest/LAB-1"}],
            "result": [{"reference": "Observation/obs-1"}]}
+HB = "HGB(Whole Blood)"     # the name OpenELIS gives to the test 718-7
 
 
 class World:
@@ -87,7 +88,17 @@ class World:
         self.stored: dict[str, dict] = {}      # orders put in this store
         self.tasks: dict[str, dict] = {}       # what makes OpenELIS import them
         self.practitioners: dict[str, dict] = {}
+        self.oe_reports = {RESULT["id"]: RESULT}
+        self.results: dict[str, dict] = {}     # Observations, one per id: their last version
+        self.catalog = [("718-7", HB, "g/dl")]
         self.reports: list[dict] = []          # DiagnosticReports created in OpenMRS
+        self.values: dict[str, dict] = {}      # Observations created there and not deleted
+        # Of its REST API, by LOINC code; "decimals" is not in its answer.
+        self.concepts = {"718-7": [{
+            "uuid": "21".ljust(36, "A"), "units": "g/dL", "datatype": {"name": "Numeric"},
+            "mappings": [{"conceptMapType": {"name": "BROADER-THAN"},
+                          "conceptReferenceTerm": {"code": "718-7"}}], "decimals": True}]}
+        self.broken = None                     # a type of resource that OpenMRS fails to create
         self.status = 503
         self.body = None        # JSON that comes with the status above
         self.now = 1_800_000_000.0
@@ -97,6 +108,7 @@ class World:
         self.providers = {"pr-1": {"resourceType": "Practitioner", "id": "pr-1"}}
         self.page = 100
         self.add_order("ORDER-1")
+        self.validate("7.9")
         router.route(host="openmrs-hub-test").mock(side_effect=self._openmrs)
         router.route(host="openelis-hub-test").mock(side_effect=self._openelis)
         router.route(host="oe-fhir-store").mock(side_effect=self._store)
@@ -127,6 +139,46 @@ class World:
             "urgency": "ROUTINE", "laterality": None, "clinicalHistory": None,
             "instructions": None, "commentToFulfiller": None,
             "concept": {"display": name, "conceptClass": {"name": concept_class}}, **details}
+
+    def validate(self, value, oid="obs-1", status="final", code="718-7", name=HB, unit=None):
+        """The laboratory validates a result, or corrects it: the Observation gets
+        a new version and its report does not change. A numeric result has a unit,
+        a text has none: it is in the catalogue only."""
+        version = int(self.results[oid]["meta"]["versionId"]) + 1 if oid in self.results else 1
+        kind = {str: "valueString", dict: "valueCodeableConcept"}.get(type(value), "valueQuantity")
+        self.results[oid] = {
+            "resourceType": "Observation", "id": oid, "status": status,
+            "meta": {"versionId": str(version), "lastUpdated": datetime.fromtimestamp(
+                self.now, timezone.utc).isoformat(timespec="milliseconds")},
+            "code": {"coding": [{"system": "http://loinc.org", "code": code, "display": name}]},
+            "subject": {"reference": "Patient/oe-9"},
+            "effectiveDateTime": "2026-12-27T00:00:00+00:00",
+            kind: {"value": value, "unit": unit} if kind == "valueQuantity" else value}
+
+    def shown(self):
+        """What the clinician reads in OpenMRS, in the unit of the concept."""
+        units = {c["uuid"]: c["units"] for cs in self.concepts.values() for c in cs}
+        return [(v["valueQuantity"]["value"] if "valueQuantity" in v else v["valueString"],
+                 units[v["code"]["coding"][0]["code"]]) for v in self.values.values()]
+
+    def _search_results(self, req):
+        params = dict(req.url.params)
+        if "_id" in params:
+            return self._bundle(*(self.results[i] for i in params["_id"].split(",")))
+        start = int(params.pop("_getpagesoffset", 0))
+        since = params["_getpages"] if "_getpages" in params else \
+            params.get("_lastUpdated", "ge2000-01-01T00:00:00Z").removeprefix("ge")
+        found = sorted((o for o in self.results.values() if o["status"] == "final"
+                        and datetime.fromisoformat(o["meta"]["lastUpdated"])
+                        >= datetime.fromisoformat(since)), key=lambda o: o["meta"]["lastUpdated"])
+        page = found[start:start + self.page]
+        about = [r for r in self.oe_reports.values()
+                 if any(ref["reference"].endswith(f"/{o['id']}") for o in page for ref in r["result"])]
+        links = [{"relation": "next", "url": "http://localhost/oe-fhir-store/fhir?" + str(
+            httpx.QueryParams(_getpages=since, _getpagesoffset=start + self.page))}]
+        return httpx.Response(200, json={
+            "link": links if found[start + self.page:] else [],
+            "entry": [{"resource": r} for r in (*page, *about)]})
 
     def _search_orders(self, req):
         """The search of OpenMRS: few parameters, no sorting, and links that
@@ -162,6 +214,16 @@ class World:
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
             if kind in ("ServiceRequest", "R4"):
                 return self._search_orders(req)
+            if kind == "concept":
+                assert req.url.params["source"] == "LOINC"
+                return httpx.Response(200, json={
+                    "results": self.concepts.get(req.url.params["code"], [])})
+            if parent == "DiagnosticReport":
+                report = next(r for r in self.reports if r["id"] == kind)
+                refs = [r for r in report.get("result", [])
+                        if r["reference"].split("/")[1] in self.values]
+                return httpx.Response(200, json={
+                    "id": kind, "status": report["status"], **({"result": refs} if refs else {})})
             one = {"Patient": {self.patient["id"]: self.patient, "PAT-9": {"id": "PAT-9"}},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
                    "Practitioner": self.providers,
@@ -171,10 +233,43 @@ class World:
             return httpx.Response(self.status, json=self.body)
         if kind == "DiagnosticReport" and "basedOn" in json.loads(req.content):
             return httpx.Response(400)     # it does not have the request of OpenELIS
+        if self.broken in (kind, parent):
+            return httpx.Response(503)
+        if req.method == "DELETE":
+            del self.values[kind]
+            return httpx.Response(200, json={})
+        resource = json.loads(req.content)
+        if refusal := self._refusal(resource):
+            return httpx.Response(422, json={"resourceType": "OperationOutcome", "issue": [
+                {"severity": "error", "diagnostics": f"'x' failed to validate with reason: {refusal}"}]})
+        if req.method == "PUT":
+            [report] = [r for r in self.reports if r["id"] == kind]
+            report.clear()
+            report.update(resource)
+            return httpx.Response(200, json=resource)
         self.writes.append(f"openmrs:{kind}")
+        resource["id"] = f"omrs-{len(self.writes)}"
         if kind == "DiagnosticReport":
-            self.reports.append(json.loads(req.content))
-        return httpx.Response(201, json={})
+            self.reports.append(resource)
+        elif kind == "Observation":
+            self.values[resource["id"]] = resource
+        return httpx.Response(201, json=resource)
+
+    def _refusal(self, resource):
+        """The rules of OpenMRS that matter here."""
+        coding = resource.get("code", {}).get("coding", [{}])
+        if resource["resourceType"] == "DiagnosticReport":
+            known = [c for c in coding if c.get("system") == "http://loinc.org"
+                     and c.get("code") in self.concepts]
+            return None if known or "subject" not in resource else "diagnosticReport.error.codeRequired"
+        if resource["resourceType"] != "Observation" or not coding[0]:
+            return None
+        [held] = [c for cs in self.concepts.values() for c in cs if c["uuid"] == coding[0]["code"]]
+        expected = {"Numeric": "valueQuantity", "Text": "valueString"}[held["datatype"]["name"]]
+        if expected not in resource:
+            return "valueNumeric: Cannot be empty or null"
+        if not held["decimals"] and resource["valueQuantity"]["value"] % 1:
+            return "valueNumeric: Assigning decimal value is not allowed"
 
     def _close(self, app, username, up):
         if not up:
@@ -189,6 +284,11 @@ class World:
                                self.up["openelis"])
         if not self.up["openelis"]:
             return httpx.Response(self.status)
+        if req.url.path == "/OpenELIS-Global/rest/TestCatalog":
+            return httpx.Response(200, json={"testCatalogList": [
+                {"localization": {"english": "A test without a code"}, "uom": "g/l"},
+                *({"loinc": code, "localization": {"english": name}, "uom": unit}
+                  for code, name, unit in self.catalog)]})
         if req.method == "GET":
             return self._bundle()
         kind = req.url.path.split("/")[-1]
@@ -232,7 +332,9 @@ class World:
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in self.oe_patients
                                   if {"system": system, "value": value} in p["identifier"]))
-        return self._bundle(RESULT)
+        if kind == "DiagnosticReport":
+            return self._bundle(*self.oe_reports.values())
+        return self._search_results(req)       # "fhir" is the next page of a search
 
     # Odoo's XML-RPC proxy
     def authenticate(self, *_):

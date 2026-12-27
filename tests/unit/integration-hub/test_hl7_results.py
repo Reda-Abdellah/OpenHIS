@@ -110,6 +110,7 @@ class Openmrs:
 
 @pytest.fixture
 def openmrs(world, keycloak):
+    world.results.clear()      # those of OpenELIS go to OpenMRS too
     return Openmrs(keycloak)
 
 

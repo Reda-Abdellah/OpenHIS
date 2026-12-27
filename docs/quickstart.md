@@ -275,6 +275,17 @@ pour un hôpital. Avant toute donnée patient réelle :
    code. Complétez les autres dans OpenELIS : *Admin → Test Management → Modify
    tests*.
 
+   Au retour, le résultat s'affiche dans OpenMRS si son dictionnaire a un concept
+   avec ce code LOINC, la même unité et, pour un nombre à virgule, les décimales
+   autorisées. Dans le dictionnaire fourni, c'est le cas de l'hémoglobine ; le VGM,
+   les lymphocytes (%) et les monocytes (%) n'y acceptent que des nombres entiers,
+   et les autres analyses chiffrées n'ont pas de concept. Le journal d'audit dit
+   pour chaque résultat ce qui manque (`result_route_failed`,
+   `value_route_failed`). Complétez le dictionnaire dans OpenMRS, puis appelez
+   `POST /integration-hub/api/atomfeed/trigger` : les résultats refusés repartent.
+   Les réponses choisies dans une liste (positif, négatif…) ne passent pas : elles
+   se lisent dans OpenELIS.
+
 4. **Dérouler la checklist de sécurité** —
    [`docs/explaining_the_project/security.md`](explaining_the_project/security.md) :
    secrets, durcissement Keycloak, MLLP/HL7, Redis, TLS/réseau, sauvegardes.

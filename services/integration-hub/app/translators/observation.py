@@ -79,8 +79,7 @@ def to_fhir_observation_from_hl7(obx: dict, observed_at: str, patient_fhir_id: s
     pattern = _PLAIN_NUMBER.get(obx["value_type"])
     number = pattern.fullmatch(obx["value"].strip()) if pattern else None
     if number:
-        digits = number[1]
-        observation["valueQuantity"] = {"value": float(digits) if "." in digits else int(digits)}
+        observation["valueQuantity"] = {"value": _to_number(number[1])}
         if obx["unit"]:
             observation["valueQuantity"]["unit"] = obx["unit"]
     elif obx["value_type"] == "SN":
@@ -94,6 +93,16 @@ def to_fhir_observation_from_hl7(obx: dict, observed_at: str, patient_fhir_id: s
     if obx["reference_range"]:
         observation["referenceRange"] = [{"text": obx["reference_range"]}]
     return observation
+
+
+def _to_number(digits: str) -> float | int:
+    return float(digits) if "." in digits else int(digits)
+
+
+def plain_number(text: str) -> float | int | None:
+    """The number that a result kept as text is. None for <10, 7,9 or a word."""
+    found = _PLAIN_NUMBER["NM"].fullmatch(text)
+    return _to_number(found[1]) if found else None
 
 
 def _coding_system(hl7_id: str) -> str:

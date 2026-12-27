@@ -2,7 +2,7 @@
 OpenMRS client — FHIR R4 access.
 
 Fetches patients and ServiceRequests from OpenMRS FHIR R4, and writes
-DiagnosticReports back to OpenMRS.
+DiagnosticReports and Observations back to OpenMRS.
 
 Every function except health_check() raises when the call failed (adapter
 contract §6): an empty list or None means OpenMRS answered and had nothing.
@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Optional
 import httpx
 from app.config import OPENMRS_URL
-from app.services import created_id
+from app.services import created_id, next_page
 from app.token import get_service_token
 
 log = logging.getLogger("hub.openmrs")
@@ -73,11 +73,7 @@ async def get_service_requests(since: float) -> list[dict]:
             r.raise_for_status()
             bundle = r.json()
             orders += [e["resource"] for e in bundle.get("entry", [])]
-            # The link starts with the public address of the site, which may not
-            # lead anywhere from here.
-            following = next((link["url"] for link in bundle.get("link", [])
-                              if link["relation"] == "next"), "")
-            url, params = _FHIR, dict(httpx.URL(following).params)
+            url, params = _FHIR, next_page(bundle)
     return orders
 
 
@@ -101,12 +97,6 @@ async def get_order(order_uuid: str) -> dict:
                         headers=hdrs)
         r.raise_for_status()
         return r.json()
-
-
-async def post_diagnostic_report(report: dict) -> bool:
-    """Write a completed DiagnosticReport back to OpenMRS FHIR."""
-    await post_resource(report)
-    return True
 
 
 async def post_resource(resource: dict) -> str:

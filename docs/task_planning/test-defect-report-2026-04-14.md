@@ -1102,7 +1102,7 @@ retried, never guessed.
 - Reports already filed without a patient stay so in OpenMRS.
 - `lab_result.ready` still carries the ids of OpenELIS, `subject` included: its
   subscribers read the report back there.
-- OpenMRS keeps the name, status and date of the report, not its values: DEF-085.
+- The report has the name and status of the test. Its value is an Observation: DEF-085.
 - The reports of this validation were made by hand. OpenMRS refused the real ones:
   DEF-084.
 - OpenMRS refuses (422) a report whose code is not in its dictionary.
@@ -2043,14 +2043,41 @@ e2e S2.7 validates a real result.
 
 ---
 
-### DEF-085 — The values of the laboratory results do not reach OpenMRS  *(OPEN)*
+### DEF-085 — The values of the laboratory results do not reach OpenMRS  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected service:** `services/integration-hub/`
+**Affected:** `services/integration-hub/app/worker.py`, `app/services/openelis.py`
 **Symptom:** the clinician sees in OpenMRS that a haemoglobin is final, not that it is 7.9 g/dL.
 **Root cause:** the values are in Observations of the FHIR store of OpenELIS, that the report only
 refers to. OpenMRS drops these references. For HL7 results, the hub already writes the Observations
 in OpenMRS (DEF-044).
-**To know:** OpenELIS gives a numeric result as text (`valueString`), without a unit.
+A corrected result did not arrive either: OpenELIS writes a new version of the Observation and leaves
+the report as it was, and the hub only looked for new reports.
+**Fix:** `app/lab_results.py` files each value as an Observation linked to its report, with the rules
+of DEF-044 (now in `app/concepts.py`): one concept with the LOINC code, the same unit, never a
+converted or rounded number. OpenELIS keeps most results as text, without their unit (the whole blood
+count): the hub reads it in the catalogue of OpenELIS, by LOINC code and name, because two tests share
+a code with different units. A correction is sent once validated. It replaces the previous value, and
+the report becomes `amended`. If OpenMRS cannot hold it, the previous value is removed all the same.
+**When OpenMRS cannot hold a value:** its report is filed without it and the audit log says why
+(`value_route_failed`). After five retries it waits for `POST /integration-hub/api/atomfeed/trigger`,
+once the site has completed its dictionary.
+**To know:**
+- With the dictionary shipped with OpenMRS, haemoglobin works. MCV, lymphocytes (%) and monocytes (%)
+  have a concept that refuses decimals. The other numeric tests that have a LOINC code in OpenELIS
+  have no concept: OpenMRS refuses the report too (`result_route_failed`). The site decides what to
+  add: it is its dictionary.
+- A coded result (positive, negative…) is not sent: `not_supported`, once. OpenMRS has its own answers,
+  and no code common to both says which one it is.
+- OpenMRS computes the flag (low, high) from the ranges of its concept, not from those of OpenELIS.
+- OpenELIS dates a result by the day: OpenMRS shows midnight UTC.
+- While the laboratory corrects a result, the previous value stays in OpenMRS until the validation.
+- The value is not linked to its order. OpenMRS accepts `basedOn` only if the reference has a `type`;
+  without it, it answers 500.
+- Existing sites: the results of the last 7 days are sent. A report that the hub had sent before, with
+  the code of DEF-084, is then there twice, once without its value.
+
+**Tests:** `tests/unit/integration-hub/test_result_routing.py`; e2e S2.6 and S2.7, which now corrects
+the result. In Chrome, the results page of the patient shows the value, then only the corrected one.
 
 ---
 
@@ -2061,6 +2088,19 @@ in OpenMRS (DEF-044).
 compare the name and the birth date.
 **Root cause:** the identifiers of OpenMRS have no `system`, which OpenELIS wants, so the hub leaves
 them out (DEF-043). OpenELIS has a field for such a number (`pat_subjectNumber`).
+
+---
+
+### DEF-087 — Laboratory results are lost when many are validated at once  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `services/integration-hub/app/services/openelis.py`
+**Symptom:** none. Some results never reach OpenMRS, and nothing says so.
+**Root cause:** each cycle read the 50 latest reports. A blood count makes 15 of them: with four
+validated in the same minute, or during a stop of the hub, the oldest were never read.
+**Verified:** of 60 reports written at once, the query of the hub returned 50.
+**Fix:** the hub reads every result since the last one that it saw, as it does for orders (DEF-052).
+**Tests:** `test_result_routing.py`; on a local stack, 120 results written at once were all in OpenMRS
+30 seconds later, once each.
 
 ---
 
