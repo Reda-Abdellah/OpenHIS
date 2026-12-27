@@ -378,3 +378,19 @@ def test_restore_requires_valid_backup_dir(tmp_path: Path) -> None:
     proc = _run_script(RESTORE_SH, "--dry-run", str(empty))
     assert proc.returncode != 0
     assert "manifest.json" in proc.stdout + proc.stderr
+
+
+# ── Realm export of a cold backup (DEF-090) ──────────────────────────────────
+
+def test_a_cold_backup_exports_the_realm_before_it_stops_keycloak(tmp_path: Path) -> None:
+    docker_that_stops = f"""#!/bin/sh
+case "$*" in
+    *" down") touch "{tmp_path}/down" ;;
+    *"ps -q"*|*"ps --"*|*" ps "*) [ -e "{tmp_path}/down" ] || echo keycloak ;;
+    *"kc.sh export"*) [ ! -e "{tmp_path}/down" ] && touch "{tmp_path}/exported" ;;
+esac
+"""
+    proc = _backup_with(docker_that_stops, tmp_path, "--cold", "--keycloak-export")
+    assert proc.returncode == 0, proc.stderr
+    assert "skipping realm export" not in proc.stderr + proc.stdout
+    assert (tmp_path / "exported").exists() and (tmp_path / "down").exists()
