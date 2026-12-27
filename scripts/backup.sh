@@ -111,7 +111,8 @@ MODE=hot; (( COLD )) && MODE=cold
 # Databases hosted on the shared postgres service (kept in sync with
 # compose/base.yml POSTGRES_DB + infra/postgres/init-databases.sh — the
 # offline unit test cross-checks this list against those files).
-CORE_PG_DATABASES=(orthanc mpi ehr hapi_fhir)
+# hapi_fhir is first: see the hot backup below.
+CORE_PG_DATABASES=(hapi_fhir orthanc mpi ehr)
 
 # ── Execution wrappers (--dry-run prints the exact command, runs nothing) ────
 note() { printf '# %s\n' "$*"; }
@@ -169,14 +170,14 @@ backup_postgres_core() {
         warn "postgres is not running — skipping shared-postgres dumps"
         return 0
     fi
-    # shellcheck disable=SC2016  # $POSTGRES_USER expands inside the container
-    run_to "${OUT_ABS}/db/postgres/globals.sql" \
-        "${COMPOSE[@]}" exec -T postgres sh -c 'exec pg_dumpall --globals-only -U "$POSTGRES_USER"'
     local db
     for db in "${CORE_PG_DATABASES[@]}"; do
         run_to "${OUT_ABS}/db/postgres/${db}.dump" \
             "${COMPOSE[@]}" exec -T postgres sh -c "exec pg_dump -Fc -U \"\$POSTGRES_USER\" ${db}"
     done
+    # shellcheck disable=SC2016  # $POSTGRES_USER expands inside the container
+    run_to "${OUT_ABS}/db/postgres/globals.sql" \
+        "${COMPOSE[@]}" exec -T postgres sh -c 'exec pg_dumpall --globals-only -U "$POSTGRES_USER"'
 }
 
 backup_openelis_db() {
@@ -333,11 +334,26 @@ if (( COLD )); then
     backup_volume hl7-data volumes
     backup_volume hub-audit volumes
 else
-    backup_postgres_core
+    # What the hub has already sent comes first: after a restore it sends again
+    # what the other copies may have, and never skips what they do not have.
     backup_redis
+    backup_sqlite hub-audit hub-audit.db
+    # OpenELIS writes a patient in its own database and in the FHIR store
+    # (hapi_fhir). A dump is the state at its start: these two start together,
+    # or a patient registered in between would be in one of them only.
+    openelis_dump=""
+    if profile_active laboratory; then
+        if (( DRY_RUN )); then
+            backup_openelis_db
+        else
+            backup_openelis_db &
+            openelis_dump=$!
+        fi
+    fi
+    backup_postgres_core
+    [[ -z "$openelis_dump" ]] || wait "$openelis_dump"
     backup_sqlite admin-data admin.db
     backup_sqlite hl7-data hl7.db
-    backup_sqlite hub-audit hub-audit.db
 fi
 
 # ── emr: OpenMRS (MySQL + app data) ───────────────────────────────────────────
@@ -354,8 +370,6 @@ fi
 if profile_active laboratory; then
     if (( COLD )); then
         backup_volume openelis-pg cold
-    else
-        backup_openelis_db
     fi
     if (( SKIP_REBUILDABLE )); then
         note "openelis-lucene skipped (--skip-rebuildable: OpenELIS rebuilds the index)"
