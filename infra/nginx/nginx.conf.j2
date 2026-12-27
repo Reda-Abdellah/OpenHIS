@@ -336,8 +336,8 @@ http {
         }
 
         location /orthanc/ {
-            # Orthanc itself has AuthenticationEnabled=false in dev: this
-            # gate is the ONLY auth layer in front of the DICOM store.
+            # Orthanc itself has AuthenticationEnabled=false: this gate is the
+            # ONLY auth layer in front of the DICOM store.
             auth_request       /_auth/radiologist;
             # NB: $remote_user is an nginx built-in (Basic auth) — a custom
             # name is required or nginx fails with "duplicate variable".
