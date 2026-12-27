@@ -197,6 +197,13 @@ def test_openelis_admin_gets_the_password_the_hub_uses():
     assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
 
 
+def test_admin_gets_the_odoo_password_the_hub_uses():
+    """Without it, the Odoo account of a deactivated user stays open (DEF-066)."""
+    passwords = {_base_service(name)["environment"]["ODOO_ADMIN_PASS"]
+                 for name in ("admin", "integration-hub")}
+    assert passwords == {"${ODOO_ADMIN_PASS:-admin}"}
+
+
 def test_openelis_results_survive_a_restart():
     """DEF-053: in memory, a restart left patients with no result, and no warning."""
     store = _profile_service("laboratory", "oe-fhir-store")

@@ -127,13 +127,14 @@
 | DEF-063 | OpenELIS shows `{"success":true}` after a Keycloak sign-in | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-064 | OpenELIS is reported healthy when it is dead | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-065 | No patient ever reaches Odoo (unknown field `patient_rank`) | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
-| DEF-066 | Staff who sign in to Odoo with Keycloak do not get into Odoo | `OPEN` | — |
+| DEF-066 | Staff who sign in to Odoo with Keycloak do not get into Odoo; anyone else can create an account | `FIXED 2026-12-27 — validated on a local stack` | `fix/odoo-access` |
 | DEF-067 | Odoo is left without its set-up on a slow machine | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-068 | The DICOM viewer says "No studies available" when the portal session is over | `FIXED 2026-12-26 — validated on a local full stack` | `fix/image-session` |
 | DEF-069 | A patient without a sex never reaches OpenELIS | `FIXED 2026-12-26 — validated on a local full stack` | `fix/openelis-patient-without-sex` |
 | DEF-070 | RIS, MPI and admin sign the user out after 5 minutes; a report being written is lost | `FIXED 2026-12-26 — validated on a local full stack` | `fix/staff-page-session` |
 | DEF-071 | Keycloak is always reported healthy | `FIXED 2026-12-26 — validated on a local full stack` | `fix/keycloak-health-check` |
 | DEF-072 | The smoke and e2e jobs of CI never test the platform | `FIXED 2026-12-26 — both jobs pass on GitHub` | `fix/ci-e2e-job` |
+| DEF-073 | The admin dashboard cannot create a user | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

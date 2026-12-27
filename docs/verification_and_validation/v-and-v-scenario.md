@@ -1,7 +1,7 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.5 · **Last updated:** 2026-12-26
-**Scope:** `base` + `emr` + `laboratory` + `imaging` + `analytics` profiles
+**Version:** 2.6 · **Last updated:** 2026-12-27
+**Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
 > pytest file under [`tests/e2e/`](../../tests/e2e/). Running `make e2e`
@@ -198,6 +198,10 @@ of the DICOM store) · browser sign-in on the public address
 | S4.12 | Sign in to OpenMRS as `admin`, on the public address | `authenticated: true`; self-skips without the `emr` profile | 404 on `/openmrs/oauth2login` (DEF-061) or a redirect to another address |
 | S4.13 | Sign in to OpenELIS as `admin`, on the public address | `authenticated: true`; self-skips without the `laboratory` profile | A redirect to another address (DEF-047) |
 | S4.14 | `GET http://<public host>/admin/?a=1` on a site with an `https://` address | 301 to the same page in `https://`; self-skips on `http://localhost` | 200 (passwords would travel unencrypted) |
+| S4.15 | Sign in to Odoo as `admin`, `pharmacist`, `clinician` and `patient` | Rights of Odoo's administrator for the first, of an Inventory user for the second; "no access to Odoo" for the others; self-skips without the `erp` profile, like the next three | Everybody is sent to the portal (DEF-066), or a `clinician` or a `patient` is let in (**critical**) |
+| S4.16 | Take the `admin` role away from an Odoo user who signs in again, then give the `pharmacist` role | Refused, and the session opened before is over; then the rights of an Inventory user only | The user keeps administration rights (**critical**) |
+| S4.17 | `GET /web/signup` | 404 | 200 (anyone can create an Odoo account — **critical**) |
+| S4.18 | Deactivate a user who is signed in to Odoo with `DELETE /admin/api/identity/users/{id}` | The Odoo session is over | It stays open: see the WARNING in the log of the admin service |
 
 ---
 
