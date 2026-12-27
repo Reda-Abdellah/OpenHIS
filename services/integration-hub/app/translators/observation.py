@@ -1,34 +1,42 @@
-import datetime, json, re
+import datetime, re
 from urllib.parse import quote
 
-def to_fhir_observations_from_ai(job: dict) -> list:
-    """Convert AI controller job result_summary → list of FHIR Observations."""
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-    summary = job.get("result_summary")
-    if isinstance(summary, str):
-        try:
-            summary = json.loads(summary)
-        except Exception:
-            return []
-    if not summary:
-        return []
-    observations = []
-    for i, finding in enumerate(summary.get("findings", [])):
-        observations.append({
-            "resourceType": "Observation",
-            "id": f"ai-{job['id'][:8]}-{i}",
-            "status": "preliminary",
-            "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category",
-                                       "code": "imaging"}]}],
-            "code": {"text": f"AI Finding: {finding.get('type', 'finding')}"},
-            "subject": {"reference": f"Patient/{job.get('patient_id', 'unknown')}"},
-            "issued": now,
-            "valueString": finding.get("description"),
-            "interpretation": [{"text": finding.get("severity", "unknown")}],
-            "bodySite": {"text": finding.get("location")},
-            "note": [{"text": f"Pipeline: {job.get('pipeline_id')} | Modality: {job.get('modality')}"}],
-        })
-    return observations
+from app.translators.diagnostic_report import RADIOLOGY_RESULTS
+
+
+def to_fhir_observation_from_ai(job: dict, patient_fhir_id: str) -> dict:
+    """Convert a job of the AI controller → FHIR Observation.
+
+    One text, whose first line says what it is: not every screen shows the status.
+    Raises ValueError when the pipeline gave neither an impression nor a finding.
+    """
+    summary = job["result_summary"]
+    content = [summary["impression"]] if summary["impression"] else []
+    content += [_finding(f) for f in summary["findings"]]
+    if not content:
+        raise ValueError("the pipeline gave neither an impression nor a finding")
+    return {
+        "resourceType": "Observation",
+        "status": "preliminary",
+        "code": {"coding": [RADIOLOGY_RESULTS], "text": "AI result"},
+        "subject": {"reference": f"Patient/{patient_fhir_id}"},
+        "effectiveDateTime": job["finished_at"],
+        "valueString": "\n".join([
+            "AI RESULT - NOT REVIEWED BY A RADIOLOGIST",
+            f"Pipeline: {job['pipeline_name']} {summary['pipeline_version']}",
+            f"Images: {job['modality']} {job['body_part']}, study {job['study_uid']}",
+            "", *content]),
+    }
+
+
+def _finding(finding: dict | str) -> str:
+    if isinstance(finding, str):
+        return f"- {finding}"
+    details = [finding[k] for k in ("location", "severity") if finding.get(k)]
+    if finding.get("confidence") is not None:
+        details.append(f"confidence {finding['confidence']:.0%}")
+    name = finding.get("description") or finding.get("type")
+    return f"- {name} ({', '.join(details)})" if details else f"- {name}"
 
 
 # HL7 table 0085. OpenMRS only knows preliminary, final and amended, and stores

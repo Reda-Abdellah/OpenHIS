@@ -145,7 +145,13 @@ services:
       POC_XRAY_IMAGE: openhis/poc-xray:latest
       POC_CT_IMAGE: openhis/poc-ct:latest
       FHIR_BRIDGE_URL: http://integration-hub:8012
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       KEYCLOAK_URL: http://keycloak:8080/keycloak
+      KEYCLOAK_REALM: openhis
+      KEYCLOAK_AUDIENCE: openhis-platform
+      KEYCLOAK_TOKEN_URL: http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/token
+      KEYCLOAK_CLIENT_ID: ai-controller-sa
+      KEYCLOAK_CLIENT_SECRET: ${AI_CONTROLLER_KC_CLIENT_SECRET:-ai-controller-sa-secret}
       # Container hardening: only these images may be spawned as pipeline
       # containers, each with hard mem/cpu/pids limits (see runner.py).
       # Default covers all four seeded pipelines, incl. the bus-triggered

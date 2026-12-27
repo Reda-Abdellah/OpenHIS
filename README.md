@@ -476,14 +476,16 @@ Two proof-of-concept pipelines run as isolated Docker containers spawned by the 
 | `poc-xray` | CR, DX | Findings JSON + overlay DICOM |
 | `poc-ct` | CT | Findings JSON + segmentation mask DICOM |
 
-Findings are randomly generated for demonstration purposes.
+Findings are randomly generated for demonstration purposes: they stay in the page of the AI Controller.
 
 ### Adding a new pipeline
 
-1. Create `pipelines/<name>/Dockerfile` + `run.py` (reads `$JOB_ID`, writes `result.json`)
-2. Add a build entry to `compose/profiles/imaging.yml`
-3. Register: `POST /ai-controller/api/pipelines`
+1. Create `pipelines/<name>/Dockerfile` + `run.py`, which reads `/data/jobs/$JOB_ID/input/` and writes `/data/jobs/$JOB_ID/output/result.json`:
+   `normal` and `critical` (true or false), `impression` (text) and `findings` (list of `description`, `location`, `severity`, `confidence` from 0 to 1)
+2. Add a build entry to `compose/profiles/imaging.yml`, and the image to `POC_ALLOWED_IMAGES` in `.env`
+3. Register: `POST /ai-controller/api/pipelines`, with an id that does not start with `poc-`: these are the demonstrations
 4. Add trigger rule: `POST /ai-controller/api/rules`
+5. To write the results in the record of the patient, switch on **To OpenMRS** in the *Pipelines* page (imaging pipelines only, off by default). Each result is filed as a preliminary observation that starts with "AI RESULT - NOT REVIEWED BY A RADIOLOGIST". The FHIR API gives it, but the standard pages of the patient chart do not show it: see DEF-041 in the [defect registry](docs/task_planning/test-defect-report-2026-04-14.md)
 
 ---
 

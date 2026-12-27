@@ -64,7 +64,7 @@ def test_a_site_without_openmrs(world, start, monkeypatch):
     for _ in range(2):
         hub.poll()
     assert hub.published == [
-        ("lab_result.ready", {"oe_id": "LAB-1", "subject": "Patient/oe-9"})]
+        ("lab_result.ready", {"oe_id": "LAB-1", "subject": "Patient/oe-9", "version": "obs-1/1"})]
     assert hub.rows(status="failed") == []
     assert read(hub).json()["patient"]["mrn"] == "M-1"
 

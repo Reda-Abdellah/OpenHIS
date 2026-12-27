@@ -297,7 +297,7 @@ async function renderPipelines(){
     _pipelines = await api('/api/pipelines');
     el.innerHTML=`
 <div class="tbl-wrap"><table>
-  <thead><tr><th>Name</th><th>Source</th><th>Docker Image</th><th>Version</th><th>Output Types</th><th>Rules</th><th>Jobs</th><th>Enabled</th></tr></thead>
+  <thead><tr><th>Name</th><th>Source</th><th>Docker Image</th><th>Version</th><th>Output Types</th><th>Rules</th><th>Jobs</th><th>Enabled</th><th>To OpenMRS</th></tr></thead>
   <tbody id="pipe-tbody">
     ${_pipelines.map(p=>`<tr>
       <td><strong>${esc(p.name)}</strong><br><small style="color:var(--mute)">${esc(p.description)}</small></td>
@@ -313,6 +313,12 @@ async function renderPipelines(){
           <span class="toggle-slider"></span>
         </label>
       </td>
+      <td>
+        <label class="toggle" title="Write each result in the record of the patient, in OpenMRS">
+          <input type="checkbox" ${p.to_openmrs?'checked':''} onchange="toggleOpenmrs('${p.id}',this)">
+          <span class="toggle-slider"></span>
+        </label>
+      </td>
     </tr>`).join('')}
   </tbody>
 </table></div>
@@ -325,6 +331,16 @@ async function togglePipeline(id, enabled){
     await api(`/api/pipelines/${id}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:enabled?1:0})});
     toast(enabled?'Pipeline enabled':'Pipeline disabled', enabled?'ok':'info');
   }catch(e){ toast('Error: '+e.message,'err'); }
+}
+
+async function toggleOpenmrs(id, box){
+  if(box.checked&&!confirm('Each new result of this pipeline will be written in the record of the patient, in OpenMRS, before any radiologist has read it. Continue?')){
+    box.checked=false; return;
+  }
+  try{
+    await api(`/api/pipelines/${id}`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({to_openmrs:box.checked?1:0})});
+    toast(box.checked?'Results go to OpenMRS':'Results stay here', box.checked?'ok':'info');
+  }catch(e){ box.checked=!box.checked; toast('Error: '+e.message,'err'); }
 }
 
 // ── RULES ─────────────────────────────────────────────────────────────────────
@@ -658,7 +674,7 @@ async function openJob(id){
       overviewRows.push(['Event Source', `<code style="font-size:.78rem">${esc(job.event_source_id)||'—'}</code>`]);
     }
     // The shipped poc-* pipelines draw their findings at random.
-    const isDemo=job.pipeline_id.startsWith('poc-');
+    const isDemo=summary.demonstration??job.pipeline_id.startsWith('poc-');
     const demoHTML=isDemo?`<div class="card" style="margin-bottom:10px;border-color:var(--red);color:var(--red);font-weight:600">
       ⚠ Demonstration pipeline: these findings are random. Do not use them for care.</div>`:'';
 

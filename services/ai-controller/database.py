@@ -211,6 +211,8 @@ def _migrate(db: sqlite3.Connection) -> None:
     # pipelines
     _add_col("pipelines", "source_type", "TEXT NOT NULL DEFAULT 'imaging'")
     _add_col("pipelines", "input_schema", "TEXT DEFAULT '{}'")
+    # Its results go to the record of the patient: only if the site says so (DEF-041).
+    _add_col("pipelines", "to_openmrs", "INTEGER NOT NULL DEFAULT 0")
 
     # rules
     _add_col("rules", "trigger_filter", "TEXT DEFAULT '{}'")
@@ -219,6 +221,8 @@ def _migrate(db: sqlite3.Connection) -> None:
     _add_col("jobs", "source_type",      "TEXT DEFAULT 'imaging'")
     _add_col("jobs", "event_source_id",  "TEXT")
     _add_col("jobs", "event_payload",    "TEXT DEFAULT '{}'")
+    # 0: completed, and the hub must be told. NULL: nothing to tell.
+    _add_col("jobs", "hub_notified",     "INTEGER")
     # event_source index must be created after the column exists
     try:
         db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_event_source ON jobs(event_source_id)")
@@ -323,6 +327,11 @@ def get_db():
         raise
     finally:
         conn.close()
+
+
+def is_demonstration(pipeline) -> bool:
+    """Whether this pipeline draws its findings at random, whatever its name."""
+    return pipeline["id"].startswith("poc-") or pipeline["docker_image"].startswith("openhis/poc-")
 
 
 def row_to_dict(row):

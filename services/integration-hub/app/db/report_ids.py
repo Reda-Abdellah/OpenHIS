@@ -5,7 +5,8 @@ OpenMRS chooses the id of what it creates and keeps no external identifier on
 a DiagnosticReport, so the hub has to remember which one is which in order to
 update a report (addendum, repeated event) instead of filing a second one.
 "<RIS report id>/text" is the Observation holding a conclusion too long for it,
-"oe/<OpenELIS report id>" a laboratory report, "oe/<result id>/<version>" its value.
+"oe/<OpenELIS report id>" a laboratory report, "oe/<result id>/<version>" its value,
+"ai/<job id>" the Observation of an AI result.
 """
 import aiosqlite
 

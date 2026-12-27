@@ -283,21 +283,6 @@ def test_ai_job_that_cannot_be_read_is_not_reported_as_pushed(world, start, keyc
     assert [e["status"] for e in hub.rows(event_type="ai_fetch_failed")] == ["failed"]
 
 
-def test_each_ai_finding_is_delivered_once(world, start, keycloak):
-    _ai_job(keycloak, httpx.Response(200, json={
-        "id": "job-12345", "pipeline_id": "poc-xray", "patient_id": "PAT-1",
-        "result_summary": {"findings": [{"type": "nodule"}, {"type": "effusion"}]}}))
-    hub = start()
-    world.up["openmrs_write"] = False
-    hub.run(hub.events._handle_ai_job, {"job_id": "job-12345"})
-    assert hub.rows(event_type="fhir_pushed") == []
-    assert hub.topics() == ["ai.result.ready"]
-    world.up["openmrs_write"] = True
-    world.now += 20
-    hub.run(hub.worker.delivery.drain)
-    assert world.writes == ["openmrs:Observation"] * 2
-
-
 @pytest.mark.parametrize("path,payload", [
     ("report-final", {"report_id": 7, "order_id": 42}),
     ("dicom-stored", {"instanceId": "i-1"}),

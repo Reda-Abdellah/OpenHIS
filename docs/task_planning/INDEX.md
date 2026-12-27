@@ -103,7 +103,7 @@
 | DEF-024 | MPI: names in Arabic script erased before comparison | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
 | DEF-025 | MPI: events for the MRN of a merged record end in the dead-letter queue | `FIXED 2026-12-25 — validated on a local full stack` | `fix/mpi-merge-search` |
 | DEF-040 | An incomplete AI result is shown as normal | `FIXED 2026-12-25 — unit tests` | fix/ai-result-undetermined |
-| DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
+| DEF-041 | AI results never reach OpenMRS | `FIXED 2026-12-27 — validated on a local full stack`. Off until the site switches a pipeline on; the demonstrations are refused. Existing sites must add a Keycloak client | `feat/ai-results` |
 | DEF-042 | OpenMRS refuses the tokens of the patient portal, the HL7 gateway and the RIS | `FIXED 2026-12-25 — validated on a local full stack` | fix/openmrs-machine-accounts |
 | DEF-051 | Imaging orders placed in OpenMRS never reach the RIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/openmrs-orders` |
 | DEF-052 | No laboratory order of OpenMRS reaches OpenELIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` — imported by OpenELIS since DEF-060 | `fix/openmrs-orders` |

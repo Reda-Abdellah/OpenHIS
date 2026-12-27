@@ -2,7 +2,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Union, List
-from database import get_db, rows_to_list
+from database import get_db, is_demonstration, rows_to_list
 from jwt_auth import require_roles
 
 router = APIRouter(prefix="/api/pipelines", tags=["pipelines"])
@@ -71,12 +71,18 @@ def create_pipeline(body: PipelineCreate):
 @router.patch("/{pipeline_id}", dependencies=[Depends(require_roles("admin"))])
 def update_pipeline(pipeline_id: str, body: dict):
     allowed = {"name", "description", "docker_image", "version", "enabled",
-               "source_type", "output_types", "config_json", "input_schema"}
+               "source_type", "output_types", "config_json", "input_schema", "to_openmrs"}
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
         raise HTTPException(400, "No valid fields provided")
     sets = ", ".join(f"{k}=?" for k in updates)
     with get_db() as db:
+        row = db.execute("SELECT * FROM pipelines WHERE id=?", (pipeline_id,)).fetchone()
+        after = {**(row or {}), **updates}
+        if row and after["to_openmrs"] and (
+                is_demonstration(after) or after["source_type"] != "imaging"):
+            raise HTTPException(422, "Only the results of an imaging pipeline that is not a "
+                                     "demonstration can go to OpenMRS")
         db.execute(f"UPDATE pipelines SET {sets} WHERE id=?", (*updates.values(), pipeline_id))
     return {"updated": pipeline_id}
 

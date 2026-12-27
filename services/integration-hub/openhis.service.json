@@ -12,7 +12,8 @@
       "imaging_order.routed",
       "lab_result.ready",
       "odoo.patient.synced",
-      "observation.synced"
+      "observation.synced",
+      "ai.result.ready"
     ],
     "subscribes": [
       "patient.synced",

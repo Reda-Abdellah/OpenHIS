@@ -153,7 +153,7 @@ def auth_header(roles: tuple[str, ...] | list[str] = (), **kwargs) -> dict[str, 
 _SERVICE_TOP_LEVEL_MODULES = {
     "main", "database", "jwt_auth", "log_config", "security",
     "bus_consumer", "collector", "scheduler",
-    "handlers", "mllp", "parser", "builder", "results_out",
+    "handlers", "mllp", "parser", "builder", "results_out", "hub", "sa_token",
     "orthanc_client", "runner", "dicom_factory", "presets",
     "auth", "proxy", "svc_token",
 }

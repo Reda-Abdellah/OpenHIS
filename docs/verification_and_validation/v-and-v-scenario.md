@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.12 · **Last updated:** 2026-12-27
+**Version:** 2.13 · **Last updated:** 2026-12-27
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -148,8 +148,9 @@ orders → OpenELIS, OpenELIS results → OpenMRS and → HL7 (ORU^R01)
 
 **Purpose:** Verify the full imaging pipeline — a new DICOM instance
 stored in Orthanc triggers a hub webhook, a FHIR ImagingStudy push to
-OpenMRS, and an auto-triggered AI pipeline run whose Observation flows
-back into OpenMRS.
+OpenMRS, and an auto-triggered AI pipeline run. The random result of a
+demonstration stops at the hub; the result of a real pipeline becomes an
+Observation in OpenMRS, if the site says so.
 
 **Covers:** Simulator → Orthanc → Integration Hub → OpenMRS FHIR → AI
 Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bus → RIS
@@ -168,6 +169,8 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
 | S3.9 | `GET /ohif/`, then every script and style that the page names | All 200, none of them HTML | 404, or the portal page instead of a script: the viewer is blank (DEF-062) |
 | S3.10 | `GET /app-config.js`, `/orthanc/app/explorer.html`, `/session.js` and `/orthanc-errors.js` | The first two name the scripts, which are served | The viewer or Orthanc Explorer shows an empty list of studies, without an error, when the session is over (DEF-068) |
+| S3.11 | Hub `/api/audit` for the job of S3.7 | One row, `not_supported`: the findings are random | No row: the hub is not told of the completed jobs (on an existing site: client `ai-controller-sa` missing, DEF-041). `fhir_pushed`: invented findings in the record of a patient (**critical**) |
+| S3.12 | With `openhis-e2e/ai:latest` in `POC_ALLOWED_IMAGES`: register a pipeline with a fixed result, generate a CR study for a new OpenMRS patient, run the pipeline, switch on "To OpenMRS", run it again, read the observations of that patient | The switch is refused (422) for `poc-xray`. One observation: `preliminary`, starts with "AI RESULT - NOT REVIEWED BY A RADIOLOGIST", names the pipeline and has its finding; self-skips without the image in `.env` | Nothing (DEF-041), two observations (the first run was sent without the switch — **critical**), or a random finding (**critical**) |
 
 ---
 
