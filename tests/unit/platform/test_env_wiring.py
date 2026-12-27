@@ -256,6 +256,30 @@ def test_openelis_results_survive_a_restart():
     assert "hapi_fhir" in (REPO_ROOT / "infra/postgres/init-databases.sh").read_text()
 
 
+def test_openelis_imports_the_orders_the_hub_addresses_to_it():
+    """DEF-060: OpenELIS ignores the orders addressed to another organisation, silently."""
+    profile = yaml.safe_load((REPO_ROOT / "compose" / "profiles" / "laboratory.yml").read_text())
+    openelis = profile["services"]["openelis"]
+    adapter = (REPO_ROOT / "services/integration-hub/app/services/openelis.py").read_text()
+    laboratory = re.search(r'^_LABORATORY = "(.+)"$', adapter, re.M)[1]
+    options = openelis["environment"]["CATALINA_OPTS"].split()
+    assert f"-Dorg.openelisglobal.remote.source.identifier=Organization/{laboratory}" in options
+    assert any(o.startswith("-Dorg.openelisglobal.remote.source.uri=http") for o in options)
+    # Without this setting, the entry form does not offer the imported orders.
+    assert any(v.startswith("../infra/openelis/SystemConfiguration.properties:")
+               for v in openelis["volumes"])
+    settings = (REPO_ROOT / "infra/openelis/SystemConfiguration.properties").read_text()
+    assert "ACCEPT_EXTERNAL_ORDERS=true" in settings.splitlines()
+
+
+def test_openelis_keeps_the_link_to_openmrs():
+    """DEF-083: its patient form empties the "ST" number, where the hub writes the link."""
+    profile = yaml.safe_load((REPO_ROOT / "compose" / "profiles" / "laboratory.yml").read_text())
+    scripts = {a for a in profile["services"]["openelis-init"]["entrypoint"] if a.endswith(".sql")}
+    assert scripts == {f"/init/{f.name}" for f in (REPO_ROOT / "infra/openelis/init").iterdir()}
+    assert "/init/20-openmrs-link.sql" in scripts
+
+
 def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():
     """DEF-043: it has no address, and no right, to reach them directly."""
     env = _profile_service("analytics", "patient-portal")["environment"]

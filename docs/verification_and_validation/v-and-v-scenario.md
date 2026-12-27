@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.8 · **Last updated:** 2026-12-27
+**Version:** 2.9 · **Last updated:** 2026-12-27
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -138,8 +138,9 @@ orders → OpenELIS, OpenELIS results → OpenMRS
 | S2.2 | `POST /integration-hub/api/atomfeed/trigger` | `{"status":"triggered"}` | Non-200 |
 | S2.3 | `POST /integration-hub/api/events/report-final {report_id, order_id, impression, status}` | `{"status":"queued"}` | 4xx |
 | S2.4 | Hub audit row for the queued report | `DiagnosticReport` push row **or** `retry_queue_depth > 0` within 6 s | — (soft xfail) |
-| S2.5 | Create a STAT haemoglobin order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS | The first is there: active, `stat`, with its LOINC code and for the right patient; the hub audit has `order_not_routed` for the ECG | No order in the store (DEF-052), or the ECG sent to the laboratory |
+| S2.5 | Create a STAT haemoglobin order, a creatinine order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS, then its list of electronic orders (it imports every 2 min) | The first is in the store: active, `stat`, with its LOINC code and for the right patient; then in the list: `Entered`, STAT, with its test. The hub audit has `order_rejected` for the creatinine (`NonConforming` in the list) and `order_not_routed` for the ECG | No order in the store (DEF-052) or in the list (DEF-060), or the ECG sent to the laboratory |
 | S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports of that patient in OpenMRS | One report, final, with its LOINC code; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054) |
+| S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports of that patient in OpenMRS | The entry form has the prescriber, the patient and the test. One report, final, with its LOINC code (its value is not there: DEF-085) | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084) |
 
 ---
 
