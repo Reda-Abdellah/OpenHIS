@@ -199,6 +199,9 @@ services:
       MLLP_ENABLED: "true"
       MLLP_HOST: "0.0.0.0"
       MLLP_PORT: "2575"
+      # Software of the site that receives the laboratory results. Empty: none.
+      ORU_MLLP_HOST: ${ORU_MLLP_HOST:-}
+      ORU_MLLP_PORT: ${ORU_MLLP_PORT:-2575}
     ports:
       # Without OPENHIS_MLLP_PORT: a free port of this computer, that nothing uses.
       - "${OPENHIS_MLLP_PORT:-127.0.0.1:}:2575"

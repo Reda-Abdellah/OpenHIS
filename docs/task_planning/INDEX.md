@@ -120,7 +120,7 @@
 | DEF-050 | HL7 admissions, updates and discharges (ADT) do nothing in OpenMRS | `FIXED 2026-12-25 — validated on a local full stack`. Existing sites: restart OpenMRS once after `openmrs-init` | `fix/hl7-adt-openmrs` |
 | DEF-057 | Anyone on the network can read and change laboratory data over IPv6 | `FIXED 2026-12-25 — validated on a local full stack` | `security/internal-fhir-routes` |
 | DEF-058 | The hub always reports itself as degraded | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-health` |
-| DEF-059 | No laboratory result leaves by HL7 | `OPEN` | — |
+| DEF-059 | No laboratory result leaves by HL7 | `FIXED 2026-12-27 — validated on a local stack`. Off until the site sets `ORU_MLLP_HOST` | `feat/hl7-lab-results` |
 | DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `FIXED 2026-12-27 — validated on a local stack` — each site must give LOINC codes to its tests | `feat/openelis-orders` |
 | DEF-061 | Nobody can sign in to OpenMRS after a fresh installation, until it is restarted | `FIXED 2026-12-26 — validated on a local full stack` | `fix/public-address` |
 | DEF-062 | The DICOM viewer (OHIF) is a blank page | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |

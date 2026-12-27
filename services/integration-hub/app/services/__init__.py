@@ -24,6 +24,17 @@ def patient_mrn(patient: dict) -> str:
     return mrn_identifier(patient).get("value", "")
 
 
+def demographics(patient: dict) -> dict:
+    """Name, birth date and sex of a FHIR Patient."""
+    name = (patient.get("name") or [{}])[0]
+    return {
+        "firstname": (name.get("given") or [""])[0],
+        "lastname":  name.get("family", ""),
+        "birthdate": patient.get("birthDate"),
+        "sex":       patient.get("gender"),
+    }
+
+
 def next_page(bundle: dict) -> dict:
     """Parameters that give the next page of a FHIR search, {} after the last.
 

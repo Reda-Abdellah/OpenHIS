@@ -213,6 +213,10 @@ Keycloak).
 > `OPENHIS_MLLP_PORT=2575` dans `.env`, puis lancez `make up`. Lisez d'abord
 > l'avertissement de `.env.example` : ce protocole n'a ni chiffrement ni mot de
 > passe, il faut un pare-feu restreint ou un proxy TLS.
+>
+> Dans l'autre sens, la passerelle peut envoyer chaque résultat validé dans OpenELIS
+> à un autre logiciel de l'hôpital : écrivez son adresse dans `ORU_MLLP_HOST` et
+> `ORU_MLLP_PORT`. Par défaut, rien n'est envoyé.
 
 ### Validation de bout en bout
 

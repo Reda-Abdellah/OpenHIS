@@ -7,6 +7,7 @@ from database import init_db, get_db
 from routers  import messages, send
 import bus_consumer
 import log_config
+import results_out
 
 log_config.configure("hl7")
 log = logging.getLogger('hl7')
@@ -26,7 +27,9 @@ def _check_env() -> None:
 async def lifespan(app: FastAPI):
     _check_env()
     init_db()
-    bus_task = asyncio.create_task(bus_consumer.consume_loop())
+    tasks = [asyncio.create_task(bus_consumer.consume_loop())]
+    if results_out.ORU_MLLP_HOST:
+        tasks.append(asyncio.create_task(results_out.send_loop()))
     mllp_server = None
     if os.environ.get('MLLP_ENABLED', 'true').lower() == 'true':
         host = os.environ.get('MLLP_HOST', '0.0.0.0')
@@ -37,11 +40,9 @@ async def lifespan(app: FastAPI):
         log.info(f"MLLP ready on {host}:{port}")
     log.info("HL7 Gateway v1.0 ready")
     yield
-    bus_task.cancel()
-    try:
-        await bus_task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     if mllp_server:
         mllp_server.close()
         await mllp_server.wait_closed()
@@ -77,6 +78,8 @@ def health():
             "SELECT COUNT(*) FROM messages WHERE direction='outbound'").fetchone()[0]
         errors   = db.execute(
             "SELECT COUNT(*) FROM messages WHERE status='error'").fetchone()[0]
+        pending  = db.execute(
+            "SELECT COUNT(*) FROM messages WHERE status='pending'").fetchone()[0]
     mllp_en = os.environ.get('MLLP_ENABLED', 'true').lower() == 'true'
     return {
         "status":       "ok",
@@ -88,4 +91,5 @@ def health():
         "inbound":      inbound,
         "outbound":     outbound,
         "errors":       errors,
+        "pending":      pending,
     }

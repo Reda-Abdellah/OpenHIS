@@ -24,6 +24,8 @@ clinical environment with real patient data.
 - [ ] Configure `MLLP_MAX_MSG_BYTES` (default: 1048576 — 1 MB)
 - [ ] If you set `OPENHIS_MLLP_PORT`, let only the known HL7 senders reach this port,
       with a firewall outside this server (ufw does not filter the ports of Docker)
+- [ ] If you set `ORU_MLLP_HOST`, the laboratory results leave without encryption: keep
+      the receiver inside the network of the hospital, or use a VPN or a TLS proxy
 
 ### Redis
 

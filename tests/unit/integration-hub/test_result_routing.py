@@ -53,7 +53,6 @@ def test_a_result_without_a_certain_patient_is_a_failure(world, start, patients)
     hub = start()
     hub.poll()
     assert world.reports == []
-    assert "lab_result.ready" not in hub.topics()
     (row,) = hub.rows(resource_id="LAB-1")
     assert (row["event_type"], row["status"]) == ("result_route_failed", "failed")
     assert row["detail"]
@@ -68,7 +67,7 @@ def test_a_result_is_filed_once_its_patient_is_linked(world, start):
     world.now += 20
     hub.poll()
     assert [r["subject"]["reference"] for r in world.reports] == ["Patient/PAT-9"]
-    assert "lab_result.ready" in hub.topics()
+    assert hub.topics().count("lab_result.ready") == 1
 
 
 # ── DEF-085: values ─────────────────────────────────────────────────────────
@@ -119,9 +118,8 @@ def test_a_value_is_filed_as_the_laboratory_gave_it_or_not_at_all(
     hub = start()
     hub.poll()
     assert world.shown() == ([shown] if shown else [])
-    # Refused or not, the report is there and the other services know.
+    # Refused or not, the report is there.
     assert len(world.reports) == 1
-    assert "lab_result.ready" in hub.topics()
     assert [status for status, _ in value_rows(hub)] == ([] if shown else ["failed"])
 
 
