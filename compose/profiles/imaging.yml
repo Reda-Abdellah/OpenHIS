@@ -19,6 +19,10 @@ x-openhis:
     - { path: /ai-controller/, upstream: "ai-controller:8000" }
     - { path: /simulator/,     upstream: "simulator:8001" }
 
+x-logs: &logs
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+
 networks:
   openhis-net:
     driver: bridge
@@ -84,6 +88,7 @@ services:
       context: ${PWD}
       dockerfile: services/ris/Dockerfile
     environment:
+      <<: *logs
       DB_PATH: /data/ris.db
       ORTHANC_URL: http://orthanc:8042
       FHIR_BRIDGE_URL: http://integration-hub:8012
@@ -135,6 +140,7 @@ services:
       docker-socket-proxy:
         condition: service_started
     environment:
+      <<: *logs
       ORTHANC_URL: http://orthanc:8042
       RIS_URL: http://ris:8002/api
       DB_PATH: /data/ai-controller.db
@@ -180,6 +186,7 @@ services:
     environment:
       ORTHANC_URL: http://orthanc:8042
       ROOT_PATH: /simulator
+      ENV: ${ENV:-development}      # it refuses to start with any other value
       KEYCLOAK_URL: http://keycloak:8080/keycloak
       KEYCLOAK_REALM: openhis
     networks: [openhis-net]

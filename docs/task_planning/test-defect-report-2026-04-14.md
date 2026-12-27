@@ -2219,6 +2219,32 @@ e2e S4.25.
 
 ---
 
+### DEF-089 — Settings and security advice that change nothing  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `.env.example`, `compose/`, `docs/explaining_the_project/security.md`, `data-retention.md`
+**Symptom:** a site follows the security checklist and believes that it is protected.
+- `MLLP_TLS_CERT` and `MLLP_TLS_KEY` were to encrypt the HL7 messages. Nothing reads them: the
+  messages travel in clear.
+- `AUDIT_RETENTION_DAYS`, `PATIENT_DATA_RETENTION_YEARS` and a route to archive the audit log: nothing
+  of this exists.
+- "Require SSL: all requests" in Keycloak stops the platform: each service gets a 403, "HTTPS
+  required" (tried on a local stack).
+- `KC_DB`, `SECRET_KEY`, `JWT_SECRET`, `REDIS_STREAM_MAXLEN`, the stream `openhis.audit`: they do not exist.
+- `MLLP_MAX_MSG_BYTES`, `MPI_MATCH_THRESHOLD`, `MPI_FHIR_SYSTEM`, `LOG_LEVEL`, `LOG_FORMAT` and `ENV` in
+  `.env` never reached the containers.
+
+**Fix:** Compose gives these last six to the services. The settings that nothing reads are out of
+`.env.example`, and both pages say what the platform does today.
+**To know:**
+- A value that a site had written for one of these six takes effect at the next `make up`.
+- `ENV=production` stops the DICOM simulator, as its code intended. `opm init` writes `development`.
+- `DEV_MODE` still does not reach the containers, on purpose: it disables the validation of the tokens.
+
+**Tests:** `tests/unit/platform/test_env_wiring.py`: every setting of `.env.example` is read somewhere,
+and both pages only name settings that exist.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
