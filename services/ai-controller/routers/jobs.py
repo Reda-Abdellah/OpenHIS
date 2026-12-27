@@ -135,12 +135,13 @@ def job_stats() -> dict:
             "avg_duration_ms": None if avg is None else round(avg)}
 
 
+# internal-sync: the integration-hub reads the job once it is told that it is completed.
 @router.get("/{job_id}",
-            dependencies=[Depends(require_roles("admin", "radiologist", "clinician"))])
+            dependencies=[Depends(require_roles("admin", "radiologist", "clinician", "internal-sync"))])
 def get_job(job_id: str):
     with get_db() as db:
         row = db.execute(
-            "SELECT j.*, p.name as pipeline_name FROM jobs j "
+            "SELECT j.*, p.name as pipeline_name, p.to_openmrs FROM jobs j "
             "JOIN pipelines p ON p.id=j.pipeline_id WHERE j.id=?",
             (job_id,),
         ).fetchone()

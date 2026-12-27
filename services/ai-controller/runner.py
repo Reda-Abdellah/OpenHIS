@@ -11,10 +11,12 @@ Flow per job:
     6. Apply auto-saveback if rule says so
 
   Clinical (lab_result, emr_event, …):
-    1. Write payload-only input.json (optionally enriched with FHIR resource)
+    1. Write payload-only input.json (with the result, for a lab_result)
     2. docker run (same as imaging)
     3. Parse result.json (same as imaging)
     — No DICOM download, no saveback
+
+  Then the integration-hub is told (hub.py).
 """
 import asyncio
 import json
@@ -24,13 +26,13 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-import httpx
 
 import docker
 import docker.errors
 
+import hub
 import orthanc_client as oc
-from database import get_db, rows_to_list
+from database import get_db, is_demonstration, rows_to_list
 
 log = logging.getLogger("runner")
 
@@ -38,7 +40,6 @@ JOBS_DATA_DIR    = os.environ.get("JOBS_DATA_DIR", "/data/jobs")
 JOBS_VOLUME      = os.environ.get("JOBS_VOLUME_NAME", "openhis_ai-jobs")
 DOCKER_NETWORK   = os.environ.get("DOCKER_NETWORK", "openhis_openhis-net")
 CONTAINER_TIMEOUT = int(os.environ.get("CONTAINER_TIMEOUT_S", "300"))
-OPENELIS_URL     = os.environ.get("OPENELIS_URL", "")
 
 # Container hardening (T-02). Only images on the allowlist may be spawned,
 # and every pipeline container runs with hard resource limits.
@@ -132,22 +133,15 @@ async def run_job(job_id: str):
             finished_at=_now_iso(),
             container_id=container_id,
             container_logs=logs[-4000:],
+            hub_notified=0,
         )
         duration = _compute_duration(job_id)   # reads the finished_at just stored
         _set_job_status(job_id, "COMPLETED", duration_ms=duration)
         log.info("Job %s completed in %s ms", job_id, duration)
+        await hub.notify_pending()
 
         if source_type == "imaging":
             await _maybe_auto_saveback(job_id)
-
-        _bridge = os.environ.get("FHIR_BRIDGE_URL", "")
-        if _bridge:
-            try:
-                async with httpx.AsyncClient(timeout=3) as _c:
-                    await _c.post(f"{_bridge}/api/events/ai-job-completed",
-                                  json={"job_id": job_id})
-            except Exception:
-                pass
     except Exception as exc:
         log.exception("Job %s failed: %s", job_id, exc)
         _set_job_status(job_id, "FAILED", finished_at=_now_iso(), error=str(exc)[:1000])
@@ -211,8 +205,7 @@ async def _prepare_clinical_input(job_id: str):
     """
     Clinical pipeline (lab_result, emr_event, …): write a payload-only input.json.
 
-    For lab_result pipelines, optionally enriches the payload with the full FHIR
-    DiagnosticReport fetched from OpenELIS. Falls back gracefully if unreachable.
+    The event of a laboratory result only says which report: the hub gives its values.
     """
     _validate_job_id(job_id)
     with get_db() as db:
@@ -230,15 +223,9 @@ async def _prepare_clinical_input(job_id: str):
     source_type = job.get("source_type", "lab_result")
     event_payload = json.loads(job.get("event_payload") or "{}")
 
-    # Optional FHIR enrichment for lab_result pipelines
-    if source_type == "lab_result" and OPENELIS_URL:
-        oe_id = event_payload.get("oe_id") or job.get("event_source_id", "")
-        if oe_id:
-            fhir_resource = await _fetch_fhir_resource(
-                f"{OPENELIS_URL}/fhir/R4/DiagnosticReport/{oe_id}"
-            )
-            if fhir_resource:
-                event_payload["fhir_resource"] = fhir_resource
+    if source_type == "lab_result" and hub.HUB_URL:
+        event_payload["lab_result"] = await hub.get_lab_result(
+            event_payload.get("oe_id") or job["event_source_id"])
 
     input_meta = {
         "job_id":            job_id,
@@ -256,18 +243,6 @@ async def _prepare_clinical_input(job_id: str):
         "input.json", f"{job_id}/input/input.json",
         size_bytes=len(payload_str),
     )
-
-
-async def _fetch_fhir_resource(url: str) -> dict:
-    """Fetch a FHIR resource by URL. Returns empty dict on any error."""
-    try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.get(url)
-            if r.status_code == 200:
-                return r.json()
-    except Exception:
-        pass
-    return {}
 
 
 def _run_container_sync(job_id: str) -> tuple[str, str, int]:
@@ -338,11 +313,19 @@ async def _process_output(job_id: str):
             sop_class=sop, instance_uid=uid,
         )
 
+    with get_db() as db:
+        pipeline = db.execute(
+            "SELECT p.* FROM pipelines p JOIN jobs j ON j.pipeline_id=p.id WHERE j.id=?",
+            (job_id,)).fetchone()
     summary = {
+        # Kept with the result: the pipeline can get another image later.
+        "demonstration":    is_demonstration(pipeline),
+        "pipeline_version": pipeline["version"],
         # None = the pipeline did not say: shown as undetermined, never as normal.
         "normal":          _flag(result, "normal"),
         "critical":        _flag(result, "critical"),
         "risk_score":      result.get("risk_score"),
+        "findings":        result.get("findings", []),
         "findings_count":  len(result.get("findings", [])),
         "impression":      result.get("impression", ""),
         "follow_up":       result.get("follow_up_recommended", False),
@@ -404,8 +387,9 @@ async def _maybe_auto_saveback(job_id: str):
 async def saveback_artifact(job_id: str, artifact_id: int, trigger_type: str = "MANUAL"):
     """Upload one output artifact to Orthanc and record the event."""
     with get_db() as db:
-        job = db.execute("SELECT pipeline_id FROM jobs WHERE id=?", (job_id,)).fetchone()
-        if job["pipeline_id"].startswith("poc-"):
+        pipeline = db.execute("SELECT p.* FROM pipelines p JOIN jobs j ON j.pipeline_id=p.id "
+                              "WHERE j.id=?", (job_id,)).fetchone()
+        if is_demonstration(pipeline):
             raise ValueError("The findings of a demonstration pipeline are random: not saved to the PACS")
         art = dict(db.execute(
             "SELECT * FROM artifacts WHERE id=? AND job_id=?", (artifact_id, job_id)

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from database import init_db, get_db, rows_to_list
 from routers import pipelines, rules, jobs, artifacts, saveback
 import bus_consumer
+import hub
 import orthanc_client as oc
 import log_config
 
@@ -20,7 +21,8 @@ log = logging.getLogger("ai-controller")
 # silently disabled — JWTMiddleware becomes a pass-through when KEYCLOAK_URL
 # is unset. POC_ALLOWED_IMAGES is NOT listed: runner.py ships a safe default
 # allowlist, so the var is optional (see openhis.service.json env.optional).
-_REQUIRED_ENV = ["KEYCLOAK_URL"]
+_REQUIRED_ENV = ["KEYCLOAK_URL", "KEYCLOAK_TOKEN_URL", "KEYCLOAK_CLIENT_ID",
+                 "KEYCLOAK_CLIENT_SECRET", "REDIS_URL"]
 
 
 def _missing_env() -> list[str]:
@@ -38,14 +40,13 @@ def _check_env() -> None:
 async def lifespan(app: FastAPI):
     _check_env()
     init_db()
-    task = asyncio.create_task(bus_consumer.consume_loop())
+    tasks = [asyncio.create_task(bus_consumer.consume_loop()),
+             asyncio.create_task(hub.notify_loop())]
     log.info("AI Controller v1.0 ready")
     yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 from jwt_auth import JWTMiddleware, require_roles
@@ -122,6 +123,7 @@ async def trigger_instance(body: InstanceTrigger, bg: BackgroundTasks):
             SELECT r.*, p.docker_image FROM rules r
             JOIN pipelines p ON p.id=r.pipeline_id
             WHERE r.auto_trigger=1 AND r.enabled=1 AND p.enabled=1
+              AND p.source_type='imaging'
             ORDER BY r.priority DESC
         """).fetchall())
 

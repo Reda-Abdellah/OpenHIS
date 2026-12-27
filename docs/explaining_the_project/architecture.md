@@ -60,13 +60,13 @@ All inter-service communication uses Redis Streams with consumer groups.
 | `patient.synced` | MPI | Analytics, HL7 |
 | `lab_order.routed` | Integration Hub | HL7, Analytics |
 | `imaging_order.routed` | Integration Hub | RIS, Analytics (counters only) |
-| `lab_result.ready` | Integration Hub | HL7, Patient Portal |
+| `lab_result.ready` | Integration Hub | HL7, AI Controller, Analytics (counters only) |
 | `observation.received` | HL7 | Integration Hub, Analytics (counters only) |
 | `observation.synced` | Integration Hub | Analytics (counters only) |
 | `patient.merged` | MPI | Analytics (counters only) |
 | `dicom.stored` | Integration Hub | AI Controller, Analytics |
 | `radiology.report.ready` | RIS | HL7, Patient Portal |
-| `ai.result.ready` | AI Controller | RIS, Integration Hub |
+| `ai.result.ready` | Integration Hub | Analytics (counters only) |
 | `odoo.patient.synced` | Integration Hub | Analytics |
 | `identity.user-disabled` | Admin | Integration Hub (ends the sessions in OpenMRS and OpenELIS) |
 | `openhis.audit` | All services | Admin |

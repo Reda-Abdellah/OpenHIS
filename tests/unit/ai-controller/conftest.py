@@ -12,7 +12,7 @@ def fresh_db():
 
     # Clear cached modules
     mods_to_remove = [m for m in sys.modules.keys()
-                      if m.startswith(('ai_', 'routers', 'orthanc_client', 'runner', 'bus_consumer'))
+                      if m.startswith(('ai_', 'routers', 'orthanc_client', 'runner', 'bus_consumer', 'hub', 'sa_token'))
                       or m in ('main', 'database')]
     for mod in mods_to_remove:
         try:
@@ -37,7 +37,6 @@ def fresh_db():
     os.environ['JOBS_DATA_DIR'] = '/tmp/ai_jobs'
     os.environ['FHIR_BRIDGE_URL'] = ''
     os.environ['REDIS_URL'] = ''       # disable bus consumer in tests
-    os.environ['OPENELIS_URL'] = ''    # no FHIR enrichment in tests
 
     from database import init_db
     init_db()
