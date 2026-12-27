@@ -47,7 +47,6 @@ Operators are responsible for:
 ## Known Hardening Requirements (pre-production)
 
 See [docs/security.md](docs/security.md) for the full checklist, including:
-- Keycloak production mode (`start` not `start-dev`)
 - MLLP TLS configuration
 - Redis AOF persistence
 - JWT fail-open fix

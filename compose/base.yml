@@ -218,7 +218,7 @@ services:
   # Console login: KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD (.env), read at first boot only
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
-    command: ["start-dev", "--import-realm"]
+    command: ["start", "--import-realm"]
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
@@ -227,6 +227,10 @@ services:
       KC_HOSTNAME_STRICT: "false"
       KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
       KC_PROXY: edge
+      # nginx and the services reach Keycloak over http inside the Docker network.
+      KC_HTTP_ENABLED: "true"
+      # There is one Keycloak: do not look for others.
+      KC_CACHE: local
     volumes:
       # Users, passwords and settings changed after the first import live here.
       - keycloak-data:/opt/keycloak/data
