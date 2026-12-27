@@ -153,7 +153,7 @@ def auth_header(roles: tuple[str, ...] | list[str] = (), **kwargs) -> dict[str, 
 _SERVICE_TOP_LEVEL_MODULES = {
     "main", "database", "jwt_auth", "log_config", "security",
     "bus_consumer", "collector", "scheduler",
-    "handlers", "mllp", "parser", "builder",
+    "handlers", "mllp", "parser", "builder", "results_out",
     "orthanc_client", "runner", "dicom_factory", "presets",
     "auth", "proxy", "svc_token",
 }
@@ -351,7 +351,8 @@ SERVICES: tuple[ServiceSpec, ...] = (
             "OPENMRS_USER": "admin",
             "OPENMRS_PASS": "x",
         },
-        granted_roles=("clinician",),
+        granted_roles=("admin",),
+        role_gate=RoleGate(path="/api/messages/1/resend", method="post"),
         public_paths=("/api/health", "/docs"),
     ),
     ServiceSpec(

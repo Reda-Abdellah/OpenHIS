@@ -1510,17 +1510,44 @@ from `OPENHIS_PROFILES` are left out of `upstreams`.
 
 ---
 
-### DEF-059 — No laboratory result leaves by HL7  *(OPEN)*
+### DEF-059 — No laboratory result leaves by HL7  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected service:** `services/hl7/`
+**Affected services:** `services/hl7/`, `services/integration-hub/`
 **Observed on:** 2026-12-25, code reading.
 **Symptom:** no outbound ORU^R01 is ever built for a result of OpenELIS.
 **Root cause:** the handler of `lab_result.ready` only reads Observations contained in
 the report. OpenELIS stores them as separate resources, so the report counts as empty
 and is skipped with a DEBUG line. The patient id of the event is also the one of
 OpenELIS, not the MRN a receiver would know.
-**To decide first:** the service builds and stores outbound messages but has no
-address to send them to. Fixing this only makes sense with a receiver.
+The manifest had settings for the address of a receiver (`ORU_MLLP_HOST`,
+`ORU_MLLP_PORT`), but no code read them.
+**Fix:** nothing leaves until the site sets `ORU_MLLP_HOST` in `.env`. Then each result
+validated or corrected in OpenELIS is sent there as an ORU^R01.
+- The hub gives the gateway a complete result: `GET /api/context/lab-results/{id}`, with the
+  number of the patient at the hospital, the unit and the label of the specimen. When one of
+  these is not certain, it refuses and says why.
+- `services/hl7/results_out.py` keeps the results in its database until the receiver answers,
+  and sends them in order. A refusal is an `error` in the page of the HL7 gateway, where an
+  administrator can send the result again: always its latest version.
+- `lab_result.ready` is now published when the hub reads the result, no longer after OpenMRS
+  accepted it. OpenMRS refuses the tests that its dictionary does not have (DEF-085), and a
+  site can run without the `emr` profile.
+
+**To know:**
+- One message per test, without encryption: inside the network of the hospital only, or through
+  a VPN or a TLS proxy.
+- OBR-3 is the id of the report, the same for its corrections (`C` in OBX-11). The number on the
+  label is in SPM-2. A test without LOINC code has its name as a local code.
+- OBX-7 and OBX-8 (range and flag) are empty: OpenELIS does not give them.
+- A result validated before the address was set is not sent.
+- A result cancelled in OpenELIS after it was sent is not announced: the laboratory must tell
+  the receiver.
+- A patient registered by the laboratory, unknown to OpenMRS, needs a "Unique Health ID number"
+  in OpenELIS: the receiver could not tell who it is.
+- `POST /api/send/adt` and `/oru` still write a message without sending it, as before.
+
+**Tests:** `tests/unit/hl7/test_results_out.py`, with a real MLLP receiver;
+`tests/unit/integration-hub/test_lab_results_context.py`; e2e S2.7.
 
 ---
 

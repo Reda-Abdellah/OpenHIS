@@ -11,9 +11,12 @@ Covers:
   ✅ S2.5 — an order placed in OpenMRS is an incoming order of OpenELIS
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
   ✅ S2.7 — the laboratory enters the order of S2.5, its result reaches OpenMRS,
-            then the corrected one
+            then the corrected one; both leave by HL7 too if .env allows it
 """
+import json
 import re
+import subprocess
+import threading
 import time
 import uuid
 from http.cookiejar import DefaultCookiePolicy
@@ -21,7 +24,7 @@ from http.cookiejar import DefaultCookiePolicy
 import httpx
 import pytest
 
-from .conftest import PORTAL
+from .conftest import PORTAL, env_secret
 
 
 pytestmark = pytest.mark.e2e
@@ -108,6 +111,51 @@ def wait_for_audit(hub_api, resource_id: str, **expected) -> dict:
     pytest.fail(f"no audit row {expected} for {resource_id} within 90s, only {rows}")
 
 
+# The software of the site that receives the results, for the time of a test. It runs
+# in the container of the gateway: a firewall may protect this computer from Docker.
+HL7_RECEIVER = r"""
+import json, select, socketserver, sys
+
+class Receiver(socketserver.StreamRequestHandler):
+    def handle(self):
+        frame = b""
+        while not frame.endswith(b"\x1c\r"):
+            frame += self.rfile.read(1)
+        message = frame.strip(b"\x0b\x1c\r").decode()
+        print(json.dumps(message), flush=True)
+        self.wfile.write(b"\x0bMSH|^~\\&|E2E||||||ACK|1|P|2.5\rMSA|AA|"
+                         + message.split("|")[9].encode() + b"\r\x1c\r")
+
+socketserver.TCPServer.allow_reuse_address = True
+with socketserver.TCPServer(("127.0.0.1", int(sys.argv[1])), Receiver) as server:
+    server.timeout = 1
+    while not select.select([sys.stdin], [], [], 0)[0]:     # closed at the end of the test
+        server.handle_request()
+"""
+
+
+@pytest.fixture
+def hl7_receiver(docker_available):
+    """The messages that the gateway sends, as they arrive. None unless .env has
+    ORU_MLLP_HOST=127.0.0.1: a real receiver must not get the results of a test."""
+    if env_secret("ORU_MLLP_HOST", "") != "127.0.0.1" or not docker_available:
+        yield None
+        return
+    [name] = subprocess.run(
+        ["docker", "ps", "--filter", "label=com.docker.compose.service=hl7",
+         "--format", "{{.Names}}"], capture_output=True, text=True, timeout=5).stdout.split()
+    receiver = subprocess.Popen(
+        ["docker", "exec", "-i", name, "python", "-c", HL7_RECEIVER,
+         env_secret("ORU_MLLP_PORT", "2575")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    received: list[str] = []
+    threading.Thread(target=lambda: received.extend(map(json.loads, receiver.stdout)),
+                     daemon=True).start()
+    yield received
+    receiver.stdin.close()
+    receiver.wait(timeout=10)
+
+
 class TestS2_BetweenOpenMRSAndOpenELIS:
 
     HAEMOGLOBIN = "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # LOINC 718-7
@@ -192,10 +240,10 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert self._values(openmrs_patient) == [(13.2, "g/dL")]
 
     def test_s2_7_a_result_entered_in_openelis_reaches_openmrs(
-            self, hub_api, stack_secret, monkeypatch):
+            self, hub_api, stack_secret, monkeypatch, hl7_receiver):
         """DEF-083, DEF-084, DEF-085: a real result, not one written in the store as
         in S2.6. The laboratory then corrects it. It sees the hospital number of the
-        patient (DEF-086).
+        patient (DEF-086). Another software of the site gets both values (DEF-059).
 
         These are the requests of the entry, result and validation pages of OpenELIS.
         Like its patient form, the entry leaves out the link to OpenMRS.
@@ -269,13 +317,29 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
             assert [ref["reference"] for ref in report["result"]] == [f"Observation/{shown['id']}"]
             return report
 
+        def received_by_hl7(*expected: tuple[str, str]) -> None:
+            """(value, F for a result or C for its correction), of this patient only."""
+            if hl7_receiver is None:
+                return
+            values, deadline = [], time.monotonic() + 60
+            while values != [*expected] and time.monotonic() < deadline:
+                time.sleep(1)
+                messages = [{s[:3]: s.split("|") for s in m.split("\r")} for m in hl7_receiver]
+                values = [(m["OBX"][5], m["OBX"][11]) for m in messages
+                          if m["PID"][3].split("^")[0] == patient["mrn"]
+                          and m["SPM"][2].startswith(f"^{number}")]
+            assert values == [*expected]
+
         type_and_validate("7.9")
         report = report_with(7.9)
         assert report["status"] == "final"
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
 
+        received_by_hl7(("7.9", "F"))
+
         type_and_validate("8.4")
         assert report_with(8.4)["status"] == "amended"
+        received_by_hl7(("7.9", "F"), ("8.4", "C"))
 
     def _in_openmrs(self, patient: dict, rtype: str) -> list[dict]:
         r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/{rtype}", timeout=30,

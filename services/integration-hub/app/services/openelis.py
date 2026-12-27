@@ -261,19 +261,29 @@ async def get_rejected_orders(count: int = 50) -> list[str]:
         return [e["resource"]["id"] for e in r.json().get("entry", [])]
 
 
-async def get_diagnostic_report(oe_id: str) -> Optional[dict]:
-    """Fetch a DiagnosticReport by id from OpenELIS's FHIR store.
-
-    None when it does not exist. Used by the hub's /api/context surface
-    (audited, hub-mediated reads for native services — no direct OpenELIS
-    access).
-    """
+async def get_report(oe_id: str) -> dict[str, list[dict]]:
+    """A report with its results, patient and specimen, by type of resource.
+    Empty when it does not exist."""
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/DiagnosticReport/{oe_id}")
-        if r.status_code == 404:
-            return None
+        r = await c.get(f"{_STORE}/DiagnosticReport", headers=_FRESH, params={
+            "_id": oe_id, "_include": ["DiagnosticReport:result", "DiagnosticReport:subject",
+                                       "DiagnosticReport:specimen"]})
         r.raise_for_status()
-        return r.json()
+    found: dict[str, list[dict]] = {}
+    for resource in (e["resource"] for e in r.json().get("entry", [])):
+        found.setdefault(resource["resourceType"], []).append(resource)
+    return found
+
+
+def is_linked(patient: dict) -> bool:
+    """Whether this OpenELIS patient comes from OpenMRS."""
+    return any(i.get("system") == _LINK for i in patient.get("identifier", []))
+
+
+def patient_number(patient: dict) -> str:
+    """The number of an OpenELIS patient on its screens, "" if it has none."""
+    return next((i["value"] for i in patient.get("identifier", [])
+                 if i.get("system") == _NUMBER), "")
 
 
 async def get_patient_reports(openmrs_id: str) -> list[dict]:
@@ -346,7 +356,7 @@ _units: tuple[float, dict[tuple, set]] = (0.0, {})
 _UNITS_TTL = 60
 
 
-async def get_unit(code: str, name: str) -> Optional[str]:
+async def get_unit(code: Optional[str], name: str) -> Optional[str]:
     """Unit of the results of this test, "" if they have none, None when it is
     not certain. OpenELIS leaves it out of a result that it keeps as text, such as
     those of the blood count.

@@ -168,6 +168,15 @@ async function viewMsg(id){
     panel.id='msg-detail';
     panel.style.cssText='background:var(--card);border:1px solid var(--border);border-radius:7px;padding:14px;margin-top:12px';
     panel.appendChild(raw);
+    if(m.direction==='outbound'&&m.status==='error'&&m.ref_id){
+      const again=document.createElement('button');
+      again.className='btn';again.textContent='Send again';again.style.cssText='margin:8px 8px 0 0';
+      again.onclick=async()=>{
+        try{await api(`api/messages/${id}/resend`,{method:'POST'});toast('Queued');panel.remove();}
+        catch(e){toast(e.message,'err');}
+      };
+      panel.appendChild(again);
+    }
     const close=document.createElement('button');
     close.className='btn';close.textContent='✕ Close';close.style.marginTop='8px';
     close.onclick=()=>panel.remove();

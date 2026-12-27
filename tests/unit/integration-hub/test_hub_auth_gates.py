@@ -11,7 +11,7 @@ full 401 / 403 / 2xx triple:
   POST /api/events/dicom-stored               → internal-sync | admin
   POST /api/events/ai-job-completed           → internal-sync | admin
   POST /api/atomfeed/trigger                  → admin
-  GET  /api/context/diagnostic-report/{oe_id} → internal-sync | admin
+  GET  /api/context/lab-results/{report_id} → internal-sync | admin
   GET  /api/context/patients/{id}/lab-reports → patient-context | admin
   GET  /api/context/patients/{id}/imaging     → patient-context | admin
 
@@ -133,11 +133,11 @@ class TestContextGates:
     """The hub context surface is machine-only.
 
     The "gate passed" case relies on the suite's unreachable upstream
-    hosts: the read degrades to 404 (DiagnosticReport unavailable) —
-    proving the request got past 401/403 into the handler.
+    hosts: the read ends in 503, proving that the request got past
+    401/403 into the handler.
     """
 
-    PATH = "/api/context/diagnostic-report/dr-1"
+    PATH = "/api/context/lab-results/dr-1"
 
     def test_requires_token(self, hub):
         r = hub.get(self.PATH)
@@ -160,11 +160,11 @@ class TestContextGates:
 
     def test_internal_sync_passes_gate(self, hub):
         r = hub.get(self.PATH, headers=harness.auth_header(["internal-sync"]))
-        assert r.status_code == 404  # gate passed; OpenELIS unreachable here
+        assert r.status_code == 503  # gate passed; OpenELIS unreachable here
 
     def test_admin_passes_gate(self, hub):
         r = hub.get(self.PATH, headers=harness.auth_header(["admin"]))
-        assert r.status_code == 404  # gate passed; OpenELIS unreachable here
+        assert r.status_code == 503  # gate passed; OpenELIS unreachable here
 
 
 class TestPatientContextGates:
@@ -187,7 +187,7 @@ class TestPatientContextGates:
 
     def test_role_opens_nothing_else(self, hub):
         portal = harness.auth_header(["patient-context"])
-        assert hub.get("/api/context/diagnostic-report/dr-1", headers=portal).status_code == 403
+        assert hub.get("/api/context/lab-results/dr-1", headers=portal).status_code == 403
         for path in ("/api/events/report-final", "/api/events/dicom-stored",
                      "/api/events/ai-job-completed", "/api/atomfeed/trigger"):
             assert hub.post(path, json={}, headers=portal).status_code == 403, path

@@ -77,7 +77,8 @@ class World:
     """The systems around the hub, each with an on/off switch."""
 
     def __init__(self, router):
-        self.up = {"openmrs_read": True, "openmrs_write": True, "openelis": True, "odoo": True}
+        self.up = {"openmrs_read": True, "openmrs_patient": True, "openmrs_write": True,
+                   "openelis": True, "odoo": True}
         self.writes: list[str] = []
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
@@ -92,6 +93,12 @@ class World:
         self.oe_reports = {RESULT["id"]: RESULT}
         self.results: dict[str, dict] = {}     # Observations, one per id: their last version
         self.catalog = [("718-7", HB, "g/dl")]
+        self.specimens = [{
+            "resourceType": "Specimen", "id": "spec-1",
+            "accessionIdentifier": {"system": "http://openelis-global.org/sampleItem_labNo",
+                                    "value": "DEV01260000000000016-1"},
+            "type": {"coding": [{"system": "http://openelis-global.org/sampleType",
+                                 "code": "Whole Bld", "display": "Whole Blood"}]}}]
         self.reports: list[dict] = []          # DiagnosticReports created in OpenMRS
         self.values: dict[str, dict] = {}      # Observations created there and not deleted
         # Of its REST API, by LOINC code; "decimals" is not in its answer.
@@ -225,7 +232,10 @@ class World:
                         if r["reference"].split("/")[1] in self.values]
                 return httpx.Response(200, json={
                     "id": kind, "status": report["status"], **({"result": refs} if refs else {})})
-            one = {"Patient": {self.patient["id"]: self.patient, "PAT-9": {"id": "PAT-9"}},
+            if parent == "Patient" and not self.up["openmrs_patient"]:
+                return httpx.Response(503)
+            one = {"Patient": {"PAT-9": {"id": "PAT-9", "identifier": [{"value": "MRN-9"}]},
+                               self.patient["id"]: self.patient},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
                    "Practitioner": self.providers,
                    "order": self.order_details}[parent].get(kind)
@@ -345,6 +355,14 @@ class World:
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in self.oe_patients
                                   if {"system": system, "value": value} in p["identifier"]))
+        if kind == "DiagnosticReport" and "_id" in req.url.params:
+            assert set(req.url.params.get_list("_include")) == {
+                f"DiagnosticReport:{what}" for what in ("result", "subject", "specimen")}
+            report = self.oe_reports.get(req.url.params["_id"])
+            wanted = [report["subject"], *report["result"]] if report else []
+            known = {**self.results, **{p["id"]: p for p in self.oe_patients}}
+            return self._bundle(*filter(None, [report, *(self.specimens if report else []), *(
+                known[ref["reference"].split("/")[-1]] for ref in wanted)]))
         if kind == "DiagnosticReport":
             return self._bundle(*self.oe_reports.values())
         return self._search_results(req)       # "fhir" is the next page of a search
