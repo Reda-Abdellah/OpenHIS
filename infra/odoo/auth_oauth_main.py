@@ -102,7 +102,8 @@ class OAuthLogin(Home):
             elif error == '2':
                 error = _("Access Denied")
             elif error == '3':
-                error = _("You do not have access to this database or your invitation has expired. Please ask for an invitation and be sure to follow the link in your invitation email.")
+                # OpenHIS patch: nobody is invited, the Keycloak roles decide
+                error = _("Your account has no access to Odoo. Ask the administrator of the platform for the role that you need.")
             else:
                 error = None
 

@@ -23,18 +23,23 @@ Covers:
   ✅ S4.12 — OpenMRS sign-in on the public address
   ✅ S4.13 — OpenELIS sign-in on the public address
   ✅ S4.14 — plain HTTP goes to the https:// address
+  ✅ S4.15 — Odoo rights follow the Keycloak roles; without one, no access
+  ✅ S4.16 — losing the role closes the Odoo account
+  ✅ S4.17 — nobody creates an Odoo account without Keycloak
+  ✅ S4.18 — deactivating a user in the admin dashboard closes the Odoo account
 """
 import html
 import re
 import socket
 import ssl
+import uuid
 from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 
 import pytest
 import httpx
 
-from .conftest import env_secret
+from .conftest import REALM, _master_admin_token, env_secret
 
 
 pytestmark = pytest.mark.e2e
@@ -192,15 +197,16 @@ def _needs(profile_url: str) -> None:
         pytest.skip(f"{profile_url} is not part of the running profiles")
 
 
-def _sign_in(browser: httpx.Client, start: str) -> httpx.Response:
-    """Follow *start* to the login page, sign in as admin, return where it ends."""
+def _sign_in(browser: httpx.Client, start: str, username: str = "admin",
+             password: str = env_secret("ADMIN_PASS", "admin123")) -> httpx.Response:
+    """Follow *start* to the login page, sign in, return where it ends."""
     page = browser.get(f"{PUBLIC_URL}{start}")
     assert str(page.url).startswith(f"{PUBLIC_URL}/keycloak/"), page.url
     assert page.status_code == 200, "Keycloak refuses the return address"
     form = re.search(r'id="kc-form-login"[^>]*action="([^"]+)"', page.text)
     assert form, "no login form"
     done = browser.post(html.unescape(form[1]), data={
-        "username": "admin", "password": env_secret("ADMIN_PASS", "admin123")})
+        "username": username, "password": password})
     if "kc-form-login" in done.text:
         pytest.skip("ADMIN_PASS is no longer the password of the admin user")
     return done
@@ -239,3 +245,103 @@ class TestS4_PublicAddress:
         r = browser.get(f"http://{HOST}/admin/?a=1", follow_redirects=False)
         assert r.status_code == 301
         assert r.headers["location"] == f"{PUBLIC_URL}/admin/?a=1"
+
+
+# ── Odoo (DEF-066) ───────────────────────────────────────────────────────────
+
+class Staff:
+    """Keycloak accounts made for one test."""
+    password = "E2e-pass-1234"
+
+    def __init__(self) -> None:
+        self.api = httpx.Client(base_url=f"{PORTAL}/keycloak/admin/realms/{REALM}/", timeout=10,
+                                headers={"Authorization": f"Bearer {_master_admin_token()}"})
+        self.ids: dict[str, str] = {}
+
+    def add(self, *roles: str) -> str:
+        name = f"e2e-{uuid.uuid4().hex[:10]}"
+        created = self.api.post("users", json={
+            "username": name, "email": f"{name}@example.org", "firstName": "E2E", "lastName": "Staff",
+            "enabled": True, "emailVerified": True,
+            "credentials": [{"type": "password", "value": self.password}]})
+        created.raise_for_status()
+        self.ids[name] = created.headers["location"].rpartition("/")[2]
+        self.roles("POST", name, *roles)
+        return name
+
+    def roles(self, method: str, name: str, *roles: str) -> None:
+        """Give ("POST") or take away ("DELETE") roles."""
+        self.api.request(method, f"users/{self.ids[name]}/role-mappings/realm", json=[
+            self.api.get(f"roles/{role}").json() for role in roles]).raise_for_status()
+
+
+@pytest.fixture
+def staff():
+    accounts = Staff()
+    yield accounts
+    for user_id in accounts.ids.values():
+        accounts.api.delete(f"users/{user_id}")
+
+
+class TestS4_OdooAccess:
+
+    @pytest.fixture(autouse=True)
+    def _odoo(self):
+        _needs("/web/login")
+
+    def _enter(self, browser: httpx.Client, name: str) -> httpx.Response:
+        """Sign in to Odoo with the Keycloak button of its login page."""
+        browser.cookies.clear()
+        page = browser.get(f"{PUBLIC_URL}/web/login").text
+        link = re.search(rf'href="{re.escape(PUBLIC_URL)}(/keycloak/[^"]+)"', page)
+        assert link, "no Keycloak button on the login page of Odoo"
+        return _sign_in(browser, html.unescape(link[1]), name, Staff.password)
+
+    def _call(self, browser: httpx.Client, path: str, **params) -> dict:
+        return browser.post(f"{PUBLIC_URL}/web/{path}", json={"jsonrpc": "2.0", "params": params}).json()
+
+    def _groups(self, browser: httpx.Client) -> set[str]:
+        """What the signed-in user is in Odoo; empty when nobody is signed in."""
+        return {group for group in ("base.group_user", "base.group_system", "stock.group_stock_user",
+                                    "stock.group_stock_manager")
+                if self._call(browser, "dataset/call_kw", model="res.users", method="has_group",
+                              args=[group], kwargs={}).get("result")}
+
+    @pytest.mark.parametrize("roles,expected", [
+        (["admin"], {"base.group_user", "base.group_system", "stock.group_stock_user",
+                     "stock.group_stock_manager"}),
+        (["pharmacist"], {"base.group_user", "stock.group_stock_user"}),
+        (["pharmacist", "clinician"], {"base.group_user", "stock.group_stock_user"}),
+        (["clinician"], set()),
+        (["patient"], set()),
+    ])
+    def test_s4_15_rights_follow_the_roles(self, browser, staff, roles, expected):
+        done = self._enter(browser, staff.add(*roles))
+        assert self._groups(browser) == expected, done.url
+        if not expected:
+            assert "no access to Odoo" in done.text
+
+    def test_s4_16_losing_the_role_closes_the_account(self, browser, staff):
+        name = staff.add("admin")
+        self._enter(browser, name)
+        open_session = dict(browser.cookies)
+        staff.roles("DELETE", name, "admin")
+        self._enter(browser, name)
+        assert self._groups(browser) == set()
+        browser.cookies.clear()
+        browser.cookies.update(open_session)
+        assert self._groups(browser) == set(), "the session opened before is still valid"
+        # and nothing of the administrator is left when the user comes back
+        staff.roles("POST", name, "pharmacist")
+        self._enter(browser, name)
+        assert self._groups(browser) == {"base.group_user", "stock.group_stock_user"}
+
+    def test_s4_17_no_account_without_keycloak(self, browser):
+        assert browser.get(f"{PUBLIC_URL}/web/signup").status_code == 404
+
+    def test_s4_18_deactivated_user_is_out(self, browser, staff, admin_api):
+        name = staff.add("pharmacist")
+        self._enter(browser, name)
+        assert self._groups(browser)
+        assert admin_api.delete(f"/identity/users/{staff.ids[name]}").status_code == 200
+        assert self._groups(browser) == set()
