@@ -352,7 +352,7 @@ Additionally, the current `DEV_MODE` guard is "forbid `ENV=production`". It shou
 2. For external MLLP input, document two supported modes:
    - (a) Port-forward via `docker compose -f compose/overrides/mllp-public.yml up -d` — a new optional override that adds the port mapping, with a big red warning.
    - (b) MLLP over TLS (stunnel or similar). Document but don't implement.
-3. Create `compose/overrides/mllp-public.yml` with the port mapping + a `command` logging a warning that it's public.
+3. *Replaced 2026-12-27 by `OPENHIS_MLLP_PORT` in `.env`: DEF-079.* Create `compose/overrides/mllp-public.yml` with the port mapping + a `command` logging a warning that it's public.
 4. Update `.env.example` and `README.md` to explain: default is internal-only; operators must explicitly opt in.
 
 **Acceptance criteria:**

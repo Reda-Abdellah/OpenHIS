@@ -59,7 +59,7 @@ make health
 | `http://localhost/ris/api/health` | `{"status":"ok"}` | implicit via `S3.*` |
 | `http://localhost/ai-controller/api/health` | `{"status":"ok"}` | `S3.2` |
 | `http://localhost/orthanc/system` | 200 + Orthanc metadata | `S3.1` |
-| TCP `localhost:2575` | Connection refused on a default stack (MLLP is internal-only since T-08); accepts only when `compose/overrides/mllp-public.yml` is applied | `S7.6` (self-skips when the port is not published) |
+| TCP `localhost:2575` | Connection refused on a default stack (closed to other computers since T-08); accepts only when `.env` sets `OPENHIS_MLLP_PORT=2575` | `S7.6` (self-skips when the port is closed) |
 
 ✅ **PASS:** all checks return the expected response within 5 seconds.
 ❌ **FAIL:** any service returns non-2xx or connection refused — run
@@ -282,7 +282,7 @@ and admissions reach OpenMRS.
 | S7.3 | `GET /hl7/api/messages` | Both messages present; `direction=outbound`, `status=sent` | Missing |
 | S7.4 | `GET /hl7/api/messages/stats` | `total ≥ 2`, `outbound ≥ 2`, by-type includes ADT^A04 + ORU^R01 | Wrong counts |
 | S7.5 | `GET /hl7/` | 200 + SPA title | SPA broken |
-| S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `compose/overrides/mllp-public.yml` is applied** — on a default stack the port is not host-published (T-08) and the test self-skips | Socket accepts on a default stack (the override leaked into the base compose) |
+| S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `.env` sets `OPENHIS_MLLP_PORT=2575`** — on a default stack the port is closed (T-08) and the test self-skips | Socket accepts on a default stack |
 | S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020) | 200 (fail-open — **critical**) |
 | S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code), then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044) | A value is missing, changed or duplicated |
