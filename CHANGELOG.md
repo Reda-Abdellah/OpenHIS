@@ -60,6 +60,7 @@ clients must be updated once, before `opm set-address`: see DEF-047 in the
 
 ### Fixed
 - DEF-066: `admin` and `pharmacist` enter Odoo, as administrator and Inventory user; other roles are refused. Nobody can create an Odoo account without Keycloak any more, and deactivating a user in the dashboard closes the Odoo account. **Existing sites:** archive the portal users of Odoo that you do not know
+- admin: users can be created in the dashboard again, with a temporary password to replace at the first sign-in; `POST /api/identity/users` answers 400 or 409 with the reason when Keycloak refuses a user (previously 503); deactivating a user ends the Keycloak sessions; the link to the Keycloak console works (DEF-073)
 - DEF-071: Keycloak is reported healthy only when it answers and has its realm; `make health` always said that it was
 - DEF-069: a patient whose sex is not known now reaches OpenELIS
 - DEF-070: RIS, MPI and admin no longer sign the user out after 5 minutes, and a report being written in the RIS stays on screen when the session is over

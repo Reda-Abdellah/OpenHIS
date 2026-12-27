@@ -345,3 +345,33 @@ class TestS4_OdooAccess:
         assert self._groups(browser)
         assert admin_api.delete(f"/identity/users/{staff.ids[name]}").status_code == 200
         assert self._groups(browser) == set()
+
+
+# ── Users made in the dashboard (DEF-073) ────────────────────────────────────
+
+def test_s4_19_life_of_a_user_made_in_the_dashboard(browser, staff, admin_api):
+    start = ("/keycloak/realms/openhis/protocol/openid-connect/auth?client_id=openhis-spa&response_type=code"
+             f"&scope=openid&redirect_uri={PUBLIC_URL}/admin/"
+             "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+    name = f"e2e-{uuid.uuid4().hex[:10]}"
+    user = {"username": name, "email": f"{name}@example.org", "first_name": "E2E", "last_name": "Staff",
+            "roles": ["clinician"], "temporary_password": "given-by-the-admin"}
+    created = admin_api.post("/identity/users", json=user)
+    assert created.status_code == 201, created.text
+    user_id = staff.ids[name] = created.json()["id"]
+    refused = admin_api.post("/identity/users", json=user)
+    assert refused.status_code == 409 and "User exists" in refused.text
+    assert admin_api.get(f"/identity/users/{user_id}").json()["roles"] == ["clinician"]
+
+    # The first sign-in asks for a password that only the user knows.
+    page = _sign_in(browser, start, name, user["temporary_password"])
+    form = re.search(r'id="kc-passwd-update-form"[^>]*action="([^"]+)"', page.text)
+    assert form, page.url
+    done = browser.post(html.unescape(form[1]), data={
+        "password-new": Staff.password, "password-confirm": Staff.password})
+    assert str(done.url).startswith(f"{PUBLIC_URL}/admin/"), done.url
+    assert len(staff.api.get(f"users/{user_id}/sessions").json()) == 1
+
+    assert admin_api.delete(f"/identity/users/{user_id}").status_code == 200
+    assert staff.api.get(f"users/{user_id}/sessions").json() == []
+    assert "kc-form-login" in browser.get(f"{PUBLIC_URL}{start}").text, "still signed in"

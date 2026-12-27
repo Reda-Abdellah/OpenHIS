@@ -14,7 +14,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from jwt_auth import require_roles
 from database import audit
@@ -34,7 +34,7 @@ class CreateUserRequest(BaseModel):
     first_name:         str
     last_name:          str
     roles:              list[str]   # Keycloak realm roles
-    temporary_password: str
+    temporary_password: str = Field(min_length=1)
 
 
 async def _publish(event_type: str, payload: dict) -> None:
@@ -64,6 +64,8 @@ async def create_user(
     """Create a user in Keycloak, assign roles, and provision in host apps."""
     try:
         kc_id = await keycloak_client.create_user(body)
+    except keycloak_client.UserRefused as e:
+        raise HTTPException(e.status_code, str(e))
     except Exception as e:
         raise HTTPException(503, f"Keycloak unavailable: {e}")
 
@@ -120,7 +122,7 @@ async def deactivate_user(
     user_id: str,
     claims: dict = Depends(require_roles("admin")),
 ):
-    """Disable a user. Keycloak is disabled first so all tokens are immediately rejected."""
+    """Disable a user, in Keycloak first: no new token is given."""
     try:
         await keycloak_client.disable_user(user_id)
     except Exception as e:
