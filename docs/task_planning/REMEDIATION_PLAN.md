@@ -859,6 +859,12 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 
 ### T-19: Fix remaining opm commands — config auth, upgrade wait, subprocess timeouts
 
+> **Done 2026-12-27, not as planned below.** No token: a client with the role `admin` would leave a
+> key to every patient record in `.env`. `opm config` runs in the container of the admin service
+> instead. `opm status` asks Docker, because the registry only knows the four base services. The wait
+> is the one of Compose (`--wait`); commands that download have no time limit, because the first
+> start takes 20 minutes.
+
 **Priority:** P1
 **Addresses:** F#58, F#73, F#74
 **Effort:** 2 h
@@ -1357,7 +1363,7 @@ Check tasks off as they land. Link the PR number after the title.
 - [ ] T-16: Fix MPI matcher (diacritics, threshold ADR)
 - [ ] T-17: Fix HL7 parser, Redis pooling, rename token.py, centralize maxlen
 - [ ] T-18: Fix FHIR translator edge cases
-- [ ] T-19: Fix opm commands (config auth, upgrade wait, timeouts)
+- [x] T-19: Fix opm commands (config auth, upgrade wait, timeouts)
 - [ ] T-20: Fix opm add-service scaffold
 - [ ] T-21: Implement data retention policies
 
