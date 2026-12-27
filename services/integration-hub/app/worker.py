@@ -169,7 +169,10 @@ async def _send_lab_order(sr: dict) -> str:
         # Not among the patients polled lately, maybe: the retry will find it.
         await _deliver_new("patients", await openmrs.get_resource("Patient", openmrs_id))
         raise
-    return await openelis.put_service_request(sr, patient_id)
+    requester = sr.get("requester", {}).get("reference", "")
+    prescriber = await openmrs.get_resource(*requester.split("/")) \
+        if requester.startswith("Practitioner/") else None
+    return await openelis.put_service_request(sr, patient_id, prescriber)
 
 
 async def _order_in_openelis(oid: str, sr: dict, oe_id: str) -> None:
@@ -197,8 +200,11 @@ async def _send_result(dr: dict) -> bool:
     # OpenMRS accepts a report about a patient it does not have, and files it
     # under nobody.
     await openmrs.get_resource("Patient", openmrs_id)
+    # It refuses a report based on a request that it does not have, and OpenELIS
+    # makes a request of its own for each test.
+    report = {k: v for k, v in dr.items() if k != "basedOn"}
     return await openmrs.post_diagnostic_report(
-        {**dr, "subject": {"reference": f"Patient/{openmrs_id}"}})
+        {**report, "subject": {"reference": f"Patient/{openmrs_id}"}})
 
 
 async def _result_in_openmrs(rid: str, dr: dict, _ok: bool) -> None:
@@ -285,6 +291,20 @@ async def _sync_results() -> int:
     return count
 
 
+async def _report_rejected_orders() -> int:
+    """The hub has delivered these orders, and OpenELIS has said no since."""
+    count = 0
+    for oid in await openelis.get_rejected_orders():
+        if not await _is_delivered("orders-rejected", oid):
+            await audit.log_event(
+                "order_rejected", "ServiceRequest", oid, "oe→hub", "failed",
+                "OpenELIS has no active test with this LOINC code, or the sex or the birth date of "
+                "the patient is missing. The order is in its page Electronic Orders, as NonConforming")
+            await _mark_delivered("orders-rejected", oid)
+            count += 1
+    return count
+
+
 async def _retry() -> int:
     r = _get_redis()
     if r is not None:
@@ -336,6 +356,7 @@ async def poll_once(requeue_failed: bool = False) -> dict:
                 summary["orders"]  = await _stage("ServiceRequest", _sync_orders)
             if is_deployed("laboratory"):
                 summary["results"] = await _stage("DiagnosticReport", _sync_results)
+                summary["rejected"] = await _stage("Task", _report_rejected_orders)
         summary["retried"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
     return summary

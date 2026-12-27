@@ -268,7 +268,14 @@ pour un hôpital. Avant toute donnée patient réelle :
 2. **Certificat TLS** — remplacez le certificat auto-signé de `infra/ssl/` par
    un certificat émis par une AC ou par l'autorité de l'hôpital.
 
-3. **Dérouler la checklist de sécurité** —
+3. **Catalogue du laboratoire** (profil `laboratory`) — une analyse prescrite
+   dans OpenMRS arrive dans OpenELIS si une analyse active y porte le même code
+   LOINC ; sinon OpenELIS la rejette, et le journal d'audit de l'integration-hub
+   le dit (`order_rejected`). Dans le catalogue fourni, 36 analyses sur 180 ont un
+   code. Complétez les autres dans OpenELIS : *Admin → Test Management → Modify
+   tests*.
+
+4. **Dérouler la checklist de sécurité** —
    [`docs/explaining_the_project/security.md`](explaining_the_project/security.md) :
    secrets, durcissement Keycloak, MLLP/HL7, Redis, TLS/réseau, sauvegardes.
 

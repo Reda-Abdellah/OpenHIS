@@ -68,6 +68,7 @@ LINK    = "http://openelis-global.org/pat_stNumber"
 RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
            "code": {"coding": [{"system": "http://loinc.org", "code": "718-7"}]},
            "subject": {"reference": "Patient/oe-9"},
+           "basedOn": [{"reference": "ServiceRequest/LAB-1"}],
            "result": [{"reference": "Observation/obs-1"}]}
 
 
@@ -84,6 +85,8 @@ class World:
         self.oe_patients: list[dict] = [
             {"resourceType": "Patient", "id": "oe-9", "identifier": [{"system": LINK, "value": "PAT-9"}]}]
         self.stored: dict[str, dict] = {}      # orders put in this store
+        self.tasks: dict[str, dict] = {}       # what makes OpenELIS import them
+        self.practitioners: dict[str, dict] = {}
         self.reports: list[dict] = []          # DiagnosticReports created in OpenMRS
         self.status = 503
         self.body = None        # JSON that comes with the status above
@@ -91,6 +94,7 @@ class World:
         self.redis_server = fakeredis.FakeServer()
         self.orders: list[dict] = []           # as the FHIR API gives them
         self.order_details: dict[str, dict] = {}   # what only the REST API gives
+        self.providers = {"pr-1": {"resourceType": "Practitioner", "id": "pr-1"}}
         self.page = 100
         self.add_order("ORDER-1")
         router.route(host="openmrs-hub-test").mock(side_effect=self._openmrs)
@@ -160,10 +164,13 @@ class World:
                 return self._search_orders(req)
             one = {"Patient": {self.patient["id"]: self.patient, "PAT-9": {"id": "PAT-9"}},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
+                   "Practitioner": self.providers,
                    "order": self.order_details}[parent].get(kind)
             return httpx.Response(200, json=one) if one else httpx.Response(404)
         if not self.up["openmrs_write"]:
             return httpx.Response(self.status, json=self.body)
+        if kind == "DiagnosticReport" and "basedOn" in json.loads(req.content):
+            return httpx.Response(400)     # it does not have the request of OpenELIS
         self.writes.append(f"openmrs:{kind}")
         if kind == "DiagnosticReport":
             self.reports.append(json.loads(req.content))
@@ -194,10 +201,30 @@ class World:
 
     def _store(self, req):
         *_, parent, kind = req.url.path.split("/")
-        if req.method == "PUT":
-            self.writes.append(f"openelis:{parent}")
-            self.stored[kind] = json.loads(req.content)
-            return httpx.Response(201, json=self.stored[kind])
+        if req.method == "POST":
+            if not self.up["openelis"]:
+                return httpx.Response(self.status)
+            assert kind == "fhir", "one transaction: OpenELIS never sees half an order"
+            for entry in json.loads(req.content)["entry"]:
+                resource, rtype = entry["resource"], entry["resource"]["resourceType"]
+                assert entry["request"] == {"method": "PUT", "url": f"{rtype}/{resource['id']}"}
+                if rtype == "Task":
+                    # OpenELIS rejects, as a duplicate, an order it is asked for again.
+                    assert resource["id"] not in self.tasks
+                    self.tasks[resource["id"]] = resource
+                elif rtype == "ServiceRequest":
+                    self.writes.append("openelis:ServiceRequest")
+                    self.stored[resource["id"]] = resource
+                elif rtype == "Practitioner":
+                    self.practitioners[resource["id"]] = resource
+            return httpx.Response(200, json={"resourceType": "Bundle"})
+        if parent == "Task":
+            return httpx.Response(200, json=self.tasks[kind]) if kind in self.tasks \
+                else httpx.Response(404)
+        if kind == "Task":
+            return self._bundle(*(t for t in self.tasks.values()
+                                  if t["status"] == req.url.params["status"]
+                                  and t["owner"]["reference"] == req.url.params["owner"]))
         if parent == "Patient":
             one = [p for p in self.oe_patients if p["id"] == kind]
             return httpx.Response(200, json=one[0]) if one else httpx.Response(404)

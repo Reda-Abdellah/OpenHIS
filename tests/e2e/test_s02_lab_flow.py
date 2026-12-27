@@ -8,11 +8,14 @@ Covers:
   ✅ S2.2 — integration-hub /api/atomfeed/trigger accepts the request
   ✅ S2.3 — integration-hub /api/events/report-final queues a payload
   ✅ S2.4 — hub audit captures the queued event (within 5s)
-  ✅ S2.5 — an order placed in OpenMRS reaches the FHIR store of OpenELIS
+  ✅ S2.5 — an order placed in OpenMRS is an incoming order of OpenELIS
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
+  ✅ S2.7 — the laboratory enters the order of S2.5, its result reaches OpenMRS
 """
+import re
 import time
 import uuid
+from http.cookiejar import DefaultCookiePolicy
 
 import httpx
 import pytest
@@ -107,14 +110,17 @@ def wait_for_audit(hub_api, resource_id: str, **expected) -> dict:
 class TestS2_BetweenOpenMRSAndOpenELIS:
 
     HAEMOGLOBIN = "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # LOINC 718-7
+    CREATININE  = "790AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # in no active test of OpenELIS
     ECG         = "161157AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    imported: tuple[str, dict] | None = None                       # order of S2.5 and its patient
 
     def test_s2_5_openmrs_to_openelis_service_request(
-            self, hub_api, openmrs_patient, place_openmrs_order, openelis_store):
-        """DEF-052: an order is stored for the right OpenELIS patient. That
-        OpenELIS makes a laboratory order from it is not tested: it does not yet.
+            self, hub_api, openmrs_patient, place_openmrs_order, openelis_store, stack_secret):
+        """DEF-052: an order is stored for the right OpenELIS patient.
+        DEF-060: OpenELIS makes an incoming order from it, or the hub says it did not.
         """
         order = place_openmrs_order(self.HAEMOGLOBIN, urgency="STAT")
+        unknown = place_openmrs_order(self.CREATININE)
         ecg = place_openmrs_order(self.ECG)
         wait_for_audit(hub_api, order, resource_type="ServiceRequest",
                        direction="omrs→oe", status="ok")
@@ -133,6 +139,23 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         # OpenMRS classes an ECG with the laboratory tests. It is not one.
         wait_for_audit(hub_api, ecg, event_type="order_not_routed")
         assert httpx.get(f"{openelis_store}/ServiceRequest/{ecg}", timeout=15).status_code == 404
+
+        # OpenELIS looks for new orders every two minutes.
+        deadline, seen = time.monotonic() + 240, {}
+        while not {order, unknown} <= set(seen):
+            assert time.monotonic() < deadline, f"OpenELIS has imported only {set(seen)}"
+            time.sleep(3)
+            r = httpx.get(f"{PORTAL}/OpenELIS-Global/rest/ElectronicOrders", timeout=30, params={
+                "searchType": "DATE_STATUS", "startDate": "", "endDate": "", "statusId": "",
+                "useAllInfo": "true"}, auth=(stack_secret("OPENELIS_USER", "admin"),
+                                             stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
+            assert r.status_code == 200, f"{r.status_code} {r.text[:200]}"
+            seen = {o["externalOrderId"]: o for o in r.json()["eOrders"] or []}
+        assert (seen[order]["status"], seen[order]["priority"]) == ("Entered", "STAT")
+        assert seen[order]["testName"].startswith("HGB")
+        assert seen[unknown]["status"] == "NonConforming"
+        type(self).imported = order, openmrs_patient
+        wait_for_audit(hub_api, unknown, event_type="order_rejected", status="failed")
 
     def test_s2_6_openelis_to_openmrs_diagnostic_report(
             self, hub_api, openmrs_patient, openelis_store):
@@ -168,6 +191,77 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         [report] = [e["resource"] for e in r.json().get("entry", [])]
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
         assert report["status"] == "final"
+
+    def test_s2_7_a_result_entered_in_openelis_reaches_openmrs(
+            self, hub_api, stack_secret, monkeypatch):
+        """DEF-083, DEF-084: a real result, not one written in the store as in S2.6.
+
+        These are the requests of the entry, result and validation pages of OpenELIS.
+        Like its patient form, the entry leaves out the link to OpenMRS.
+        """
+        if self.imported is None:
+            pytest.skip("OpenELIS did not import the order of S2.5")
+        order, patient = self.imported
+        # The pages keep their data in the session, and its cookie is "Secure".
+        monkeypatch.setattr(DefaultCookiePolicy, "return_ok_secure", lambda *_: True)
+        lab = httpx.Client(base_url=f"{PORTAL}/OpenELIS-Global/", timeout=60,
+                           headers={"X-CSRF-Token": "unused"},
+                           auth=(stack_secret("OPENELIS_USER", "admin"),
+                                 stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
+
+        def get(path: str, **params) -> httpx.Response:
+            r = lab.get(path, params=params)
+            assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+            return r
+
+        def post(path: str, body: dict) -> None:
+            r = lab.post(path, json=body)
+            assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+
+        filled = get("ajaxQueryXML", provider="LabOrderSearchProvider", orderNumber=order).text
+        guid, sample, test = (re.search(p, filled)[1] for p in (
+            "<guid>(.+?)<", "<sampleType><id>(.+?)<", "<test><id>(.+?)<"))
+        assert "<lastName>Provider</lastName>" in filled, "the prescriber is missing"
+        [found] = get("rest/patient-search-results", guid=guid).json()["patientSearchResults"]
+        form = get("rest/patient-details", patientID=found["patientID"]).json()
+        number = re.search("<formfield>(.+?)<", get(
+            "ajaxQueryXML", provider="SampleEntryGenerateScanProvider").text)[1]
+        blank = get("rest/SamplePatientEntry").json()
+        post("rest/SamplePatientEntry", {
+            "currentDate": blank["currentDate"], "rememberSiteAndRequester": False,
+            "patientProperties": {**{k: v for k, v in form.items() if k.lower() != "stnumber"},
+                                  "patientUpdateStatus": "UPDATE"},
+            "sampleXML": f"<samples><sample sampleID='{sample}' date='' time='' collector='' "
+                         f"tests='{test}' testSectionMap='' testSampleTypeMap='' panels='' "
+                         "rejected='false' rejectReasonId='' initialConditionIds=''/></samples>",
+            "sampleOrderItems": {
+                "externalOrderNumber": order, "labNo": number, "priority": "STAT", "modified": True,
+                "requestDate": blank["sampleOrderItems"]["requestDate"],
+                "receivedDateForDisplay": blank["sampleOrderItems"]["receivedDateForDisplay"],
+                "referringSiteName": "E2E clinic", "providerLastName": "Provider",
+                "providerFirstName": "Unknown"}})
+
+        page = get("rest/LogbookResults", labNumber=number, doRange="false", finished="true").json()
+        [row] = page["testResult"]
+        post("rest/LogbookResults", {
+            "currentDate": page["currentDate"], "paging": page["paging"],
+            "testResult": [{**row, "resultValue": "7.9", "isModified": True, "reportable": True}]})
+        page = get("rest/AccessionValidation", accessionNumber=number, doRange="false").json()
+        [row] = page["resultList"]
+        assert row["result"] == "7.9"
+        post("rest/AccessionValidation", {**page, "resultList": [{**row, "isAccepted": True}]})
+
+        deadline, reports = time.monotonic() + 90, []
+        while not reports and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/DiagnosticReport", timeout=30,
+                          params={"patient": patient["uuid"]}, headers=patient["headers"])
+            assert r.status_code == 200, r.text[:200]
+            reports = [e["resource"] for e in r.json().get("entry", [])]
+        [report] = reports
+        assert report["status"] == "final"
+        assert "718-7" in [c["code"] for c in report["code"]["coding"]]
 
     def _search(self, rtype: str, **params) -> list[dict]:
         r = httpx.get(f"{self.store}/{rtype}", params=params, timeout=15,

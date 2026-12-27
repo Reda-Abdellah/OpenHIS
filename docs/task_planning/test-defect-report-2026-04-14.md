@@ -1043,7 +1043,7 @@ that is already initialised. Nothing uses it any more; retire it by hand.
 
 ---
 
-### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED 2026-12-25 — validated on a local full stack; OpenELIS still makes no order of its own from them)*
+### DEF-052 — No laboratory order of OpenMRS reaches OpenELIS  *(FIXED 2026-12-25 — validated on a local full stack; imported by OpenELIS since DEF-060)*
 
 **Affected:** `services/integration-hub/app/worker.py`,
 `app/services/openmrs.py`, `app/services/openelis.py`
@@ -1068,25 +1068,13 @@ sent to `/OpenELIS-Global/fhir/ServiceRequest`, which OpenELIS does not serve (4
   patient not linked yet is sent first, and the order follows at the next attempt.
   An order that is no longer active is not sent.
 
-**Not solved: the order does not appear in the screens of OpenELIS.** It is stored
-and can be read back, but the laboratory must still enter it by hand. According to
-its code (read, not tried), OpenELIS imports an order when it finds a FHIR `Task`:
-- status `requested`, `basedOn` the ServiceRequest, `for` the Patient, and an owner
-  listed in `org.openelisglobal.remote.source.identifier`;
-- on a server listed in `org.openelisglobal.remote.source.uri`, read every 2 minutes;
-- with the site setting "external orders" on;
-- for a test or panel that has the LOINC code of the order, and a patient with a
-  birth date, a gender and an identifier.
-
-Here the hub writes no Task, `infra/openelis/extra.properties.j2` has neither
-setting, "external orders" is off, 36 of the 180 active tests of the shipped
-catalogue have a LOINC code and no panel has one.
+**Then:** DEF-060 makes OpenELIS import these orders.
 
 **Other limits:**
 - Many tests of the shipped OpenMRS dictionary have no LOINC code, serum potassium
   and serum electrolytes among them. Their orders are refused until the site maps
   them.
-- An order stopped in OpenMRS after it was sent stays active in the store.
+- An order stopped in OpenMRS after it was sent stays active in OpenELIS.
 - Orders of a module that is not deployed are skipped. When it is enabled later,
   only those of the last 10 minutes before the latest order are sent.
 
@@ -1114,8 +1102,9 @@ retried, never guessed.
 - Reports already filed without a patient stay so in OpenMRS.
 - `lab_result.ready` still carries the ids of OpenELIS, `subject` included: its
   subscribers read the report back there.
-- OpenMRS keeps the name, status and date of the report, not its values: it drops
-  the references to Observations that are in another server.
+- OpenMRS keeps the name, status and date of the report, not its values: DEF-085.
+- The reports of this validation were made by hand. OpenMRS refused the real ones:
+  DEF-084.
 - OpenMRS refuses (422) a report whose code is not in its dictionary.
 
 **Tests:** `tests/unit/integration-hub/test_result_routing.py`; e2e S2.6, now
@@ -1535,16 +1524,39 @@ address to send them to. Fixing this only makes sense with a receiver.
 
 ---
 
-### DEF-060 — OpenELIS makes no order from an OpenMRS laboratory order  *(OPEN)*
+### DEF-060 — OpenELIS makes no order from an OpenMRS laboratory order  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `services/integration-hub/`, `infra/openelis/`
-**Symptom:** since DEF-052 the hub stores the orders of OpenMRS in the FHIR store of
-OpenELIS, under the right patient. OpenELIS does not read them: the laboratory still
-types each order in.
-**What is missing** (read in the code of OpenELIS, not tried): a FHIR `Task` written
-next to each order, two settings in `infra/openelis/extra.properties.j2`
-(`remote.source.uri` and `remote.source.identifier`), the site option "external
-orders", and LOINC codes on the OpenELIS tests: 36 of the 180 active ones have one.
+**Affected:** `services/integration-hub/`, `compose/profiles/laboratory.yml`, `infra/openelis/`
+**Symptom:** since DEF-052 the hub stored the orders of OpenMRS in the FHIR store of OpenELIS, under
+the right patient. OpenELIS did not read them: the laboratory still typed each order in.
+**Root cause:** OpenELIS imports an order when it finds a FHIR `Task` addressed to it. The hub wrote
+none, OpenELIS was not told where to look, and its entry form hid the incoming orders.
+**Fix:**
+- The hub writes the order, its `Task` and the prescriber in one transaction, once: OpenELIS rejects
+  as a duplicate an order that it is asked for again.
+- `remote.source.uri` and `remote.source.identifier` are set in `compose/profiles/laboratory.yml`.
+  OpenELIS looks for new orders every two minutes, and lists them in *Order → Electronic Orders*.
+  The entry form is filled with the patient, the test, the priority and the prescriber; the
+  laboratory adds its number and the site.
+- `infra/openelis/SystemConfiguration.properties` turns on the option "external orders" and turns off
+  "National ID required": OpenMRS gives no national number, and the form could not be saved without
+  one. OpenELIS applies this file at each start, over what was changed in its administration pages.
+- An order that OpenELIS rejects is audited once by the hub, as `order_rejected`. OpenELIS keeps it
+  in its list, as `NonConforming`.
+
+**To do on each site:** OpenELIS rejects an order when no active test has its LOINC code. In the
+catalogue it comes with, 36 of the 180 active tests have one (23 codes: blood count, HIV, a few
+others) and no panel has one. The laboratory must complete its catalogue; `order_rejected` tells
+which orders were missed. Creatinine is one of them.
+**Limits:**
+- OpenELIS also rejects an order for a patient without a birth date, or whose sex is not male or
+  female.
+- An order stopped in OpenMRS after it was sent stays in OpenELIS, which has no way to cancel it.
+- Orders sent before this version are not sent again: enter them by hand.
+
+**Existing sites:** `make up` recreates OpenELIS; allow a few minutes.
+**Tests:** `tests/unit/integration-hub/test_order_routing.py`, `test_adapters_raise.py`;
+`tests/unit/platform/test_env_wiring.py`; e2e S2.5 and S2.7.
 
 ---
 
@@ -1997,6 +2009,58 @@ what the other copies may already have, which changes nothing there.
 **Existing sites:** nothing to do. The backups made before keep the defect: after restoring one, look
 in OpenELIS for the patients registered while it was made.
 **Tests:** `tests/unit/platform/test_backup_scripts.py`
+
+---
+
+### DEF-083 — OpenELIS loses the link between its patient and the one of OpenMRS  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `infra/openelis/init/`, `compose/profiles/laboratory.yml`
+**Symptom:** once the laboratory had saved an order for a patient of OpenMRS, no result of this
+patient went back: `result_route_failed`, "linked to no OpenMRS patient". The next change of the
+patient in OpenMRS would have made a second record in OpenELIS.
+**Root cause:** the hub writes the OpenMRS id in the "ST" number of the patient. The patient form of
+OpenELIS does not show this number, and empties it when it is saved. The entry form of an order
+contains the patient form.
+**Fix:** a rule in the database of OpenELIS, set by `openelis-init`, keeps the "ST" number when it
+would be emptied. It can still be changed.
+**Existing sites:** `make up` sets the rule. The links already lost do not come back: for these
+patients, enter the results in OpenMRS by hand.
+**Tests:** `tests/unit/platform/test_env_wiring.py`; e2e S2.7.
+
+---
+
+### DEF-084 — OpenMRS refuses every real result of OpenELIS  *(FIXED 2026-12-27 — validated on a local stack)*
+
+**Affected:** `services/integration-hub/app/worker.py`
+**Symptom:** `result_route_failed`, HTTP 400, for each result that the laboratory validates.
+**Root cause:** the report of OpenELIS is based on a request of its own (`basedOn`), and OpenMRS
+refuses a reference to a request that it does not have. DEF-054 was validated with reports written
+by hand in the FHIR store, without this reference.
+**Fix:** the hub leaves `basedOn` out.
+**Existing sites:** `POST /integration-hub/api/atomfeed/trigger` sends the refused results again.
+**Tests:** the simulated OpenMRS of `tests/unit/integration-hub/conftest.py` now refuses them too;
+e2e S2.7 validates a real result.
+
+---
+
+### DEF-085 — The values of the laboratory results do not reach OpenMRS  *(OPEN)*
+
+**Affected service:** `services/integration-hub/`
+**Symptom:** the clinician sees in OpenMRS that a haemoglobin is final, not that it is 7.9 g/dL.
+**Root cause:** the values are in Observations of the FHIR store of OpenELIS, that the report only
+refers to. OpenMRS drops these references. For HL7 results, the hub already writes the Observations
+in OpenMRS (DEF-044).
+**To know:** OpenELIS gives a numeric result as text (`valueString`), without a unit.
+
+---
+
+### DEF-086 — The laboratory does not see the hospital number of a patient  *(OPEN)*
+
+**Affected service:** `services/integration-hub/`
+**Symptom:** a patient of OpenMRS has no number in the screens of OpenELIS: the laboratory can only
+compare the name and the birth date.
+**Root cause:** the identifiers of OpenMRS have no `system`, which OpenELIS wants, so the hub leaves
+them out (DEF-043). OpenELIS has a field for such a number (`pat_subjectNumber`).
 
 ---
 

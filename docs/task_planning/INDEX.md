@@ -106,7 +106,7 @@
 | DEF-041 | AI results never reach OpenMRS (kept so on purpose: the demo pipelines invent findings) | `OPEN` | — |
 | DEF-042 | OpenMRS refuses the tokens of the patient portal, the HL7 gateway and the RIS | `FIXED 2026-12-25 — validated on a local full stack` | fix/openmrs-machine-accounts |
 | DEF-051 | Imaging orders placed in OpenMRS never reach the RIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` | `fix/openmrs-orders` |
-| DEF-052 | No laboratory order of OpenMRS reaches OpenELIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` — the order is stored for OpenELIS, which still makes no order of its own from it: the laboratory enters it by hand | `fix/openmrs-orders` |
+| DEF-052 | No laboratory order of OpenMRS reaches OpenELIS (query refused by OpenMRS) | `FIXED 2026-12-25 — validated on a local full stack` — imported by OpenELIS since DEF-060 | `fix/openmrs-orders` |
 | DEF-054 | A laboratory result is filed under nobody in OpenMRS, and audited "ok" | `FIXED 2026-12-25 — validated on a local full stack` | `fix/openmrs-orders` |
 | DEF-055 | Patients registered in OpenMRS never reach the MPI (empty MRN) | `FIXED 2026-12-25 — validated on a local full stack` — existing sites must delete two Redis keys | `fix/openmrs-orders` |
 | DEF-045 | Keycloak loses its users when its container is recreated | `FIXED 2026-12-25 — validated on a real Keycloak 24` | fix/keycloak-persistence-production |
@@ -121,7 +121,7 @@
 | DEF-057 | Anyone on the network can read and change laboratory data over IPv6 | `FIXED 2026-12-25 — validated on a local full stack` | `security/internal-fhir-routes` |
 | DEF-058 | The hub always reports itself as degraded | `FIXED 2026-12-25 — validated on a local full stack` | `fix/hub-health` |
 | DEF-059 | No laboratory result leaves by HL7 | `OPEN` | — |
-| DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `OPEN` | — |
+| DEF-060 | OpenELIS makes no order from an OpenMRS laboratory order | `FIXED 2026-12-27 — validated on a local stack` — each site must give LOINC codes to its tests | `feat/openelis-orders` |
 | DEF-061 | Nobody can sign in to OpenMRS after a fresh installation, until it is restarted | `FIXED 2026-12-26 — validated on a local full stack` | `fix/public-address` |
 | DEF-062 | The DICOM viewer (OHIF) is a blank page | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
 | DEF-063 | OpenELIS shows `{"success":true}` after a Keycloak sign-in | `FIXED 2026-12-26 — validated on a local full stack` | `fix/imaging-lab-erp-access` |
@@ -144,6 +144,10 @@
 | DEF-080 | Every account of the server can read the passwords in `.env` and in the rendered Keycloak realm | `FIXED 2026-12-27 — validated on a local stack` | `fix/env-rights` |
 | DEF-081 | Every account of the server can read the backups, patients included | `FIXED 2026-12-27 — validated on a local stack` | `fix/backup-rights` |
 | DEF-082 | A patient registered during a hot backup is twice in OpenELIS after the restore, or missing in the MPI | `FIXED 2026-12-27 — validated on a local stack` | `fix/hot-backup-gap` |
+| DEF-083 | OpenELIS loses the link between its patient and the one of OpenMRS when the laboratory saves an order | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-orders` |
+| DEF-084 | OpenMRS refuses every real result of OpenELIS (400) | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-orders` |
+| DEF-085 | The values of the laboratory results do not reach OpenMRS | `OPEN` | — |
+| DEF-086 | The laboratory does not see the hospital number of a patient | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

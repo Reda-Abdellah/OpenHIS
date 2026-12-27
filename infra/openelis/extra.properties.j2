@@ -15,7 +15,8 @@ org.openelisglobal.fhir.subscriber=
 org.openelisglobal.fhir.subscriber.resources=Task,Patient,ServiceRequest,DiagnosticReport,Observation,Specimen,Practitioner,Encounter
 org.openelisglobal.fhir.subscriber.allowHTTP=true
 
-# Remote source — disable update status sync (no external FHIR source in this deployment).
+# Remote source — set in compose/profiles/laboratory.yml. The orders to import are in the
+# store above: there is no other server to tell their status.
 org.openelisglobal.remote.source.updateStatus=false
 
 # Odoo — disable integration; OdooConnectionConfig is @ConditionalOnProperty so
