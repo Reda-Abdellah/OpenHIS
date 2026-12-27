@@ -55,6 +55,9 @@ where compose has already injected the `.env` values — nothing is hardcoded.
 
 Caveats worth knowing:
 
+- **Only the account that makes a backup, and root, can open it**: it holds the
+  patients and the password hashes. Use one of these two to restore it, and to
+  copy it to another machine.
 - **Orthanc** splits its data: the index lives in the shared postgres
   (`orthanc` DB), pixel data in the `orthanc-data` volume. `backup.sh` takes
   both in the same backup window — always restore them **together**.

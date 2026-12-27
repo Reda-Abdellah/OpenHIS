@@ -68,6 +68,7 @@ whatever `.env` says: see DEF-076 in the same registry for the command that chan
 - integration-hub: `/api/health` lists only the modules of `OPENHIS_PROFILES` (DEF-058)
 
 ### Fixed
+- **Security** — DEF-081: `make backup` closes the backups, which hold the patients, to the other accounts of the server. **Existing sites:** `chmod 700 backups` closes the older ones. If another account copies or restores the backups, use the account that makes them, or root, instead
 - **Security** — DEF-080: `.env` and the files that `opm` renders with its passwords can no longer be read by the other accounts of the server. **Existing sites:** `chmod 600 .env && chmod 700 infra/keycloak infra/openmrs infra/openelis`
 - DEF-079: `make up` and `opm up` no longer close the HL7 port of the site. **Existing sites** that opened it: write `OPENHIS_MLLP_PORT=2575` in `.env` before `make up`, or the analysers are cut off
 - DEF-078: `make up` and `opm up` no longer put Keycloak back in development mode. **Existing sites:** `make up` recreates Keycloak: users and passwords are kept, everybody signs in again

@@ -1962,14 +1962,19 @@ a restart. If people who must not know the passwords have an account on the serv
 
 ---
 
-### DEF-081 — Every account of the server can read the backups  *(OPEN)*
+### DEF-081 — Every account of the server can read the backups  *(FIXED 2026-12-27 — validated on a local stack)*
 
 **Affected:** `scripts/backup.sh`
-**Symptom:** `make backup` writes the database dumps with the usual rights of the server (files 644,
-folders 755). Any account of the server can read the patients in them, and the password hashes. Seen
-on a real backup on 2026-12-27. As for DEF-080, a parent folder that is closed hides the problem.
-**Root cause:** the script never sets the rights of what it creates.
-**Existing sites, until the fix:** `chmod 700 backups`, or the folder given in `BACKUP_DIR`.
+**Symptom:** `make backup` wrote the database dumps with the usual rights of the server (files 644,
+folders 755). Any account of the server could read the patients in them, and the password hashes. As
+for DEF-080, a parent folder that is closed hid the problem.
+**Root cause:** the script never set the rights of what it creates.
+**Fix:** `umask 077` in `backup.sh`: only the account that makes a backup, and root, can open its
+folder.
+**Existing sites:** the older backups stay open until `chmod 700 backups`, or the folder given in
+`BACKUP_DIR`. Another account can no longer copy or restore the new ones: use the account that makes
+them, or root.
+**Tests:** `tests/unit/platform/test_backup_scripts.py`
 
 ---
 
