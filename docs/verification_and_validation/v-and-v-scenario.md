@@ -202,6 +202,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.16 | Take the `admin` role away from an Odoo user who signs in again, then give the `pharmacist` role | Refused, and the session opened before is over; then the rights of an Inventory user only | The user keeps administration rights (**critical**) |
 | S4.17 | `GET /web/signup` | 404 | 200 (anyone can create an Odoo account — **critical**) |
 | S4.18 | Deactivate a user who is signed in to Odoo with `DELETE /admin/api/identity/users/{id}` | The Odoo session is over | It stays open: see the WARNING in the log of the admin service |
+| S4.19 | Create a user with `POST /admin/api/identity/users`, twice; sign in with the temporary password; deactivate the user | 201 then 409 with the reason; Keycloak asks for a new password, then opens the page; after the deactivation the login form is back | 503 on the second call, or a Keycloak session that survives (DEF-073) |
 
 ---
 

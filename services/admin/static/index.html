@@ -252,6 +252,10 @@ async function renderServices(){
 }
 
 // ── Identity ──────────────────────────────────────────────────────────────────
+function newPassword(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'abcdefghijkmnpqrstuvwxyz23456789'[b%32]).join('');
+}
+
 function renderIdentity(){
   const el=document.getElementById('content');
   el.innerHTML=`
@@ -263,6 +267,7 @@ function renderIdentity(){
           <div class="form-group"><label>Email</label><input id="id-email" type="email" placeholder="j.smith@hospital.org"></div>
           <div class="form-group"><label>First Name</label><input id="id-fn" placeholder="Jane"></div>
           <div class="form-group"><label>Last Name</label><input id="id-ln" placeholder="Smith"></div>
+          <div class="form-group"><label>Temporary Password</label><input id="id-pw" value="${newPassword()}"></div>
           <div class="form-group" style="max-width:130px"><label>Role</label>
             <select id="id-role">
               <option value="clinician">clinician</option>
@@ -274,6 +279,7 @@ function renderIdentity(){
           <div class="form-group" style="max-width:80px;justify-content:flex-end">
             <label>&nbsp;</label><button class="btn pri" onclick="provisionUser()">+ Create</button></div>
         </div>
+        <div id="id-created" style="font-size:.8rem"></div>
       </div>
     </div>
     <div class="section" style="margin-bottom:14px">
@@ -292,7 +298,7 @@ function renderIdentity(){
       <div class="section-hdr"><span class="section-title">Full User Directory</span></div>
       <div class="empty" style="padding:16px">
         Manage all users in the
-        <a href="/auth/admin/master/console/#/openhis/users" target="_blank"
+        <a href="/keycloak/admin/master/console/#/openhis/users" target="_blank"
            style="color:var(--link)">Keycloak Admin Console ↗</a>
       </div>
     </div>`;
@@ -301,14 +307,18 @@ function renderIdentity(){
 async function provisionUser(){
   const username=document.getElementById('id-user').value.trim();
   const email   =document.getElementById('id-email').value.trim();
-  const firstName=document.getElementById('id-fn').value.trim();
-  const lastName =document.getElementById('id-ln').value.trim();
+  const first_name=document.getElementById('id-fn').value.trim();
+  const last_name =document.getElementById('id-ln').value.trim();
+  const temporary_password=document.getElementById('id-pw').value.trim();
   const role    =document.getElementById('id-role').value;
-  if(!username||!email){toast('Username and email required','err');return;}
+  if(!username||!email||!first_name||!last_name||!temporary_password){toast('Fill in every field','err');return;}
   try{
     const r=await api('api/identity/users',{method:'POST',
-      body:JSON.stringify({username,email,firstName,lastName,roles:[role]})});
-    toast(`User '${username}' created (${r.keycloak_id})`);
+      body:JSON.stringify({username,email,first_name,last_name,temporary_password,roles:[role]})});
+    renderIdentity();
+    document.getElementById('id-lookup').value=r.id;
+    document.getElementById('id-created').innerHTML=`User <strong>${esc(username)}</strong> created.
+      Temporary password: <strong>${esc(temporary_password)}</strong>. The user must replace it at the first sign-in.`;
   }catch(e){toast(e.message,'err');}
 }
 

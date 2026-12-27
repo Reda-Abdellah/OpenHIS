@@ -1759,16 +1759,55 @@ The smoke job now also runs on every pull request.
 
 ---
 
-### DEF-073 — The admin dashboard cannot create a user  *(OPEN)*
+### DEF-073 — The admin dashboard cannot create a user  *(FIXED 2026-12-27 — validated on a local stack)*
 
-**Affected:** `services/admin/static/index.html`, `services/admin/keycloak_client.py`
-**Symptom:** "+ Create" always fails with a 422 error.
-**Root cause:** the page sends `firstName` and `lastName` where the API expects `first_name`
-and `last_name`, and never asks for the temporary password. The API itself works.
-**Also:** the page links to the Keycloak console at `/auth/`, which is `/keycloak/`; and
-deactivating a user calls a Keycloak route that does not exist (404) to end the sessions, so
-a token already given stays valid until it expires (5 minutes).
-**Workaround:** create users in the Keycloak console.
+**Affected:** `services/admin/static/index.html`, `services/admin/keycloak_client.py`,
+`services/admin/routers/identity.py`
+**Symptoms:**
+- "+ Create" always fails with a 422 error.
+- When Keycloak refuses a user, for example because the name is taken, the API answers
+  "Keycloak unavailable".
+- The link to the Keycloak console leads to the portal, and the roles of a user are never shown.
+- Deactivating a user leaves the Keycloak session open. It is valid again if the user is
+  reactivated.
+
+**Root causes:** the page sends `firstName` and `lastName` where the API expects `first_name`
+and `last_name`, and never asks for the temporary password. The link says `/auth/` instead of
+`/keycloak/`. Keycloak has no route `DELETE /users/{id}/sessions`, and nobody read its 404.
+**Fix:**
+- The page proposes a random temporary password and shows it once the user is created. The user
+  must replace it at the first sign-in.
+- The API gives the reason of Keycloak, with its status (400 or 409).
+- Deactivating a user ends the Keycloak sessions, and fails visibly if it cannot.
+
+**Limit:** a token already given stays valid until it expires (5 minutes), and a session already
+open in OpenMRS or OpenELIS stays open (DEF-075).
+**Tests:** `S4.19`, `tests/unit/admin/test_admin_users_page.py` (the page runs in Node and the
+API receives what it sends)
+
+---
+
+### DEF-074 — Staff other than `admin` cannot work in OpenMRS and OpenELIS  *(OPEN)*
+
+**Affected:** `infra/openmrs/oauth2.properties.j2`,
+`infra/openelis/CustomSSOAuthenticationSuccessHandler.java`, `services/admin/provisioning.py`
+**Symptom:** a new `clinician` signs in to OpenMRS, then cannot see any patient and lands on the
+login page again. A new `lab-tech` enters OpenELIS but cannot enter an order or a result.
+**Root cause:** both applications create the account at the first sign-in, without any role: the
+Keycloak roles are not used.
+**Also:** when the dashboard creates a user, the admin service tries to register the user in both
+applications. Each attempt is refused (302), with a WARNING in its log; neither application needs it.
+**Workaround:** after the first sign-in of the user, `admin` gives the roles in each application.
+
+---
+
+### DEF-075 — A deactivated user stays signed in to OpenMRS and OpenELIS  *(OPEN)*
+
+**Affected:** `services/admin/routers/identity.py`
+**Symptom:** after "Disable" in the dashboard, a session already open in OpenMRS or OpenELIS still
+works, until 30 minutes pass without using it. Odoo closes its own (DEF-066).
+**Root cause:** both applications ask Keycloak at the sign-in only, and nobody tells them.
+**Workaround:** also deactivate the account in OpenMRS and OpenELIS.
 
 ---
 
