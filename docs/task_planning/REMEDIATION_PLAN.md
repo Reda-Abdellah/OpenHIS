@@ -930,7 +930,7 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 **Effort:** 3 h
 **Branch:** `feat/T-21-retention`
 
-**Why:** `.env.example:96-97` declares `PATIENT_DATA_RETENTION_YEARS` and `AUDIT_RETENTION_DAYS` with HIPAA/GDPR comments. Neither is consulted by any code. It's regulatory theater.
+**Why:** `.env.example:96-97` declares `PATIENT_DATA_RETENTION_YEARS` and `AUDIT_RETENTION_DAYS` with HIPAA/GDPR comments. Neither is consulted by any code. It's regulatory theater. DEF-089 removed both: put them back with the code that reads them.
 
 **Files:**
 - `services/integration-hub/app/db/audit.py`

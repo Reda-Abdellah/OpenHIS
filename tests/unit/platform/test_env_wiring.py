@@ -336,3 +336,41 @@ def test_keycloak_is_healthy_only_when_the_realm_answers(answer, healthy):
         server.shutdown()
         assert asked == ["/keycloak/realms/openhis"]
     assert (result.returncode == 0) is healthy
+
+
+# ── settings that change something (DEF-089) ─────────────────────────────────
+
+# For a service started outside Docker: a stack never runs without JWT validation.
+_NOT_GIVEN_TO_THE_CONTAINERS = {"DEV_MODE"}
+
+
+def test_every_setting_of_the_env_file_is_read():
+    """A setting that nothing reads makes the site believe that it is protected."""
+    compose = sorted((REPO_ROOT / "compose").glob("**/*.yml"))
+    tools = [*(REPO_ROOT / "platform").glob("*.py"), *(REPO_ROOT / "scripts").iterdir(),
+             REPO_ROOT / "Makefile"]
+    given = "".join(f.read_text() for f in compose)
+    read = "".join(f.read_text() for f in tools if f.is_file())
+    settings = re.findall(r"^#?([A-Z][A-Z0-9_]+)=", (REPO_ROOT / ".env.example").read_text(), re.M)
+    unread = {s for s in settings if f"${{{s}" not in given and not re.search(rf"\b{s}\b", read)}
+    assert unread == _NOT_GIVEN_TO_THE_CONTAINERS
+
+
+@pytest.mark.parametrize("page", ["security.md", "data-retention.md"])
+def test_the_guides_only_name_settings_that_exist(page):
+    text = (REPO_ROOT / "docs" / "explaining_the_project" / page).read_text()
+    env = (REPO_ROOT / ".env.example").read_text()
+    named = set(re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?:=[^`]*)?`", text))
+    assert {s for s in named if s not in env} == set()
+
+
+@pytest.mark.parametrize("profile, service", [
+    ("base", "mpi"), ("base", "integration-hub"), ("base", "hl7"), ("base", "admin"),
+    ("profiles/imaging", "ris"), ("profiles/imaging", "ai-controller"),
+    ("profiles/analytics", "analytics"), ("profiles/analytics", "patient-portal"),
+])
+def test_the_logging_settings_reach_every_service(profile, service):
+    compose = yaml.safe_load((REPO_ROOT / "compose" / f"{profile}.yml").read_text())
+    environment = compose["services"][service]["environment"]
+    assert environment["LOG_LEVEL"] == "${LOG_LEVEL:-INFO}"
+    assert environment["LOG_FORMAT"] == "${LOG_FORMAT:-json}"
