@@ -194,7 +194,8 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
     def test_s2_7_a_result_entered_in_openelis_reaches_openmrs(
             self, hub_api, stack_secret, monkeypatch):
         """DEF-083, DEF-084, DEF-085: a real result, not one written in the store as
-        in S2.6. The laboratory then corrects it.
+        in S2.6. The laboratory then corrects it. It sees the hospital number of the
+        patient (DEF-086).
 
         These are the requests of the entry, result and validation pages of OpenELIS.
         Like its patient form, the entry leaves out the link to OpenMRS.
@@ -224,6 +225,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert "<lastName>Provider</lastName>" in filled, "the prescriber is missing"
         [found] = get("rest/patient-search-results", guid=guid).json()["patientSearchResults"]
         form = get("rest/patient-details", patientID=found["patientID"]).json()
+        assert form["subjectNumber"] == patient["mrn"]
         number = re.search("<formfield>(.+?)<", get(
             "ajaxQueryXML", provider="SampleEntryGenerateScanProvider").text)[1]
         blank = get("rest/SamplePatientEntry").json()

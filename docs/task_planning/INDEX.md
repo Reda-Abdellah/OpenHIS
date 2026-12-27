@@ -147,7 +147,7 @@
 | DEF-083 | OpenELIS loses the link between its patient and the one of OpenMRS when the laboratory saves an order | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-orders` |
 | DEF-084 | OpenMRS refuses every real result of OpenELIS (400) | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-orders` |
 | DEF-085 | The values of the laboratory results do not reach OpenMRS | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-result-values` |
-| DEF-086 | The laboratory does not see the hospital number of a patient | `OPEN` | — |
+| DEF-086 | The laboratory does not see the hospital number of a patient | `FIXED 2026-12-27 — validated on a local stack` | `feat/laboratory-sees-mrn` |
 | DEF-087 | Laboratory results are lost when more than 50 are validated between two cycles of the hub | `FIXED 2026-12-27 — validated on a local stack` | `feat/openelis-result-values` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
