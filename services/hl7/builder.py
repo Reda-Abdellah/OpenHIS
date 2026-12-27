@@ -3,6 +3,7 @@ HL7 v2 message builder.
 Segments are joined with \r (carriage return — HL7 spec standard).
 """
 from datetime import datetime, timezone
+import re
 import uuid
 
 SENDING_APP = 'HL7-SVC'
@@ -109,6 +110,48 @@ def build_oru_r01(patient: dict, order_id: str,
         segs.append(
             f"OBX|{i}|NM|{analyte}^^LN||{value}|{unit}|{refrange}||{flag}|||F"
         )
+    return '\r'.join(segs) + '\r'
+
+
+def _escape(text) -> str:
+    """Text as the content of one field: the opposite of parser._unescape."""
+    text = str(text or '').replace('\\', '\\E\\')
+    for char, code in (('|', 'F'), ('^', 'S'), ('&', 'T'), ('~', 'R')):
+        text = text.replace(char, f'\\{code}\\')
+    return re.sub(r'\r\n?|\n', r'\\.br\\', text)
+
+
+def _segment(name: str, fields: dict[int, str]) -> str:
+    return '|'.join([name, *(fields.get(i, '') for i in range(1, max(fields) + 1))])
+
+
+def build_lab_result(result: dict, corrected: bool) -> str:
+    """ORU^R01 of one report of the laboratory, as the integration-hub gives it.
+
+    OBR-3 is the id of the report: a correction has the same one. The label of the
+    specimen is in SPM-2. OBX-7 and OBX-8 stay empty, because OpenELIS does not give
+    the reference range nor the flag: "N" would say that the value is normal.
+    """
+    def code(r: dict) -> str:
+        name = _escape(r['name'])
+        return f"{_escape(r['code'])}^{name}^LN" if r['code'] else f"{name}^{name}^L"
+
+    results, status = result['results'], 'C' if corrected else 'F'
+    day = results[0]['date'].replace('-', '')
+    segs = [
+        _msh('ORU^R01^ORU_R01', 'OPENHIS') + '||||||UNICODE UTF-8',
+        _pid({k: _escape(v) for k, v in result['patient'].items()}),
+        _segment('OBR', {1: '1', 3: _escape(result['report_id']), 4: code(results[0]),
+                         7: day, 22: _ts(), 25: status}),
+    ]
+    for i, r in enumerate(results, 1):
+        segs.append(_segment('OBX', {
+            1: str(i), 2: 'NM' if re.fullmatch(r'[+-]?\d+(\.\d+)?', r['value']) else 'ST',
+            3: code(r), 4: str(i) if len(results) > 1 else '', 5: _escape(r['value']),
+            6: _escape(r['unit']), 11: status, 14: r['date'].replace('-', '')}))
+    if result['specimen']['number']:
+        segs.append(_segment('SPM', {1: '1', 2: '^' + _escape(result['specimen']['number']),
+                                     4: '^' + _escape(result['specimen']['type'])}))
     return '\r'.join(segs) + '\r'
 
 

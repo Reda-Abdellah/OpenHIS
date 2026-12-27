@@ -77,6 +77,8 @@ After a successful sync, the worker publishes to the bus. Payloads must be flat 
 | `lab_result.ready`  | `oe_id`, `subject` |
 | `imaging.completed` | `study_uid`, `patient_id` |
 
+`lab_result.ready` does not wait for a sync: it is published when the hub reads a result validated in OpenELIS.
+
 Add new event types by publishing from `worker.py` after the adapter call succeeds. The analytics consumer records all types automatically — no changes needed there.
 
 ---

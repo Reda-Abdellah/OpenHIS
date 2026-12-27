@@ -377,6 +377,7 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 |---|---|---|
 | GET | `/messages` | Message log |
 | POST | `/messages/inbound` | Submit HL7 v2 without MLLP — 202 means stored, read `status` and `ack` for the outcome |
+| POST | `/messages/{id}/resend` | Send a refused laboratory result again, in its latest version (role `admin`) |
 | POST | `/messages/outbound/adt` | Build + send outbound ADT |
 | POST | `/messages/outbound/oru` | Build + send outbound ORU |
 
@@ -517,6 +518,7 @@ Findings are randomly generated for demonstration purposes.
 | `POLL_INTERVAL_S` | `60` | Integration-hub sync interval (seconds) |
 | `COLLECT_INTERVAL_MIN` | `5` | Analytics collection interval (minutes) |
 | `MLLP_PORT` | `2575` | HL7 MLLP listener port |
+| `ORU_MLLP_HOST`, `ORU_MLLP_PORT` | —, `2575` | Software that receives each laboratory result by HL7 (ORU^R01). Empty: none |
 | `SESSION_TTL_HOURS` | `12` | Admin session TTL |
 | `ORTHANC_URL` | `http://orthanc:8042` | Orthanc REST base URL |
 | `JOBS_DATA_DIR` | `/data/jobs` | AI pipeline job I/O volume path |

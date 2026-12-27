@@ -3,7 +3,7 @@ from app.services import openmrs
 
 
 class Refused(Exception):
-    """OpenMRS cannot hold this result as the laboratory gave it."""
+    """This result cannot be passed on as the laboratory gave it."""
 
 
 async def find_concept(source: str, code: str, label: str,

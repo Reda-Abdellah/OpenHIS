@@ -41,7 +41,8 @@ def test_a_retried_delivery_publishes_its_event(world, start):
     world.up.update(openelis=False, openmrs_write=False)
     hub.poll()
     assert "lab_order.routed" not in hub.topics()
-    assert "lab_result.ready" not in hub.topics()
+    # The HL7 gateway does not wait for OpenMRS either (DEF-059).
+    assert hub.topics().count("lab_result.ready") == 1
     # The MPI must not wait for OpenELIS to learn about the patient.
     assert [p["oe_id"] for t, p in hub.published if t == "patient.registered"] == [None]
 

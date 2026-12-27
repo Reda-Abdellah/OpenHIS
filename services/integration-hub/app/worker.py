@@ -22,7 +22,7 @@ from typing import Awaitable, Callable
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
-from app.services import odoo, openelis, openmrs, patient_mrn
+from app.services import demographics, odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
 from app import bus, delivery, lab_results
 from app.delivery import Route
@@ -70,24 +70,13 @@ async def _mark_delivered(key: str, value: str) -> None:
                   key, value, exc)
 
 
-def _patient_demographics(fhir_patient: dict) -> dict:
-    """Extract demographics from a FHIR Patient resource."""
-    name = (fhir_patient.get("name") or [{}])[0]
-    return {
-        "firstname": (name.get("given") or [""])[0],
-        "lastname":  name.get("family", ""),
-        "birthdate": fhir_patient.get("birthDate"),
-        "sex":       fhir_patient.get("gender"),
-    }
-
-
 async def _register_patient(p: dict, oe_id: str | None) -> None:
     """Announce the patient to the MPI, whose bus consumer does the upsert.
 
     Full demographics are included so MPI can create or update the master
     record without any direct HTTP call back to this service.
     """
-    demo = _patient_demographics(p)
+    demo = demographics(p)
     published = await bus.publish("patient.registered", {
         "omrs_id":   p.get("id", ""),
         "oe_id":     oe_id,
@@ -275,7 +264,9 @@ async def _sync_orders() -> int:
 
 
 async def _sync_results() -> int:
-    """Read the results validated or corrected in OpenELIS and send their reports."""
+    """Read the results validated or corrected in OpenELIS, announce them and send
+    their reports to OpenMRS. The other services do not wait for OpenMRS: it refuses
+    the tests that its dictionary does not have."""
     count = 0
     latest = await _read_cursor("results")
     results = await openelis.get_results(latest - _OVERLAP)
@@ -283,8 +274,10 @@ async def _sync_results() -> int:
         version = lab_results.version_key(observation)
         if await _is_delivered("results", version):
             continue
+        await bus.publish("lab_result.ready", {
+            "oe_id": report["id"], "subject": report.get("subject", {}).get("reference")})
         # One that awaits a retry will be read again then, with this version.
-        if not await retry_queue.refresh("reports", report["id"], report):
+        if is_deployed("emr") and not await retry_queue.refresh("reports", report["id"], report):
             count += await delivery.deliver("reports", report["id"], report)
         await _mark_delivered("results", version)
     await _move_cursor("results", [o for o, _ in results], latest)
@@ -355,8 +348,9 @@ async def poll_once(requeue_failed: bool = False) -> dict:
             if is_deployed("laboratory") or is_deployed("imaging"):
                 summary["orders"]  = await _stage("ServiceRequest", _sync_orders)
             if is_deployed("laboratory"):
-                summary["results"] = await _stage("DiagnosticReport", _sync_results)
                 summary["rejected"] = await _stage("Task", _report_rejected_orders)
+        if is_deployed("laboratory"):
+            summary["results"] = await _stage("DiagnosticReport", _sync_results)
         summary["retried"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
     return summary

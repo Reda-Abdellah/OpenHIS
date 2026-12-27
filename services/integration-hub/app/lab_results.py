@@ -11,12 +11,15 @@ retried on its own ("lab-values"): the site may have to complete its dictionary.
 """
 import httpx
 
-from app import bus, delivery
+from app import delivery
 from app.concepts import Refused, find_concept
+from app.config import is_deployed
 from app.db import report_ids
 from app.delivery import NotSupported, Route
-from app.services import openelis, openmrs
+from app.services import demographics, openelis, openmrs, patient_mrn
 from app.translators.observation import plain_number
+
+_CORRECTING = "the laboratory is correcting this result: it will be sent once validated"
 
 
 def version_key(observation: dict) -> str:
@@ -29,8 +32,7 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
     OpenMRS id, and why a value is missing if one is."""
     observations = await openelis.get_observations(dr)
     if any(o["status"] != "final" for o in observations):
-        raise NotSupported("the laboratory is correcting this result: "
-                           "it will be sent once validated")
+        raise NotSupported(_CORRECTING)
     openmrs_id = await openelis.get_openmrs_id(dr)
     # OpenMRS accepts a report about a patient it does not have, and files it
     # under nobody.
@@ -70,6 +72,71 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
     return known, missing
 
 
+async def _read_value(o: dict) -> tuple[str, str]:
+    """One result as text, and its unit. Raises Refused when that is not certain."""
+    name = o["code"]["coding"][0]["display"]
+    if "valueCodeableConcept" in o:
+        text, unit = o["valueCodeableConcept"]["coding"][-1]["display"], ""
+    elif "valueQuantity" in o:
+        text, unit = str(o["valueQuantity"]["value"]), o["valueQuantity"].get("unit", "")
+    else:
+        text = o.get("valueString", "").strip()
+        unit = await openelis.get_unit(o["code"]["coding"][0].get("code"), name)
+        if unit is None:
+            raise Refused(f"the catalogue of OpenELIS does not give one unit for {name}")
+    if not text or not o.get("effectiveDateTime"):
+        raise Refused(f"the result of {name} has no {'date' if text else 'value'}")
+    return text, unit
+
+
+async def read_report(report_id: str) -> dict | None:
+    """A report for a receiver that has neither OpenELIS nor OpenMRS: who it is
+    about, and its results as the laboratory gave them. None if it is gone.
+
+    Raises NotSupported while the laboratory corrects it, Refused or LookupError
+    when the patient, a value or a unit is not certain.
+    """
+    found = await openelis.get_report(report_id)
+    if "DiagnosticReport" not in found:
+        return None
+    observations = sorted((o for o in found.get("Observation", []) if o["status"] != "cancelled"),
+                          key=lambda o: o["id"])
+    if any(o["status"] != "final" for o in observations):
+        raise NotSupported(_CORRECTING)
+    if not observations:
+        raise Refused("this report has no result")
+
+    [report], [patient] = found["DiagnosticReport"], found["Patient"]
+    if openelis.is_linked(patient) and is_deployed("emr"):
+        openmrs_id = await openelis.get_openmrs_id(report)
+        try:
+            patient = await openmrs.get_resource("Patient", openmrs_id)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (404, 410):
+                raise
+            raise Refused("OpenMRS no longer has the patient of this result") from exc
+        mrn = patient_mrn(patient)
+    else:
+        mrn = openelis.patient_number(patient)
+    if not mrn:
+        raise Refused("the patient has no number: a receiver could not tell who it is")
+
+    results = []
+    for o in observations:
+        coding, (value, unit) = o["code"]["coding"][0], await _read_value(o)
+        results.append({"code": coding.get("code"), "name": coding["display"],
+                        "value": value, "unit": unit, "date": o["effectiveDateTime"][:10]})
+    specimen = next(iter(found.get("Specimen", [])), {})
+    return {
+        "report_id": report_id,
+        "version":   ",".join(version_key(o) for o in observations),
+        "patient":   {"mrn": mrn, **demographics(patient)},
+        "specimen":  {"number": specimen.get("accessionIdentifier", {}).get("value", ""),
+                      "type": specimen.get("type", {}).get("coding", [{}])[0].get("display", "")},
+        "results":   results,
+    }
+
+
 async def _file_value(o: dict, subject: dict, status: str) -> str:
     """File one result as an Observation, once. Returns its OpenMRS id. Raises
     Refused or NotSupported when OpenMRS cannot hold it as it is."""
@@ -85,15 +152,7 @@ async def _file_value(o: dict, subject: dict, status: str) -> str:
     if "valueCodeableConcept" in o:
         raise NotSupported(f"the result of {label} is an answer from a list of OpenELIS, "
                            "that OpenMRS does not know")
-    if "valueQuantity" in o:
-        text, unit = str(o["valueQuantity"]["value"]), o["valueQuantity"].get("unit")
-    else:
-        text, unit = o.get("valueString", "").strip(), await openelis.get_unit(code, name)
-        if unit is None:
-            raise Refused(f"the catalogue of OpenELIS does not give one unit for {label}")
-    if not text or not o.get("effectiveDateTime"):
-        raise Refused(f"the result of {label} has no {'date' if text else 'value'}")
-
+    text, unit = await _read_value(o)
     number = plain_number(text)
     concept = await find_concept("LOINC", code, label,
                                  ("Text",) if number is None else ("Numeric", "Text"), unit)
@@ -126,10 +185,6 @@ def _reason(refusal: httpx.Response) -> str:
 
 
 async def _filed(rid: str, dr: dict, sent: tuple[str, Exception | None]) -> None:
-    await bus.publish("lab_result.ready", {
-        "oe_id": rid,
-        "subject": dr.get("subject", {}).get("reference"),
-    })
     if sent[1]:
         await delivery.deliver("lab-values", rid, dr)
 

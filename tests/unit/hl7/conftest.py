@@ -18,7 +18,7 @@ def fresh_db():
 
     mods_to_remove = [m for m in sys.modules.keys()
                       if m.startswith(('hl7_', 'routers', 'handlers', 'mllp',
-                                       'parser', 'builder', 'bus_consumer'))
+                                       'parser', 'builder', 'bus_consumer', 'results_out'))
                       or m in ('main', 'database')]
     for mod in mods_to_remove:
         try:

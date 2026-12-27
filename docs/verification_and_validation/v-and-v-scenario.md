@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.11 · **Last updated:** 2026-12-27
+**Version:** 2.12 · **Last updated:** 2026-12-27
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -128,7 +128,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 them for push to OpenMRS, and exposes an atomfeed sync trigger.
 
 **Covers:** Integration Hub (atomfeed, events/report-final, audit), OpenMRS
-orders → OpenELIS, OpenELIS results → OpenMRS
+orders → OpenELIS, OpenELIS results → OpenMRS and → HL7 (ORU^R01)
 
 **Automated by:** [`tests/e2e/test_s02_lab_flow.py`](../../tests/e2e/test_s02_lab_flow.py)
 
@@ -140,7 +140,7 @@ orders → OpenELIS, OpenELIS results → OpenMRS
 | S2.4 | Hub audit row for the queued report | `DiagnosticReport` push row **or** `retry_queue_depth > 0` within 6 s | — (soft xfail) |
 | S2.5 | Create a STAT haemoglobin order, a creatinine order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS, then its list of electronic orders (it imports every 2 min) | The first is in the store: active, `stat`, with its LOINC code and for the right patient; then in the list: `Entered`, STAT, with its test. The hub audit has `order_rejected` for the creatinine (`NonConforming` in the list) and `order_not_routed` for the ECG | No order in the store (DEF-052) or in the list (DEF-060), or the ECG sent to the laboratory |
 | S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports and the values of that patient in OpenMRS | One report, final, with its LOINC code, and its value, 13.2 g/dL; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054), or a report without its value (DEF-085) |
-| S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports and the values of that patient in OpenMRS. Then correct the result to 8.4, validate it, and read them again | The entry form has the prescriber, the patient with the hospital number (DEF-086) and the test. One report, final, with its LOINC code, and 7.9 g/dL. After the correction: one report, `amended`, and 8.4 g/dL only | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084). `value_route_failed`: the reason is in the row (DEF-085). Both values, or the first one only, after the correction (**critical**) |
+| S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports and the values of that patient in OpenMRS. Then correct the result to 8.4, validate it, and read them again. With `ORU_MLLP_HOST=127.0.0.1` in `.env`, listen on `ORU_MLLP_PORT` in the `hl7` container meanwhile | The entry form has the prescriber, the patient with the hospital number (DEF-086) and the test. One report, final, with its LOINC code, and 7.9 g/dL. After the correction: one report, `amended`, and 8.4 g/dL only. By HL7: 7.9 (`F`), then 8.4 (`C`), with the hospital number and the laboratory number | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084). `value_route_failed`: the reason is in the row (DEF-085). Both values, or the first one only, after the correction (**critical**). No HL7 message (DEF-059) |
 
 ---
 
