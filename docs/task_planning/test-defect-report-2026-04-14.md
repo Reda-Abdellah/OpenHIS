@@ -850,8 +850,7 @@ Here the SDK `JWTMiddleware` lets every request through when it is absent.
 **Fix:** `KEYCLOAK_URL` and `KEYCLOAK_REALM` set in compose; `KEYCLOAK_URL`
 required by the manifest and by the startup guard. The web page now sends the
 token of the portal session.
-**Remaining:** any valid token is accepted, whatever its role, including a
-`patient` token. Restricting roles is a policy decision, not made here.
+**Remaining:** any valid token was accepted, whatever its role, until DEF-088.
 **Tests:** `tests/unit/hl7/test_main.py::TestEnvGuard`, which also checks that
 compose provides every required variable; e2e S7.8.
 
@@ -2182,6 +2181,41 @@ validated in the same minute, or during a stop of the hub, the oldest were never
 **Fix:** the hub reads every result since the last one that it saw, as it does for orders (DEF-052).
 **Tests:** `test_result_routing.py`; on a local stack, 120 results written at once were all in OpenMRS
 30 seconds later, once each.
+
+---
+
+### DEF-088 — The account of a patient opens the data of the staff  *(FIXED 2026-12-27 — validated on a local full stack)*
+
+**Affected services:** `services/admin/`, `services/mpi/`, `services/hl7/`, `services/integration-hub/`
+**Symptom:** a Keycloak account with the `patient` role only, or without any role, can
+- read every HL7 message, and send some: an inbound one creates patients and closes visits;
+- find any patient in the MPI (`/mpi/fhir/Patient`), and add or remove cross-references;
+- read the audit logs of the hub and of the platform;
+- change the configuration of the platform, its registry, its profiles and its announcements.
+
+**Root cause:** these routes asked for a valid token, whatever its role. In the admin service this was
+meant for a token of `opm`, which has never existed: `opm` sends none.
+**Fix:** each route asks for a role, the same as its neighbours already did.
+
+| Routes | Roles |
+|---|---|
+| `/admin/api/*` | `admin`; any account can read the announcements |
+| `/hl7/api/*` | `clinician`, `radiologist`, `lab-tech`, `admin`, `internal-sync`; sending a result again: `admin` |
+| `/mpi/fhir/*`, `GET /mpi/api/crossref` | the same five |
+| `POST /mpi/api/crossref` | `clinician`, `admin`, `internal-sync` |
+| `DELETE /mpi/api/crossref/{id}` | `clinician`, `admin` |
+| `GET /integration-hub/api/audit` | `admin` |
+
+**To know:**
+- `pharmacist` loses these pages. It already had no access to the list of patients of the MPI.
+- Patients of the portal have no Keycloak account. This concerns the accounts created with the
+  `patient` role in the admin page, and those without a role.
+
+**Existing sites:** another software that calls these routes with its own Keycloak client needs the
+role `internal-sync`, or it now gets a 403.
+**Tests:** `tests/auth/test_every_service_rejects_no_token.py` calls every route of every service with
+such an account; a new route without a role fails it. `tests/unit/admin/test_admin_auth_enforcement.py`;
+e2e S4.25.
 
 ---
 

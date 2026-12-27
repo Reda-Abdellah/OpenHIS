@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from database import get_db, rows_to_list, row_to_dict, audit
-from jwt_auth import require_token
+from jwt_auth import require_roles, require_token
 
 router = APIRouter(prefix="/api/announcements", tags=["announcements"])
 
@@ -20,7 +20,7 @@ def list_announcements(
 
 
 @router.post("", status_code=201)
-def create_announcement(body: dict, claims: dict = Depends(require_token)):
+def create_announcement(body: dict, claims: dict = Depends(require_roles("admin"))):
     title    = (body.get("title") or "").strip()
     text     = (body.get("body")  or "").strip()
     severity = (body.get("severity") or "info").strip()
@@ -47,7 +47,7 @@ def create_announcement(body: dict, claims: dict = Depends(require_token)):
 
 @router.patch("/{aid}")
 def update_announcement(aid: int, body: dict,
-                        claims: dict = Depends(require_token)):
+                        claims: dict = Depends(require_roles("admin"))):
     allowed = {k: v for k, v in body.items()
                if k in ("active", "title", "body", "severity")}
     if not allowed:
@@ -70,7 +70,7 @@ def update_announcement(aid: int, body: dict,
 
 
 @router.delete("/{aid}", status_code=204)
-def delete_announcement(aid: int, claims: dict = Depends(require_token)):
+def delete_announcement(aid: int, claims: dict = Depends(require_roles("admin"))):
     username = claims.get("preferred_username", "unknown")
     with get_db() as db:
         if not db.execute(

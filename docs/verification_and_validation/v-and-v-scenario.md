@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.13 · **Last updated:** 2026-12-27
+**Version:** 2.14 · **Last updated:** 2026-12-27
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -212,6 +212,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.22 | Sign in to OpenMRS as `admin`, `clinician`, `lab-tech` and `patient` | Patients and administration; patients only; nothing for the others. Self-skips without the `emr` profile, like the next one | A `clinician` who cannot find a patient, or who can administer (**critical**) |
 | S4.23 | Take the `admin` role, then the `clinician` role, away from an OpenMRS user who signs in again each time | Each right is lost at the next sign-in | It stays for one more session |
 | S4.24 | Deactivate a user who is signed in to OpenMRS, then one who is signed in to OpenELIS, with `DELETE /admin/api/identity/users/{id}` | Each session is over within 15 s; the session of a colleague stays open. Each half self-skips without its profile | The user goes on working (**critical**): see `sessions_not_closed` in the hub audit (DEF-075) |
+| S4.25 | With the token of `e2e-patient-sa`, then of an administrator: `GET` the HL7 messages, the cross-references and the FHIR patients of the MPI, the audit logs of the hub and of the platform, the configuration | 403 for the first, 200 for the second | 200 for the patient (**critical**, DEF-088) |
 
 ---
 
