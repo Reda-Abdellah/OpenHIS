@@ -327,3 +327,115 @@ def test_a_patient_without_mrn_is_not_guessed(world, start):
     assert imaging_events(hub) == []
     (row,) = hub.rows(resource_id="ORDER-2")
     assert row["status"] == "failed" and "MRN" in row["detail"]
+
+
+# ── DEF-108: an order that is stopped or changed after it was sent ──────────
+
+def stop(world, order, **new):
+    """What OpenMRS records when a clinician stops an order or, with `new`, changes it."""
+    world.now += 60
+    world.add_order(f"{order}-b", **{"status": "unknown", "age": 5, "replaces": order, **new})
+
+
+def bus_orders(hub):
+    return [(t, p["omrs_id"]) for t, p in hub.published if t.startswith("imaging_order.")]
+
+
+XRAY = {"name": "X-ray, chest", "concept_class": IMAGING, "loinc": None}
+
+
+def test_the_ris_is_told_that_an_exam_is_stopped(world, start):
+    world.add_order("ORDER-2", **XRAY)
+    hub = start()
+    hub.poll()
+    stop(world, "ORDER-2", **XRAY)
+    for _ in range(2):
+        hub.poll()
+        world.now += 60
+    assert bus_orders(hub) == [("imaging_order.routed", "ORDER-2"), ("imaging_order.stopped", "ORDER-2")]
+    assert ("imaging_order.stopped", {"omrs_id": "ORDER-2"}) in hub.published
+    assert [(e["event_type"], e["status"]) for e in hub.rows(resource_id="ORDER-2")] == [
+        ("order_stopped", "ok"), ("order_routed", "ok")]
+
+
+def test_an_exam_that_is_changed_is_not_there_twice(world, start):
+    world.add_order("ORDER-2", **XRAY)
+    hub = start()
+    hub.poll()
+    stop(world, "ORDER-2", **XRAY, status="active", urgency="STAT")
+    hub.poll()
+    assert bus_orders(hub) == [
+        ("imaging_order.routed", "ORDER-2"),
+        ("imaging_order.stopped", "ORDER-2"), ("imaging_order.routed", "ORDER-2-b")]
+
+
+def test_an_exam_stopped_before_it_was_sent_is_not_announced(world, start):
+    world.add_order("ORDER-2", **XRAY)
+    stop(world, "ORDER-2", **XRAY)
+    hub = start()
+    hub.poll()
+    assert bus_orders(hub) == [] and hub.rows(event_type="order_stopped") == []
+
+
+def test_the_ris_is_told_later_when_the_bus_is_down(world, start, monkeypatch):
+    world.add_order("ORDER-2", **XRAY)
+    hub = start()
+    hub.poll()
+    stop(world, "ORDER-2", **XRAY)
+    publish = hub.bus.publish
+
+    async def redis_down(*_args, **_kwargs):
+        return None
+    monkeypatch.setattr(hub.bus, "publish", redis_down)
+    hub.poll()
+    monkeypatch.setattr(hub.bus, "publish", publish)
+    world.now += 20
+    hub.poll()
+    assert bus_orders(hub)[-1] == ("imaging_order.stopped", "ORDER-2")
+
+
+def test_an_order_that_openelis_has_not_read_yet_is_taken_back(world, start):
+    hub = start()
+    hub.poll()
+    stop(world, "ORDER-1")
+    hub.poll()
+    assert world.tasks["ORDER-1"]["status"] == "cancelled"
+    assert [e["status"] for e in hub.rows(event_type="order_stopped")] == ["ok"]
+
+
+def test_the_audit_log_tells_what_openelis_cannot_take_back(world, start):
+    hub = start()
+    hub.poll()
+    world.tasks["ORDER-1"]["status"] = "accepted"
+    stop(world, "ORDER-1", status="active", urgency="STAT")
+    for _ in range(2):
+        hub.poll()
+        world.now += 60
+    assert world.tasks["ORDER-1"]["status"] == "accepted"
+    assert world.stored["ORDER-1-b"]["priority"] == "stat"
+    (row,) = hub.rows(event_type="order_not_stopped")
+    assert (row["resource_id"], row["status"]) == ("ORDER-1", "not_supported")
+    assert "Haemoglobin" in row["detail"] and "laboratory" in row["detail"]
+
+
+def test_an_order_is_taken_back_once_openelis_answers(world, start):
+    hub = start()
+    hub.poll()
+    world.up["openelis"] = False
+    stop(world, "ORDER-1")
+    hub.poll()
+    assert world.tasks["ORDER-1"]["status"] == "requested"
+    world.up["openelis"] = True
+    world.now += 20
+    hub.poll()
+    assert world.tasks["ORDER-1"]["status"] == "cancelled"
+
+
+def test_an_order_that_no_department_has_is_not_stopped(world, start):
+    ecg = {"name": "12-lead electrocardiogram", "loinc": None}
+    world.add_order("ORDER-2", **ecg)
+    hub = start()
+    hub.poll()
+    stop(world, "ORDER-2", **ecg)
+    hub.poll()
+    assert [e["event_type"] for e in hub.rows(resource_id="ORDER-2")] == ["order_not_routed"]

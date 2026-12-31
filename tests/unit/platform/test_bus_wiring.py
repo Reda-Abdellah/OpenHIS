@@ -11,7 +11,7 @@ REPO_ROOT = Path(__file__).parents[3]
 @pytest.mark.parametrize("service,profile,events", [
     # It subscribes to every event, but had no REDIS_URL: it counted none.
     ("analytics", "analytics", ["*"]),
-    ("ris", "imaging", ["imaging_order.routed"]),
+    ("ris", "imaging", ["imaging_order.routed", "imaging_order.stopped"]),
     # Without it, its rules on laboratory results never ran (DEF-041).
     ("ai-controller", "imaging", ["lab_result.ready", "patient.synced", "dicom.stored"]),
 ])

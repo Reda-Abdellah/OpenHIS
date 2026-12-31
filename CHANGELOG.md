@@ -11,6 +11,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-105: a long queue in the integration-hub no longer holds up the new patients, orders and results. After an outage, they waited until everything late had been tried
 - DEF-106: the HL7 gateway shows a message as `sent` only when its receiver has it. Those that it only builds are `logged`. `ORM_MLLP_HOST` in `.env` gives the receiver of the orders: it had no effect
 - DEF-107: an AI result that cannot be saved to the PACS no longer makes its analysis fail. The type `report` of a rule saves the DICOM report, and `all` every image: the first saved nothing, the second made every analysis fail
+- DEF-108: an exam that a clinician stops or changes in OpenMRS is `CANCELLED` in the RIS. It was still to be done, or there twice. A laboratory order is taken back if OpenELIS has not read it yet; otherwise the audit log of the hub says `order_not_stopped`: tell the laboratory
+- DEF-109: the RIS shows the hospital number, the birth date and the sex of the patient beside the name, on the printed report too. Every page shows the times in the time zone of the computer instead of UTC
 
 ---
 

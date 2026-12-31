@@ -81,6 +81,7 @@ After a successful sync, the worker publishes to the bus. Payloads must be flat 
 | `patient.synced`    | `omrs_id`, `oe_id`, `mrn` |
 | `lab_order.routed`  | `omrs_id`, `oe_id` |
 | `imaging_order.routed` | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
+| `imaging_order.stopped` | `omrs_id` |
 | `lab_result.ready`  | `oe_id`, `subject`, `version` (another one for each correction) |
 
 `lab_result.ready` does not wait for a sync: it is published when the hub reads a result validated in OpenELIS.

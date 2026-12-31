@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.19 · **Last updated:** 2026-12-31
+**Version:** 2.20 · **Last updated:** 2026-12-31
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -141,6 +141,7 @@ orders → OpenELIS, OpenELIS results → OpenMRS and → HL7 (ORU^R01)
 | S2.5 | Create a STAT haemoglobin order, a creatinine order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS, then its list of electronic orders (it imports every 2 min) | The first is in the store: active, `stat`, with its LOINC code and for the right patient; then in the list: `Entered`, STAT, with its test. The hub audit has `order_rejected` for the creatinine (`NonConforming` in the list) and `order_not_routed` for the ECG | No order in the store (DEF-052) or in the list (DEF-060), or the ECG sent to the laboratory |
 | S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports and the values of that patient in OpenMRS | One report, final, with its LOINC code, and its value, 13.2 g/dL; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054), or a report without its value (DEF-085) |
 | S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports and the values of that patient in OpenMRS. Then correct the result to 8.4, validate it, and read them again. With `ORU_MLLP_HOST=127.0.0.1` in `.env`, listen on `ORU_MLLP_PORT` in the `hl7` container meanwhile | The entry form has the prescriber, the patient with the hospital number (DEF-086) and the test. One report, final, with its LOINC code, and 7.9 g/dL. After the correction: one report, `amended`, and 8.4 g/dL only. By HL7: 7.9 (`F`), then 8.4 (`C`), with the hospital number and the laboratory number | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084). `value_route_failed`: the reason is in the row (DEF-085). Both values, or the first one only, after the correction (**critical**). No HL7 message (DEF-059) |
+| S2.8 | Create a haemoglobin order in OpenMRS, wait for the hub, stop it in OpenMRS, wait again, then read its `Task` in the FHIR store of OpenELIS | `order_stopped` in the hub audit and the `Task` is `cancelled`. If OpenELIS had read it first (it reads every 2 min), `order_not_stopped`: the laboratory must be told | Neither row (DEF-108) |
 
 ---
 
@@ -172,6 +173,7 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.11 | Hub `/api/audit` for the job of S3.7 | One row, `not_supported`: the findings are random | No row: the hub is not told of the completed jobs (on an existing site: client `ai-controller-sa` missing, DEF-041). `fhir_pushed`: invented findings in the record of a patient (**critical**) |
 | S3.12 | With `openhis-e2e/ai:latest` in `POC_ALLOWED_IMAGES`: register a pipeline with a fixed result, generate a CR study for a new OpenMRS patient, run the pipeline, switch on "To OpenMRS", run it again, read the observations of that patient | The switch is refused (422) for `poc-xray`. One observation: `preliminary`, starts with "AI RESULT - NOT REVIEWED BY A RADIOLOGIST", names the pipeline and has its finding; self-skips without the image in `.env` | Nothing (DEF-041), two observations (the first run was sent without the switch — **critical**), or a random finding (**critical**) |
 | S3.13 | Generate a chest CT of 40 images, then read the files of its analysis | One analysis, with 40 images | Fewer images: the result is about a part of the scan (**critical**, DEF-096) |
+| S3.14 | Create a chest X-ray order in OpenMRS, wait for it in the RIS, make it urgent in OpenMRS, wait, then stop it. Read `GET /ris/api/orders?mrn=<MRN>` each time | One exam to do; then the first `CANCELLED` and a STAT one to do; then both `CANCELLED` | The exam is there twice, or still to be done (**critical**, DEF-108) |
 
 ---
 
