@@ -84,7 +84,7 @@ class TestS7_HL7_HTTP:
         adt, oru = by_id[adt_id], by_id[oru_id]
         assert adt["direction"] == "outbound"
         assert adt["msg_type"]  == "ADT^A04"
-        assert adt["status"]    == "sent"
+        assert adt["status"]    == "logged"      # built, and sent to nobody (DEF-106)
         assert oru["msg_type"]  == "ORU^R01"
 
     def test_s7_4_messages_stats(self, hl7_api):
