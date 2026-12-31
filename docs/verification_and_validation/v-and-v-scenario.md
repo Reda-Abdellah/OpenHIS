@@ -216,6 +216,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.25 | With the token of `e2e-patient-sa`, then of an administrator: `GET` the HL7 messages, the cross-references and the FHIR patients of the MPI, the audit logs of the hub and of the platform, the list of profiles | 403 for the first, 200 for the second | 200 for the patient (**critical**, DEF-088) |
 | S4.26 | `GET` the portal, the dashboard, the patient portal, OpenMRS, OHIF and Keycloak, and read the headers | `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff` and `Referrer-Policy`, once each | Another site can show a page of the platform inside its own and get clicks on it |
 | S4.27 | Without a sign-in, open the database manager of Odoo (`/web/database/manager`, `/odoo/web/database/manager`), then ask for a copy of the database with the public master password. Self-skips without the `erp` profile | 404; `AccessDenied` | The page, or the database (**critical**, DEF-103) |
+| S4.28 | Sign in to Odoo with `demo`, `portal` and `admin`, each with its name as password. Self-skips without the `erp` profile | Refused | A demonstration account is open: it reads and writes the contacts of the patients (**critical**, DEF-104) |
 
 ---
 

@@ -8,6 +8,7 @@ Neither did OpenMRS and OpenELIS (DEF-074).
 import contextlib
 import importlib.util
 import re
+import urllib.parse
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -87,9 +88,20 @@ def test_odoo_has_time_to_create_its_database(setup_oidc, monkeypatch):
     assert setup_oidc.create_database(SimpleNamespace(list=lambda: ["postgres"]))
 
 
+def test_odoo_is_created_without_its_demonstration_data(setup_oidc, monkeypatch):
+    """DEF-104: Odoo takes any text for a yes, "false" too."""
+    sent = []
+    monkeypatch.setattr(setup_oidc.urllib.request, "urlopen", lambda request, timeout: (
+        sent.append(request.data.decode()) or contextlib.nullcontext(SimpleNamespace(status=200))))
+    assert setup_oidc.create_database(SimpleNamespace(list=lambda: []))
+    assert not dict(urllib.parse.parse_qsl(sent[0])).get("demo")
+
+
 def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
-    """auth_oauth lets anyone create an account on /web/signup, without Keycloak (DEF-066)."""
-    modules, params = set(), {}
+    """auth_oauth lets anyone create an account on /web/signup, without Keycloak (DEF-066).
+    A site created before DEF-104 has the demonstration accounts, with public passwords."""
+    modules, params, users = set(), {}, {2: True, 6: True, 7: True}
+    names = {"user_admin": 2, "user_demo": 6, "demo_user0": 7}
 
     def execute_kw(db, uid, password, model, method, args, kwargs):
         if model == "ir.module.module":
@@ -105,6 +117,11 @@ def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
         if model == "ir.config_parameter":
             key, values = (args[0][0], args[1]) if method == "write" else (args[0]["key"], args[0])
             params[key] = values["value"]
+        if model == "ir.model.data":
+            wanted = next(value for field, _, value in args[0] if field == "name")
+            return [{"id": 1, "res_id": names[name]} for name in wanted]
+        if model == "res.users" and method == "write":
+            users.update(dict.fromkeys(args[0], args[1]["active"]))
         return []
 
     odoo = SimpleNamespace(list=lambda: ["odoo"], authenticate=lambda *_: 2, execute_kw=execute_kw)
@@ -113,6 +130,7 @@ def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
     setup_oidc.main()
     assert modules == {"auth_oauth", "stock"}
     assert params["auth_signup.invitation_scope"] == "b2b"
+    assert users == {2: True, 6: False, 7: False}
 
 
 # ── Rights in OpenELIS and OpenMRS (DEF-074) ─────────────────────────────────

@@ -177,6 +177,7 @@
 | DEF-097 | A backup is not enough to have the site back on another machine | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
 | DEF-098 | A site without any module starts all of them | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
 | DEF-103 | The database of Odoo is open to the whole network | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
+| DEF-104 | Odoo has the accounts and the data of its demonstration | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
