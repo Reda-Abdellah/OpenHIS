@@ -54,7 +54,7 @@ def _silence_audit(monkeypatch, bc):
     async def rec(*args, **kwargs):
         calls.append(args)
 
-    monkeypatch.setattr(bc.audit, "log_event", rec)
+    monkeypatch.setattr(bc.delivery.audit, "log_event", rec)
     return calls
 
 
@@ -122,51 +122,48 @@ def test_already_mapped_master_is_skipped_not_duplicated(consumer, monkeypatch):
         {"master_id": "m-1", "mrn": "MRN-42", "source": "mpi"}))
 
     assert upserts == [], "a mapped master_id must never be re-upserted"
-    assert any("already synced" in (a[5] if len(a) > 5 else "") for a in audits)
+    assert [a[4] for a in audits] == ["ok"]
 
 
-def test_mpi_unavailable_raises_for_redelivery(consumer, monkeypatch):
-    async def fake_mpi_get(path):
-        return None
-
-    monkeypatch.setattr(consumer, "_mpi_get", fake_mpi_get)
-    with pytest.raises(RuntimeError):
-        asyncio.run(consumer._handle_patient_synced(
-            {"master_id": "m-1", "source": "mpi"}))
-
-
-def test_openelis_failure_raises_after_audit(consumer, monkeypatch):
+@pytest.mark.parametrize("down", ["patients", "crossref", "openelis"])
+def test_a_patient_waits_for_an_application_that_is_down(consumer, monkeypatch, down):
+    """DEF-093: the bus gave up after 5 deliveries, less than 3 minutes. Nobody
+    sent the patient again, OpenELIS never knew them."""
     audits = _silence_audit(monkeypatch, consumer)
+    broken = {down}
+    sent = []
 
     async def fake_mpi_get(path):
-        return dict(MASTER) if "patients" in path else []
+        if any(name in path for name in broken):
+            return None
+        return dict(MASTER) if "patients" in path else list(XREFS)
 
     async def fake_upsert(patient):
-        return None
+        if "openelis" in broken:
+            raise ConnectionError("OpenELIS down")
+        sent.append(patient)
+        return "oe-9"
 
+    clock = [1000.0]
+    monkeypatch.setattr(consumer.delivery.time, "time", lambda: clock[0])
     monkeypatch.setattr(consumer, "_mpi_get", fake_mpi_get)
     monkeypatch.setattr(consumer.openelis, "upsert_patient", fake_upsert)
 
-    with pytest.raises(RuntimeError):
-        asyncio.run(consumer._handle_patient_synced(
-            {"master_id": "m-1", "source": "mpi"}))
-    assert any(a[0] == "patient_sync_failed" for a in audits)
+    async def scenario():
+        # The event is taken: the queue of the hub owes the patient from now on.
+        await consumer._handle_patient_synced({"master_id": "m-1", "source": "mpi"})
+        for _ in range(20):
+            clock[0] += 3600
+            await consumer.delivery.drain()
+        assert sent == []
+        broken.clear()
+        clock[0] += 3600
+        await consumer.delivery.drain()
+        await consumer.delivery.drain()
 
-
-def test_openelis_exception_is_audited_and_raised(consumer, monkeypatch):
-    """The adapter raises on failure (DEF-016): same audit row, same redelivery."""
-    audits = _silence_audit(monkeypatch, consumer)
-
-    async def fake_mpi_get(path):
-        return dict(MASTER) if "patients" in path else []
-
-    async def fake_upsert(patient):
-        raise ConnectionError("OpenELIS down")
-
-    monkeypatch.setattr(consumer, "_mpi_get", fake_mpi_get)
-    monkeypatch.setattr(consumer.openelis, "upsert_patient", fake_upsert)
-
-    with pytest.raises(ConnectionError):
-        asyncio.run(consumer._handle_patient_synced(
-            {"master_id": "m-1", "source": "mpi"}))
-    assert [a[0] for a in audits] == ["patient_sync_failed"]
+    asyncio.run(scenario())
+    assert len(sent) == 1
+    assert ("urn:openhis:openmrs", "omrs-abc") in {
+        (i.get("system"), i["value"]) for i in sent[0]["identifier"]}
+    assert [a[0] for a in audits][0] == "patient_sync_failed"
+    assert [a[0] for a in audits][-1] == "retry_ok"

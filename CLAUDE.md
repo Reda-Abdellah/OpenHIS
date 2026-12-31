@@ -115,7 +115,8 @@ pytest tests/benchmarks -q                 # MPI matching precision/recall floor
 make test                                  # unit + integration in one invocation
 
 # Tests — live stack required
-make e2e                                   # V&V scenarios (~40 s once stack is up)
+make e2e                                   # V&V scenarios (~3 min once stack is up)
+POWER_CUT=1 make e2e                       # the same with S6.4, which kills every container (~7 min)
 pytest tests/unit/<service> -x -q --tb=short   # targeted, during development
 ```
 
@@ -167,7 +168,8 @@ service and silently breaking another.
   in the realm are relative (`/myapp/*`). Browsers refuse PKCE over plain
   `http://` outside localhost, hence HTTPS.
 - **OpenELIS: every request 302-loops** when its Spring context died at startup
-  (DEF-006 fingerprint), and its healthcheck stays green — read its log.
+  (DEF-006 fingerprint). Its healthcheck then ends the container and Docker starts
+  it again (DEF-092): when it restarts without end, read its log.
 - **Every `*-sa` service needs `KEYCLOAK_AUDIENCE=openhis-platform`** in
   compose: tokens carry the platform audience; the SDK otherwise expects
   `aud=<client_id>` and rejects all valid tokens.

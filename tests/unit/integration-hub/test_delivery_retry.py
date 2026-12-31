@@ -75,27 +75,57 @@ def test_pending_retries_survive_a_restart(world, start):
     assert sorted(world.writes) == ALL_WRITES
 
 
-def _exhaust(hub, world):
-    for _ in range(12):
+def _let_pass(hub, world, hours: float) -> None:
+    end = world.now + hours * 3600
+    while world.now < end:
         hub.poll()
-        world.now += 300
+        world.now += 900
+
+
+def test_an_outage_of_a_night_needs_nobody(world, start):
+    """DEF-093: the hub gave up after 8 minutes, until an administrator asked."""
+    hub = start()
+    world.up.update(openelis=False, openmrs_write=False, odoo=False)
+    _let_pass(hub, world, hours=10)
+    assert world.writes == []
+    rows = hub.rows(resource_id="LAB-1")
+    assert rows[0]["event_type"] == "retry_continues"
+    assert len(rows) == 6, "one first failure, then five retries, then silence"
+
+    world.up.update(openelis=True, openmrs_write=True, odoo=True)
+    _let_pass(hub, world, hours=1.1)
+    assert sorted(world.writes) == ALL_WRITES
 
 
 def test_rejected_item_is_recorded_as_failed_and_can_be_sent_again(world, start):
     hub = start()
     world.up["openmrs_write"] = False
     world.status = 422
-    _exhaust(hub, world)
+    _let_pass(hub, world, hours=3)
 
     lab = hub.rows(resource_id="LAB-1")
-    assert [e["event_type"] for e in lab][:1] == ["retry_exhausted"]
-    assert len(lab) == 6, "one first failure, then five retries, then silence"
+    assert [e["event_type"] for e in lab][:1] == ["retry_continues"]
     assert {e["status"] for e in lab} == {"failed", "retry_scheduled"}
     assert "HTTP 422" in lab[0]["detail"]
 
-    # Not forgotten: an admin's manual sync gives it another chance.
+    # An admin's manual sync does not wait for the next attempt.
     world.up["openmrs_write"] = True
     hub.poll()
+    assert "openmrs:DiagnosticReport" not in world.writes
+    hub.poll(True)
+    assert world.writes.count("openmrs:DiagnosticReport") == 1
+
+
+def test_an_item_refused_for_a_week_waits_for_an_admin(world, start, monkeypatch):
+    hub = start()
+    world.up["openmrs_write"] = False
+    monkeypatch.setattr(hub.worker.delivery, "MAX_RETRY_ATTEMPTS", 12)     # a shorter week
+    _let_pass(hub, world, hours=8)
+    lab = hub.rows(resource_id="LAB-1")
+    assert [e["event_type"] for e in lab][:2] == ["retry_exhausted", "retry_continues"]
+
+    world.up["openmrs_write"] = True
+    _let_pass(hub, world, hours=3)
     assert "openmrs:DiagnosticReport" not in world.writes
     hub.poll(True)
     assert world.writes.count("openmrs:DiagnosticReport") == 1

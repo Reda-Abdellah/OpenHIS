@@ -12,6 +12,7 @@ from routers import pipelines, rules, jobs, artifacts, saveback
 import bus_consumer
 import hub
 import orthanc_client as oc
+import runner
 import log_config
 
 log_config.configure("ai-controller")
@@ -40,7 +41,9 @@ def _check_env() -> None:
 async def lifespan(app: FastAPI):
     _check_env()
     init_db()
-    tasks = [asyncio.create_task(bus_consumer.consume_loop()),
+    # Read before anything can add a job.
+    tasks = [asyncio.create_task(runner.resume(runner.unfinished_jobs())),
+             asyncio.create_task(bus_consumer.consume_loop()),
              asyncio.create_task(hub.notify_loop())]
     log.info("AI Controller v1.0 ready")
     yield
@@ -111,8 +114,8 @@ async def trigger_instance(body: InstanceTrigger, bg: BackgroundTasks):
 
     try:
         series_meta = await oc.get_series_metadata(series_id)
-    except Exception:
-        return {"skipped": True, "reason": "series not yet available"}
+    except Exception as exc:
+        raise HTTPException(503, f"Orthanc unreachable: {exc}")
 
     tags      = series_meta.get("MainDicomTags", {})
     modality  = tags.get("Modality", "").upper()

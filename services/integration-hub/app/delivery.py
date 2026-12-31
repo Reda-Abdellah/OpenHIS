@@ -5,9 +5,12 @@ failed.
 A Route says how to deliver one kind of item. deliver() runs it, writes the
 audit row that matches what happened and, on failure, leaves the item in the
 durable retry queue. drain() replays the queue with exponential back-off
-(BASE_BACKOFF_S × 2^(n-1), MAX_RETRY_ATTEMPTS retries). An item that exhausts
-them is audited as `retry_exhausted` and stays in the queue, idle, until an
-admin triggers a sync.
+(BASE_BACKOFF_S × 2^(n-1), one hour at most), for about a week: an application
+may stay down for a night. The first AUDITED_RETRIES failures have a row in the
+audit log, the last of them as `retry_continues`; the next ones are in the log
+of the service only. An item that is still refused after MAX_RETRY_ATTEMPTS is
+audited as `retry_exhausted` and stays in the queue, idle, until an admin
+triggers a sync.
 
 Webhook events go through accept() before they are acknowledged: nobody would
 send them again if the hub stopped before handling them.
@@ -27,8 +30,10 @@ from app.db import audit, retry_queue
 
 log = logging.getLogger("hub.delivery")
 
-MAX_RETRY_ATTEMPTS = 5
 BASE_BACKOFF_S     = 15
+MAX_BACKOFF_S      = 3600
+AUDITED_RETRIES    = 5                  # about 8 minutes
+MAX_RETRY_ATTEMPTS = 8 + 7 * 24         # one hour to reach MAX_BACKOFF_S, then a week
 # Head start of the task that handles an accepted event over drain(). Longer
 # than a first attempt can take, so that drain() only sees it after a crash.
 ACCEPT_LEASE_S     = 120
@@ -109,11 +114,15 @@ async def _record_failure(kind: str, resource_id: str, payload: dict,
                 resource_id, attempts, MAX_RETRY_ATTEMPTS, detail)
     if attempts < MAX_RETRY_ATTEMPTS:
         await retry_queue.put(kind, resource_id, payload, attempts + 1,
-                              time.time() + BASE_BACKOFF_S * 2 ** attempts)
-        event, status = (("retry_rescheduled", "retry_scheduled") if attempts
-                         else (route.failed_event, "failed"))
+                              time.time() + min(BASE_BACKOFF_S * 2 ** attempts, MAX_BACKOFF_S))
+        if attempts > AUDITED_RETRIES:
+            return
+        if attempts == AUDITED_RETRIES:
+            state.errors += 1
+        event, status = ((route.failed_event, "failed") if not attempts
+                         else ("retry_rescheduled", "retry_scheduled")
+                         if attempts < AUDITED_RETRIES else ("retry_continues", "failed"))
     else:
-        state.errors += 1
         await retry_queue.put(kind, resource_id, payload, attempts, None)
         event, status = "retry_exhausted", "failed"
     await audit.log_event(event, route.resource_type, resource_id,

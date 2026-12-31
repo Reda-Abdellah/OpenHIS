@@ -11,12 +11,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
+- ST-04: the integration-hub tries again for a week what an application does not take, at least once an hour. It gave up after 8 minutes, until an administrator asked. In its audit log, `retry_continues` follows the first five failures
 - ST-03: `make up` gives the PostgreSQL roles of the MPI and of Keycloak the passwords of `.env`: changing them there is enough, and a backup restored on a machine with other passwords starts
 - ST-03: Keycloak keeps the accounts in the shared PostgreSQL (database `keycloak`), no longer in an embedded file (H2) that is not meant for production. An existing site is moved by the first `make up`, in about 25 s: same users, passwords, roles, settings and signing keys. The old file is kept in the volume `keycloak-data`, folder `h2-moved`. New setting `KEYCLOAK_DB_PASSWORD`; without it, `POSTGRES_PASSWORD`
 - ST-02: Docker keeps at most 50 MB of log for each container. It kept every line for ever, until the disk was full
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-092: OpenELIS starts after a power cut, even before its database, and Docker restarts it when its application is dead. It redirected every request without end until someone restarted it
+- DEF-093: the patients, orders and results of an outage of OpenMRS or OpenELIS longer than a few minutes reach them afterwards. Patients of the MPI were given up after 3 minutes, for ever
+- DEF-094: an analysis that a restart of the AI controller interrupts runs again. It stayed "running" for ever, and its image could not be analysed again
+- DEF-095: an image that arrives while the hub or the AI controller is down is announced when they are back
 - DEF-091: `/admin/api/platform/profiles` and `/ram` know the active profiles
 - T-19: `opm status` and `opm upgrade` do what they say. The first always got a 401 from the admin service. `opm upgrade` went on without a look at the health of each service, and started the old images of the services of this repository
 - `opm` no longer waits without end for a Docker that does not answer

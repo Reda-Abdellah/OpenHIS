@@ -63,13 +63,6 @@ def test_openelis_opens_its_home_page_after_the_sign_in():
     assert 'href="/OpenELIS-Global/"' not in portal  # shows the login page to signed-in users
 
 
-def test_a_dead_openelis_is_not_healthy():
-    """It redirects every request, which `curl -f` accepts."""
-    check = _laboratory()["openelis"]["healthcheck"]["test"]
-    assert check == ["CMD-SHELL",
-                     "curl -s http://127.0.0.1:8080/OpenELIS-Global/health | grep -q '\"UP\"'"]
-
-
 def test_openelis_init_fails_without_the_account():
     sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
     assert "RAISE EXCEPTION" in sql

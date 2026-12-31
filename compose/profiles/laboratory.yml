@@ -92,7 +92,9 @@ services:
       DB_SUPERUSER_PASSWORD: ${OPENELIS_DB_SUPERUSER_PASSWORD:-clinlims_super}
     volumes:
       - openelis-pg:/var/lib/postgresql/data
-    networks: [openhis-net]
+    networks:
+      openhis-net:
+        ipv4_address: 172.28.255.82     # fixed for OpenELIS, see extra_hosts below
     restart: unless-stopped
     logging: *logging
     healthcheck:
@@ -115,6 +117,9 @@ services:
     extra_hosts:
       # nginx itself, not the host: a host firewall drops container-to-host traffic.
       - "localhost:172.28.255.80"
+      # Its Java does not ask the DNS of Docker (infra/openelis/entrypoint-wrapper.sh).
+      - "keycloak:172.28.255.81"
+      - "openelis-db:172.28.255.82"
     entrypoint: ["/entrypoint-wrapper.sh"]
     environment:
       # Only so that `make up` recreates OpenELIS, and re-reads extra.properties, when it changes.
@@ -131,6 +136,7 @@ services:
         -Dorg.openelisglobal.remote.source.identifier=Organization/818e57dd-ba84-593f-8e01-b0cf752f70c6
     volumes:
       - ../infra/openelis/entrypoint-wrapper.sh:/entrypoint-wrapper.sh:ro
+      - ../infra/openelis/healthcheck.sh:/healthcheck.sh:ro
       - ../infra/openelis/common.properties:/run/secrets/common.properties:ro
       - ../infra/openelis/extra.properties:/run/secrets/extra.properties:ro
       - ../infra/openelis/SystemConfiguration.properties:/var/lib/openelis-global/properties/SystemConfiguration.properties:ro
@@ -152,8 +158,7 @@ services:
     restart: unless-stopped
     logging: *logging
     healthcheck:
-      # A dead OpenELIS redirects every request, which `curl -f` accepts.
-      test: ["CMD-SHELL", "curl -s http://127.0.0.1:8080/OpenELIS-Global/health | grep -q '\"UP\"'"]
+      test: ["CMD", "bash", "/healthcheck.sh"]
       interval: 30s
       timeout: 10s
       retries: 20

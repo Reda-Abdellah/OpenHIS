@@ -164,7 +164,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
     imported: tuple[str, dict] | None = None                       # order of S2.5 and its patient
 
     def test_s2_5_openmrs_to_openelis_service_request(
-            self, hub_api, openmrs_patient, place_openmrs_order, openelis_store, stack_secret):
+            self, hub_api, openmrs_patient, place_openmrs_order, openelis_store, openelis_orders):
         """DEF-052: an order is stored for the right OpenELIS patient.
         DEF-060: OpenELIS makes an incoming order from it, or the hub says it did not.
         """
@@ -194,12 +194,8 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         while not {order, unknown} <= set(seen):
             assert time.monotonic() < deadline, f"OpenELIS has imported only {set(seen)}"
             time.sleep(3)
-            r = httpx.get(f"{PORTAL}/OpenELIS-Global/rest/ElectronicOrders", timeout=30, params={
-                "searchType": "DATE_STATUS", "startDate": "", "endDate": "", "statusId": "",
-                "useAllInfo": "true"}, auth=(stack_secret("OPENELIS_USER", "admin"),
-                                             stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
-            assert r.status_code == 200, f"{r.status_code} {r.text[:200]}"
-            seen = {o["externalOrderId"]: o for o in r.json()["eOrders"] or []}
+            seen = {o["externalOrderId"]: o for wanted in (order, unknown)
+                    for o in openelis_orders(wanted)}
         assert (seen[order]["status"], seen[order]["priority"]) == ("Entered", "STAT")
         assert seen[order]["testName"].startswith("HGB")
         assert seen[unknown]["status"] == "NonConforming"
