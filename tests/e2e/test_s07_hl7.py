@@ -243,8 +243,11 @@ class TestS7_HL7_Admissions:
             assert "MSA|AA|" in ack, ack
         assert [v["stopDatetime"] for v in visits()] == [None]
 
-        ack = send("A08", "E2EAFTER^Adele", "19810618")
-        assert "MSA|AA|" in ack, ack
+        ack = send("A08", "E2EAFTER^Paul", "19810618")      # all at once: somebody else
+        assert "MSA|AR|" in ack and "another patient" in ack, ack
+        for birth in ("19800517", "19810618"):
+            ack = send("A08", "E2EAFTER^Adele", birth)
+            assert "MSA|AA|" in ack, ack
         assert patient()[1:] == ("E2EAFTER", "1981-06-18", "female")
 
         ack = send("A03", "E2EAFTER^Adele", "19810618")
