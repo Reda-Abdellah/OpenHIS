@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
+- ST-11: Keycloak 26.8.4 instead of 24, which gets no security fix any more. The first `make up` changes the accounts database in about a minute, and there is no way back: make a backup first
 - ST-06: `libs/openhis_sdk/constraints.txt` has the exact version of every library, for the images, the tests and CI. Two builds of the same commit could get different code
 - ST-04: the integration-hub tries again for a week what an application does not take, at least once an hour. It gave up after 8 minutes, until an administrator asked. In its audit log, `retry_continues` follows the first five failures
 - ST-03: `make up` gives the PostgreSQL roles of the MPI and of Keycloak the passwords of `.env`: changing them there is enough, and a backup restored on a machine with other passwords starts

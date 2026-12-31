@@ -249,6 +249,17 @@ def test_cli_demo_render_produces_dev_realm(tmp_path):
     assert secrets_by_client["hl7-sa"] == "hl7-sa-secret"
 
 
+def test_only_the_admin_service_can_manage_the_accounts(tmp_path):
+    """Since version 26.8, Keycloak refuses the others, whatever their roles are."""
+    CliRunner().invoke(opm.cli, ["demo-render", "--out-dir", str(tmp_path)])
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    # A scope that the file does not define is left out without a word.
+    assert "kc-admin-api" in {scope["name"] for scope in realm["clientScopes"]}
+    assert [c["clientId"] for c in realm["clients"]
+            if "kc-admin-api" in c.get("defaultClientScopes", []) + c.get("optionalClientScopes", [])
+            ] == ["openhis-platform"]
+
+
 def test_cli_demo_render_consumer_config_matches_dev_realm(tmp_path):
     """Demo-rendered OpenMRS/OpenELIS config carries the historical dev-only
     secrets — the values the demo realm's openmrs / openelis-oidc clients get,
