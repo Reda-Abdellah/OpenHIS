@@ -18,6 +18,11 @@ x-openhis:
   integrates_with: []
   nginx_routes: []
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -31,6 +36,7 @@ services:
       ROOT_PATH: /ehr
     networks: [openhis-net]
     restart: "no"
+    logging: *logging
     profiles: [legacy]
 
   # Legacy LIS — replaced by OpenELIS (laboratory profile)
@@ -40,6 +46,7 @@ services:
       ROOT_PATH: /lis
     networks: [openhis-net]
     restart: "no"
+    logging: *logging
     profiles: [legacy]
 
   # Legacy Pharmacy — replaced by Odoo (erp profile)
@@ -49,4 +56,5 @@ services:
       ROOT_PATH: /pharmacy
     networks: [openhis-net]
     restart: "no"
+    logging: *logging
     profiles: [legacy]

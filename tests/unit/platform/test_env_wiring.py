@@ -380,3 +380,13 @@ def test_the_logging_settings_reach_every_service(profile, service):
 def test_the_retention_of_the_audit_logs_reaches_the_services_that_have_one(service):
     """T-21. Without a value, everything is kept: an upgrade must not delete a legal record."""
     assert _base_service(service)["environment"]["AUDIT_RETENTION_DAYS"] == "${AUDIT_RETENTION_DAYS:-0}"
+
+
+@pytest.mark.parametrize("path", [
+    "base.yml", *(f"profiles/{p.name}" for p in sorted((REPO_ROOT / "compose/profiles").glob("*.yml")))])
+def test_the_logs_of_every_container_have_a_limit(path):
+    """ST-02. Docker keeps every line for ever by default, until the disk is full."""
+    services = yaml.safe_load((REPO_ROOT / "compose" / path).read_text())["services"]
+    limits = {name: (service.get("logging") or {}).get("options", {}) for name, service in services.items()}
+    assert limits
+    assert [name for name, options in limits.items() if not {"max-size", "max-file"} <= options.keys()] == []

@@ -17,6 +17,11 @@ x-openhis:
     - { path: /openmrs/spa/, upstream: "openmrs-frontend:80" }
     - { path: /openmrs/,     upstream: "openmrs:8080" }
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -45,6 +50,7 @@ services:
       - openmrs-mysql:/var/lib/mysql
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${OPENMRS_DB_ROOT_PASSWORD:-openmrs_root}"]
       interval: 10s
@@ -69,6 +75,7 @@ services:
       - ../infra/openmrs/init:/init:ro
     networks: [openhis-net]
     restart: "no"
+    logging: *logging
 
   openmrs:
     image: openmrs/openmrs-reference-application-3-backend:nightly@sha256:4979c6e69f0aca7387ef9838f2206f7ce4ed16c81e375f28ae4417147a73cb6b
@@ -109,6 +116,7 @@ services:
       - ../infra/openmrs/globalproperties-no-demo-patients.xml:/openmrs/distribution/openmrs_config/globalproperties/referenceapplication-showcase/globalproperties-showcase.xml:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       # Started, and with its sign-in page (see start.sh).
       test: ["CMD-SHELL", "curl -sf http://localhost:8080/openmrs/health/started && curl -sf -o /dev/null http://localhost:8080/openmrs/oauth2login"]
@@ -131,6 +139,7 @@ services:
       SPA_CONFIG_URLS: /openmrs/spa/config.json
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:80/openmrs/spa/"]
       interval: 20s

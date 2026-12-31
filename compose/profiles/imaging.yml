@@ -23,6 +23,11 @@ x-logs: &logs
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   LOG_FORMAT: ${LOG_FORMAT:-json}
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -67,6 +72,7 @@ services:
       - "127.0.0.1:4242:4242"
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8042/system')"]
       interval: 30s
@@ -81,6 +87,7 @@ services:
       - ../infra/ohif/app-config.js:/usr/share/nginx/html/app-config.js:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
 
   # Radiology Information System — worklist and report management.
   ris:
@@ -105,6 +112,7 @@ services:
       - ris-data:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8002/api/health"]
       interval: 20s
@@ -128,6 +136,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
 
   # AI Controller — orchestrates inference jobs on DICOM studies.
   # Spawns pipeline containers (poc-xray, poc-ct) via the docker-socket-proxy
@@ -171,6 +180,7 @@ services:
       - ai-controller-db:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 20s
@@ -191,6 +201,7 @@ services:
       KEYCLOAK_REALM: openhis
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/api/health"]
       interval: 20s
@@ -204,6 +215,7 @@ services:
     build: ../pipelines/poc-xray
     image: openhis/poc-xray:latest
     restart: "no"
+    logging: *logging
     command: ["true"]
     networks: [openhis-net]
 
@@ -211,5 +223,6 @@ services:
     build: ../pipelines/poc-ct
     image: openhis/poc-ct:latest
     restart: "no"
+    logging: *logging
     command: ["true"]
     networks: [openhis-net]
