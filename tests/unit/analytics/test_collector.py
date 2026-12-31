@@ -132,10 +132,11 @@ def test_a_real_zero_stays_zero(sources, collect):
     assert stored["ai"] == {"total": 0, "by_status": {}, "failed": 0, "running": 0}
 
 
+@pytest.mark.parametrize("profiles", [{"emr", "analytics"}, set()])
 def test_modules_that_are_not_deployed_have_no_metric_and_no_warning(
-        sources, collect, monkeypatch, caplog):
+        sources, collect, monkeypatch, caplog, profiles):
     import collector
-    monkeypatch.setattr(collector, "_PROFILES", {"emr", "analytics"})
+    monkeypatch.setattr(collector, "_PROFILES", profiles)
     emr_only = {k: v for k, v in COUNTS.items() if not k.startswith("lab_")}
     sources["hub"].mock(return_value=httpx.Response(200, json=emr_only))
     stored = collect()
