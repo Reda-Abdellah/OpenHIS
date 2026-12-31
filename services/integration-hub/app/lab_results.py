@@ -37,13 +37,16 @@ async def _openmrs_patient(dr: dict) -> tuple[dict, bool]:
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code not in (404, 410):
             raise
-        if not await openmrs.was_merged(openmrs_id):
+        into = await openmrs.merged_into(openmrs_id)
+        if into is None:
             raise LookupError("OpenMRS no longer has the patient of this result") from exc
         known = await openelis.get_patient_of(dr)
         kept = await openmrs.find_patient(openelis.patient_number(known))
-        if not kept or same_person(demographics(known), demographics(kept)) is False:
+        # Another number: this one was merged too, or somebody else has the hospital number.
+        if not kept or (await openmrs.get_internal_number(kept["id"]) != into
+                        and not same_person(demographics(known), demographics(kept))):
             raise LookupError("OpenMRS has merged the patient of this result into another record, "
-                              "and none has the same hospital number and identity") from exc
+                              "and it is not certain which one") from exc
         return kept, True
 
 

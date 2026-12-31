@@ -251,14 +251,15 @@ async def _stop_imaging_order(order: dict) -> str | None:
 async def _send_reports_again(merged: dict) -> str:
     """OpenMRS leaves the imaging reports of a patient that it merges in the record that is
     gone. Sent again, each one goes to the patient who has its order now."""
-    for order in await ris.get_completed_orders(merged["mrn"]):
-        if order["report"]:
-            await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
+    for mrn in merged["mrns"]:
+        for order in await ris.get_completed_orders(mrn):
+            if order["report"]:
+                await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
     return "sent"
 
 
-async def _reports_sent_again(pid: str, _merged: dict, _result: str) -> None:
-    await _mark_delivered("merged-patients", pid)
+async def _reports_sent_again(both: str, _merged: dict, _result: str) -> None:
+    await _mark_delivered("merged-patients", both)
 
 
 # The keys double as names of the "hub:dedup:*" delivered sets.
@@ -395,10 +396,15 @@ async def _follow_merges(p: dict) -> None:
     r = _get_redis()
     if r is None or len(numbers) < 2:
         return
+    had: dict[str, list[str]] = {}
     for mrn, first in zip(numbers, await r.hmget(_NUMBERS, numbers)):
-        if first and first != p["id"] and not await _is_delivered("merged-patients", first) \
-                and await openmrs.was_merged(first):
-            await _deliver_new("merged-patients", {"id": first, "mrn": mrn})
+        if first and first != p["id"]:
+            had.setdefault(first, []).append(mrn)
+    for first, mrns in had.items():
+        both = f"{first} into {p['id']}"        # which may be merged in its turn
+        if not await _is_delivered("merged-patients", both) \
+                and await openmrs.merged_into(first) is not None:
+            await _deliver_new("merged-patients", {"id": both, "mrns": mrns})
 
 
 async def _sync_patients() -> int:
