@@ -11,6 +11,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
+- ST-03: `make up` gives the PostgreSQL roles of the MPI and of Keycloak the passwords of `.env`: changing them there is enough, and a backup restored on a machine with other passwords starts
+- ST-03: Keycloak keeps the accounts in the shared PostgreSQL (database `keycloak`), no longer in an embedded file (H2) that is not meant for production. An existing site is moved by the first `make up`, in about 25 s: same users, passwords, roles, settings and signing keys. The old file is kept in the volume `keycloak-data`, folder `h2-moved`. New setting `KEYCLOAK_DB_PASSWORD`; without it, `POSTGRES_PASSWORD`
 - ST-02: Docker keeps at most 50 MB of log for each container. It kept every line for ever, until the disk was full
 - `make` gives the active profiles to the containers when `.env` does not name them
 
