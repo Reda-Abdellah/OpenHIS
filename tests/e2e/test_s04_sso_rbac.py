@@ -509,6 +509,33 @@ def test_s4_25_a_patient_account_reads_no_staff_data(patient_token, admin_token,
     assert (status(patient_token), status(admin_token)) == (403, 200)
 
 
+@pytest.mark.parametrize("prefix", ["", "/odoo"])
+def test_s4_27_nobody_copies_or_deletes_the_database_of_odoo(prefix):
+    needs_route("/web/login")
+    for path in ("web/database/manager", "web/database/backup", "web//database/selector", "xmlrpc/2/db"):
+        r = httpx.post(f"{PORTAL}{prefix}/{path}", data={"master_pwd": "admin", "name": "odoo"},
+                       timeout=60, follow_redirects=True)
+        assert r.status_code in (404, 405), path
+
+
+def test_s4_27_the_public_master_password_of_odoo_opens_nothing():
+    needs_route("/web/login")
+    r = httpx.post(f"{PORTAL}/odoo/jsonrpc", timeout=60, json={
+        "jsonrpc": "2.0", "method": "call",
+        "params": {"service": "db", "method": "dump", "args": ["admin", "odoo", "dump"]}})
+    assert "result" not in r.json()
+    assert r.json()["error"]["data"]["name"] == "odoo.exceptions.AccessDenied"
+
+
+@pytest.mark.parametrize("name", ["demo", "portal", "admin"])
+def test_s4_28_no_account_of_odoo_has_a_public_password(name):
+    needs_route("/web/login")
+    r = httpx.post(f"{PORTAL}/odoo/jsonrpc", timeout=60, json={
+        "jsonrpc": "2.0", "method": "call",
+        "params": {"service": "common", "method": "login", "args": ["odoo", name, name]}})
+    assert r.json()["result"] is False
+
+
 # ── Headers that nginx adds ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("page", ["/", "/admin/", "/patient-portal/", "/openmrs/spa/", "/ohif/",

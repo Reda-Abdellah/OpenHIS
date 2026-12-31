@@ -270,6 +270,9 @@ http {
 
 {% if 'erp' in active_profiles %}
         # ── ERP: Odoo 17 ───────────────────────────────────────────────────────
+        # Copying and deleting databases is not for a browser (DEF-103).
+        location ~ ^(/odoo)?/(web/database|xmlrpc/(2/)?db) { return 404; }
+
         location /auth_oauth/ {
             proxy_pass         http://odoo_be;
             proxy_set_header   Host               $host;

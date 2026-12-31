@@ -98,18 +98,26 @@ def render(active_profiles: list[str], output: Optional[Path] = None,
 
 
 def reload_nginx() -> bool:
-    """Send nginx -s reload inside the running container. Returns True on success."""
-    try:
-        result = subprocess.run(
-            ["docker", "compose", "-f", "compose/base.yml",
-             "exec", "-T", "nginx", "nginx", "-s", "reload"],
+    """Make the running nginx read nginx.conf. Returns True on success.
+
+    git replaces the file: the container has the old one until it restarts.
+    """
+    def compose(*args: str, timeout: int) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["docker", "compose", "-f", "compose/base.yml", *args],
             cwd=str(REPO_ROOT),
+            input=OUTPUT_PATH.read_text(),
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=timeout,
         )
-    except subprocess.TimeoutExpired:
-        print("[nginx_gen] reload failed: no answer within 10 s", file=sys.stderr)
+    try:
+        result = compose("exec", "-T", "nginx", "sh", "-c",
+                         "cmp -s - /etc/nginx/nginx.conf || exit 9; nginx -s reload", timeout=10)
+        if result.returncode == 9:
+            result = compose("restart", "nginx", timeout=60)
+    except subprocess.TimeoutExpired as e:
+        print(f"[nginx_gen] reload failed: no answer within {e.timeout:.0f} s", file=sys.stderr)
         return False
     if result.returncode != 0:
         print(f"[nginx_gen] reload failed: {result.stderr.strip()}", file=sys.stderr)
