@@ -34,10 +34,16 @@ def start(tmp_path):
     (home / "bin").mkdir(parents=True)
     kc = home / "bin" / "kc.sh"
     kc.write_text(f"""#!/bin/bash
-echo "$1 ${{KC_DB:-file}}" >> {tmp_path}/calls
+echo "$1 ${{KC_DB%%-*}}" >> {tmp_path}/calls
 case "$1" in
-    export) echo accounts > "$3/openhis-realm.json" ;;
-    import) cp "$3/openhis-realm.json" {tmp_path}/postgresql ;;
+    export)
+        file="${{KC_DB_URL#jdbc:h2:file:}}"; file="${{file%%;*}}.mv.db"
+        mkdir "$3" && cp "$file" "$3/openhis-realm.json"
+        echo "changed by the new version" > "$file" ;;
+    import)
+        # Version 26 creates this account, and stops because it was imported.
+        [ -z "${{KC_BOOTSTRAP_ADMIN_USERNAME:-}}" ] || exit 1
+        cp "$3/openhis-realm.json" {tmp_path}/postgresql ;;
 esac
 [ "$1" != "$STOP_AT" ]
 """)
@@ -49,7 +55,8 @@ esac
     def run(stop_at="") -> tuple[int, list[str]]:
         (tmp_path / "calls").unlink(missing_ok=True)
         done = subprocess.run(["bash", str(script), "start", "--import-realm"], timeout=30,
-                              env={"PATH": "/usr/bin:/bin", "KC_DB": "postgres", "STOP_AT": stop_at,
+                              env={"PATH": "/usr/bin:/bin", "KC_DB": "postgres",
+                                   "KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "STOP_AT": stop_at,
                                    "TMPDIR": str(tmp_path)})
         return done.returncode, (tmp_path / "calls").read_text().splitlines()
 
@@ -67,10 +74,21 @@ def test_the_first_start_moves_the_accounts_of_an_existing_site(start):
     start.old.parent.mkdir(parents=True)
     start.old.write_text("accounts")
 
-    assert start() == (0, ["export file", "import postgres", "start postgres"])
-    assert start.postgresql.read_text() == "accounts\n"
+    assert start() == (0, ["export dev", "import postgres", "start postgres"])
+    assert start.postgresql.read_text() == "accounts"
     assert start.moved.read_text() == "accounts" and not start.old.exists()
     assert start() == (0, ["start postgres"])       # once only
+
+
+def test_the_admin_service_keeps_its_right_after_the_move(start):
+    """Version 26 refuses a client without this scope: nobody could be deactivated."""
+    client = '    "clientId" : "{}",\n    "enabled" : true,\n    "defaultClientScopes" : [ {}"roles" ],\n'
+    names = ("hl7-sa", "openhis-platform", "openhis-spa")
+    start.old.parent.mkdir(parents=True)
+    start.old.write_text("".join(client.format(name, "") for name in names))
+    assert start()[0] == 0
+    assert start.postgresql.read_text() == "".join(
+        client.format(name, '"kc-admin-api", ' if name == "openhis-platform" else "") for name in names)
 
 
 @pytest.mark.parametrize("step", ["export", "import"])
@@ -81,12 +99,12 @@ def test_a_move_that_fails_begins_again(start, step):
     code, calls = start(stop_at=step)
     assert code != 0 and calls[-1].startswith(step)     # Keycloak does not start without accounts
     assert start.old.exists()
-    assert start() == (0, ["export file", "import postgres", "start postgres"])
+    assert start() == (0, ["export dev", "import postgres", "start postgres"])
 
 
 def test_keycloak_has_no_default_admin_password():
     """T-23: without a value in .env, the console opened with admin / admin."""
-    value = _keycloak("compose/base.yml")["environment"]["KEYCLOAK_ADMIN_PASSWORD"]
+    value = _keycloak("compose/base.yml")["environment"]["KC_BOOTSTRAP_ADMIN_PASSWORD"]
     assert value.startswith("${KEYCLOAK_ADMIN_PASSWORD:?")     # Compose refuses to start
 
 
@@ -98,10 +116,8 @@ def test_keycloak_always_runs_in_production_mode():
                 if name == "keycloak" and "command" in service}
     assert commands == {"start"}
 
-    # Checked on Keycloak 24: it refuses --optimized without a build, and
-    # KC_HOSTNAME together with KC_HOSTNAME_URL.
+    # It refuses --optimized without a build.
     keycloak = _keycloak("compose/base.yml")
     assert keycloak["command"] == ["start", "--import-realm"]
-    assert "KC_HOSTNAME" not in keycloak["environment"]
     # nginx and every service use http://keycloak:8080.
     assert keycloak["environment"]["KC_HTTP_ENABLED"] == "true"

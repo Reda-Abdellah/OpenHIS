@@ -33,6 +33,7 @@ Each point is proven on a running stack, not only by unit tests.
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile, by the written guide | comparison before and after | 3 |
 | ST-09 | A run of several hours with every profile, under light load | memory and disk do not grow without limit | 1 |
 | ST-10 | New release | release page, images | — |
+| ST-11 | Keycloak 26: version 24 gets no security fix any more | accounts, passwords, sign-in to every application and user management after the move | 4 |
 
 A defect found on the way goes to the registry, and is part of this plan if it touches one of the
 five points.
