@@ -71,8 +71,7 @@ async def test_a_job_waits_for_orthanc(fresh_db, tmp_path, monkeypatch):
     add_job("a", "PENDING")
     respx.get(f"{ORTHANC}/series/series-a").mock(side_effect=[
         httpx.ConnectError("starting"), httpx.Response(503),
-        httpx.Response(200, json={"Instances": ["i1", "i2"]}),
-        httpx.Response(200, json={"Instances": ["i1", "i2"]})])
+        *[httpx.Response(200, json={"Instances": ["i1", "i2"]})] * 3])
     respx.get(f"{ORTHANC}/instances/i1/file").respond(content=b"1")
     respx.get(f"{ORTHANC}/instances/i2/file").mock(side_effect=[
         httpx.ReadError("stopped"), httpx.Response(200, content=b"2")])
