@@ -92,6 +92,8 @@ services:
       KEYCLOAK_URL: http://keycloak:8080/keycloak
       # Java's default is a quarter of the memory of the server.
       OMRS_JAVA_MEMORY_OPTS: -XX:NewSize=128m -Xmx${OPENMRS_MAX_HEAP:-1g} -XX:+ExitOnOutOfMemoryError
+      # Outside of that limit, the C library keeps up to 8 blocks of memory for each core.
+      MALLOC_ARENA_MAX: "2"
       OMRS_CREATE_TABLES: "true"
       OMRS_AUTO_UPDATE_DATABASE: "true"
       OMRS_ADMIN_USER_PASSWORD: ${OPENMRS_PASSWORD:-Admin123}
