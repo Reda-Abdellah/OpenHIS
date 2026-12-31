@@ -258,6 +258,9 @@ http {
             deny  172.28.0.1;
             allow 172.28.0.0/16;
             deny  all;
+            client_max_body_size 50m;   # 3 KB for each result validated at once
+            # OpenELIS keeps a connection to its database meanwhile, it has 20.
+            proxy_connect_timeout 5s;
             proxy_pass         http://oe_fhir_store_be/;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;

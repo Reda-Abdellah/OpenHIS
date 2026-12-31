@@ -13,6 +13,7 @@ Current coverage:
   ✅ S1.8 — a patient registered in OpenMRS is in the MPI under its MRN
   ✅ S1.9 — a patient registered in OpenMRS is in Odoo (DEF-065)
   ✅ S1.10 — a patient whose sex is not known is in OpenELIS (DEF-069)
+  ✅ S1.11 — a patient corrected in OpenMRS is corrected everywhere (DEF-111)
 
 Known gaps (intentional xfails, tied to open defects — will flip to PASSED
 when the defect is fixed):
@@ -28,9 +29,10 @@ import random
 import string
 import time
 
+import httpx
 import pytest
 
-from .conftest import needs_route
+from .conftest import PORTAL, needs_route
 
 
 pytestmark = pytest.mark.e2e
@@ -245,3 +247,46 @@ class TestS1_PatientIdentity:
         assert r.status_code == 200, r.text[:200]
         found = [e["resource"] for e in r.json().get("entry", [])]
         assert [p["gender"] for p in found] == ["unknown"], found
+        assert found[0]["birthDate"] == "1990-02-01", "day and month exchanged (DEF-114)"
+
+    def test_s1_11_a_patient_corrected_in_openmrs(
+            self, http, hub_api, openmrs_patient, place_openmrs_order, stack_secret):
+        """DEF-111: admitted under a provisional name, identified later."""
+        needs_route("/ris/")
+        place_openmrs_order("12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")       # a chest X-ray
+        family = "Probe" + "".join(random.choices(string.ascii_lowercase, k=10))
+        lab = (stack_secret("OPENELIS_USER", "admin"),
+               stack_secret("OPENELIS_PASSWORD", "adminADMIN!"))
+
+        def in_mpi() -> list[tuple]:
+            return [(p["lastname"], p["birthdate"]) for p in http.get(
+                "/mpi/api/patients", params={"q": openmrs_patient["mrn"]}).json()]
+
+        def in_ris() -> list[tuple]:
+            return [(p["patient_name"].split()[-1], p["birth_date"]) for p in http.get(
+                "/ris/api/patients", params={"q": openmrs_patient["mrn"]}).json()]
+
+        def in_openelis(name: str) -> list[tuple]:
+            found = http.get("/OpenELIS-Global/fhir/Patient", auth=lab, headers={
+                "Cache-Control": "no-cache"}, params={
+                "family": name, "identifier": openmrs_patient["uuid"]}).json().get("entry", [])
+            return [(e["resource"]["name"][0]["family"], e["resource"]["birthDate"]) for e in found]
+
+        def wait_for(name: str, born: str) -> None:
+            deadline, seen = time.monotonic() + 90, None
+            while seen != [[(name, born)]] * 3 and time.monotonic() < deadline:
+                hub_api.post("/atomfeed/trigger")
+                time.sleep(3)
+                seen = [in_mpi(), in_ris(), in_openelis(name)]
+            assert seen == [[(name, born)]] * 3, f"MPI, RIS, OpenELIS: {seen}"
+
+        wait_for("Probe", "1985-03-05")
+        person = f"/openmrs/ws/rest/v1/person/{openmrs_patient['uuid']}"
+        name = httpx.get(f"{PORTAL}{person}", headers=openmrs_patient["headers"],
+                         timeout=30).json()["preferredName"]["uuid"]
+        for path, change in ((f"{person}/name/{name}", {"familyName": family}),
+                             (person, {"birthdate": "1990-01-02"})):
+            r = httpx.post(f"{PORTAL}{path}", json=change, timeout=30, headers={
+                **openmrs_patient["headers"], "Content-Type": "application/json"})
+            assert r.status_code == 200, r.text[:200]
+        wait_for(family, "1990-01-02")

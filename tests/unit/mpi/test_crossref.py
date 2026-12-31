@@ -113,3 +113,26 @@ def test_delete_xref_removes_row(client):
 def test_delete_xref_missing_returns_404(client):
     r = client.delete("/api/crossref/9999999")
     assert r.status_code == 404
+
+
+def test_the_number_that_each_patient_had_on_arrival(client):
+    """The hub asks it once, for the sites that come from 0.7: a hospital number may have
+    gone from one patient to another. Both are then linked to one record."""
+    from database import get_db
+
+    def link(record, omrs_id, mrn):
+        assert client.post("/api/crossref", json={
+            "master_id": record["id"], "system": "openmrs", "system_id": omrs_id,
+            "mrn": mrn}).status_code == 201
+
+    shared, survivor, retired = (_new_patient(client, mrn=m) for m in ("M-1", "M-2", "M-3"))
+    link(shared, "had-it-first", "M-9")         # corrected since: OpenMRS says M-9
+    link(shared, "has-it-now", "M-1")
+    link(survivor, "survivor", "M-2")
+    link(survivor, "merged", "M-3")
+    with get_db() as db:
+        db.execute("UPDATE master_patients SET status='merged', merged_into=? WHERE id=?",
+                   (survivor["id"], retired["id"]))
+    rows = client.get("/api/crossref", params={"system": "openmrs"}).json()
+    assert {r["system_id"]: r["first_mrn"] for r in rows} == {
+        "had-it-first": "M-1", "has-it-now": "M-1", "survivor": "M-2", "merged": "M-3"}

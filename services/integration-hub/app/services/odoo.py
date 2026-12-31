@@ -53,6 +53,13 @@ async def async_health_check() -> bool:
     return await asyncio.to_thread(health_check)
 
 
+def _full_name(patient: dict) -> str:
+    name_part = (patient.get("name") or [{}])[0]
+    given = (name_part.get("given") or [""])[0]
+    family = name_part.get("family") or ""
+    return f"{given} {family}".strip() or patient_mrn(patient) or "Unknown"
+
+
 def _upsert_patient_sync(patient: dict) -> str:
     """Find or create a res.partner in Odoo for this FHIR Patient.
     Uses the MRN as the external reference (ref field).
@@ -60,11 +67,7 @@ def _upsert_patient_sync(patient: dict) -> str:
     """
     uid = _authenticate()
 
-    mrn = patient_mrn(patient)
-    name_part = (patient.get("name") or [{}])[0]
-    given = (name_part.get("given") or [""])[0]
-    family = name_part.get("family") or ""
-    full_name = f"{given} {family}".strip() or mrn or "Unknown"
+    mrn, full_name = patient_mrn(patient), _full_name(patient)
 
     models = _models()
 
@@ -89,3 +92,18 @@ def _upsert_patient_sync(patient: dict) -> str:
 async def upsert_patient(patient: dict) -> str:
     """Async wrapper — find or create a res.partner in Odoo for this FHIR Patient."""
     return await asyncio.to_thread(_upsert_patient_sync, patient)
+
+
+def _correct_patient_sync(patient: dict) -> bool:
+    mrn, name = patient_mrn(patient), _full_name(patient)
+    if not mrn:
+        return False
+    call = (ODOO_DB, _authenticate(), ODOO_ADMIN_PASS, "res.partner")
+    models = _models()
+    found = models.execute_kw(*call, "search", [[["ref", "=", mrn], ["name", "!=", name]]])
+    return bool(found) and models.execute_kw(*call, "write", [found, {"name": name}])
+
+
+async def correct_patient(patient: dict) -> bool:
+    """Give the partner with this MRN the name of the patient. False if it has it."""
+    return await asyncio.to_thread(_correct_patient_sync, patient)

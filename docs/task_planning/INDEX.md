@@ -188,8 +188,11 @@
 | DEF-108 | An exam stopped in OpenMRS is still to be done in the RIS | `FIXED 2026-12-31` | `fix/stopped-orders` |
 | DEF-109 | The RIS does not show the hospital number, and the times are in UTC | `FIXED 2026-12-31` | `fix/stopped-orders` |
 | DEF-110 | The patient portal says things that are not true | `FIXED 2026-12-31` | `fix/portal-appointments` |
-| DEF-111 | A patient corrected in OpenMRS keeps the old name everywhere else | `OPEN` | — |
-| DEF-112 | The patients of an OpenMRS that is already in use are not all sent | `OPEN` | — |
+| DEF-111 | A patient corrected in OpenMRS keeps the old name everywhere else | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-112 | The patients of an OpenMRS that is already in use are not all sent | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-113 | In OpenELIS, the person to contact takes the place of the patient | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-114 | In OpenELIS, the day and the month of a birth date are exchanged | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-115 | A patient or a result that OpenELIS saves while its FHIR store is down never reaches OpenMRS | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

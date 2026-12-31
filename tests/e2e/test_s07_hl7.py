@@ -141,7 +141,7 @@ class TestS7_HL7_Results:
         stamp = time.strftime("%Y%m%d%H%M%S+0000", time.gmtime())
         r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
             rf"MSH|^~\&|E2ELAB|LAB|OPENHIS|HOSP|{stamp}||ORU^R01|E2E-{time.time_ns()}|P|2.5",
-            f"PID|1||{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850505|F",
+            f"PID|1||{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850305|F",
             f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
             f"OBX|1|NM|718-7^Haemoglobin^LN||7.9|g/dL|12.0-16.0|LL|||F|||{stamp}",
             f"OBX|2|NM|GLU^Glucose^L||92|mg/dL|70-110|N|||F|||{stamp}",

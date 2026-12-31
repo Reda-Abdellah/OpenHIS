@@ -2,10 +2,12 @@
 Background polling worker.
 
 Runs a continuous loop every POLL_INTERVAL_S seconds:
-  1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo
+  1. Patient sync:      OpenMRS FHIR → OpenELIS FHIR, Odoo, and the corrections of
+                        their names, birth dates and sex, also to the MPI and the RIS
   2. Order routing:     OpenMRS ServiceRequest → FHIR store of OpenELIS, or RIS
   3. Result routing:    OpenELIS results → OpenMRS (app.lab_results)
   4. Retries:           items of any origin whose back-off has elapsed
+  5. Patient review:    one page of all the patients of OpenMRS, and then the next
 
 Each cycle reads the latest items and skips the ones already delivered (Redis
 sets) or already waiting in the retry queue. An item is marked as delivered only
@@ -14,17 +16,20 @@ Orders and results are read from the last one seen: there can be more of them in
 one cycle than a page of the latest holds.
 """
 import asyncio
+import hashlib
+import json
 import logging
 import time
 from datetime import datetime, timezone
+from functools import partial
 from typing import Awaitable, Callable
 
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
-from app.services import demographics, odoo, openelis, openmrs, patient_mrn
+from app.services import demographics, full_name, odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
-from app import bus, delivery, lab_results
+from app import bus, bus_consumer, delivery, lab_results
 from app.delivery import Route
 from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
@@ -108,6 +113,37 @@ async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
     })
 
 
+async def _send_to_openelis(p: dict) -> str:
+    """The patient may be there already, and the hub have forgotten it: after a week
+    without contact, or with a backup."""
+    oe_id = await openelis.upsert_patient(p)
+    await openelis.correct_patient(oe_id, p)
+    return oe_id
+
+
+async def _send_to_odoo(p: dict) -> str:
+    odoo_id = await odoo.upsert_patient(p)
+    await _correct_in_odoo(p)
+    return odoo_id
+
+
+async def _correct_in_openelis(p: dict) -> str:
+    try:
+        known = await openelis.get_linked_patient(p["id"])
+    except LookupError as exc:
+        raise delivery.NotSupported(str(exc)) from exc
+    return "corrected" if await openelis.correct_patient(known["id"], p) else "the same"
+
+
+async def _correct_in_odoo(p: dict) -> str:
+    return "corrected" if await _own_number(p) and await odoo.correct_patient(p) else "the same"
+
+
+async def _corrected(pid: str, _p: dict, outcome: str, direction: str) -> None:
+    if outcome == "corrected":
+        await audit.log_event("patient_corrected", "Patient", pid, direction, "ok")
+
+
 # Where an order goes, by the class OpenMRS gives to what is ordered:
 # (profile, delivery route).
 _DEPARTMENTS = {
@@ -160,12 +196,10 @@ async def _send_lab_order(sr: dict) -> str:
         sr = {**sr, "priority": "stat"}
     openmrs_id = sr["subject"]["reference"].split("/")[-1]
     openmrs_patient = await openmrs.get_resource("Patient", openmrs_id)
-    try:
-        patient = await openelis.get_linked_patient(openmrs_id)
-    except LookupError:
-        # Not among the patients polled lately, maybe: the retry will find it.
-        await _deliver_new("patients", openmrs_patient)
-        raise
+    # Maybe not among the patients polled lately, or corrected since. If OpenELIS
+    # does not have the patient yet, the retry will find it.
+    await _take_in(openmrs_patient)
+    patient = await openelis.get_linked_patient(openmrs_id)
     requester = sr.get("requester", {}).get("reference", "")
     prescriber = await openmrs.get_resource(*requester.split("/")) \
         if requester.startswith("Practitioner/") else None
@@ -185,6 +219,7 @@ async def _send_imaging_order(sr: dict) -> str | None:
     await _check_still_active(sr)
     order   = await openmrs.get_order(sr["id"])
     patient = await openmrs.get_resource("Patient", sr["subject"]["reference"].split("/")[-1])
+    await _take_in(patient)
     return await bus.publish("imaging_order.routed", to_imaging_order_event(sr, order, patient))
 
 
@@ -217,10 +252,16 @@ async def _stop_imaging_order(order: dict) -> str | None:
 delivery.ROUTES.update({
     "patients": Route(
         "Patient", "omrs→oe", "patient_synced", "patient_sync_failed",
-        lambda p: openelis.upsert_patient(p), _patient_in_openelis),
+        _send_to_openelis, _patient_in_openelis),
     "patients-odoo": Route(
         "Patient", "omrs→odoo", "patient_synced", "patient_sync_failed",
-        lambda p: odoo.upsert_patient(p), _patient_in_odoo),
+        _send_to_odoo, _patient_in_odoo),
+    "corrections": Route(
+        "Patient", "omrs→oe", None, "patient_correction_failed", _correct_in_openelis,
+        partial(_corrected, direction="omrs→oe")),
+    "corrections-odoo": Route(
+        "Patient", "omrs→odoo", None, "patient_correction_failed", _correct_in_odoo,
+        partial(_corrected, direction="omrs→odoo")),
     "orders": Route(
         "ServiceRequest", "omrs→hub", None, "order_not_routed", _read_order, _route_order),
     "lab-orders": Route(
@@ -248,18 +289,109 @@ async def _deliver_new(kind: str, item: dict) -> bool:
 
 # ── poll stages ───────────────────────────────────────────────────────────────
 
+async def _take_in(p: dict) -> bool:
+    """Send a patient to who does not have it, and what changed to the others.
+    True if OpenELIS has just got it."""
+    pid, sent = p.get("id", ""), False
+    version, changed = await _compare(p)
+    # Independent targets: one being down does not hold back the others.
+    if is_deployed("laboratory"):
+        sent = await _send_or_correct("patients", "corrections", p, changed)
+    if not await _is_delivered("patients-mpi", pid):
+        # Not announced with its OpenELIS id above — do not make the MPI wait.
+        await _register_patient(p, None)
+    if is_deployed("erp"):
+        await _send_or_correct("patients-odoo", "corrections-odoo", p, changed)
+    if changed and await bus.publish("patient.corrected", {
+            "omrs_id": pid, "at": time.time(), **_identity(p), "mrn": await _own_number(p)}):
+        await _get_redis().hset(_SENT, pid, version)
+    return sent
+
+
+async def _send_or_correct(new: str, correction: str, p: dict, changed: bool) -> bool:
+    """True if the target did not have this patient, and has just got it."""
+    if not await _is_delivered(new, p.get("id", "")):
+        return await _deliver_new(new, p)       # who is there already is corrected too
+    if changed and not await retry_queue.refresh(correction, p["id"], p):
+        await delivery.deliver(correction, p["id"], p)
+    return False
+
+
+# What was sent last of each patient, by OpenMRS id: a digest and the hospital number.
+# OpenMRS does not change the date of a patient when only the name changes: they must
+# be compared.
+_SENT = "hub:patient-identity"
+# Who had each hospital number first.
+_NUMBERS = "hub:hospital-numbers"
+
+
+def _identity(p: dict) -> dict:
+    return {"mrn": patient_mrn(p), "full_name": full_name(p), **demographics(p)}
+
+
+async def _compare(p: dict) -> tuple[str, bool]:
+    """(what to keep in _SENT, True if it is not what is there)."""
+    r = _get_redis()
+    if r is None:
+        return "", False
+    # A profile that is enabled again has missed the corrections made meanwhile.
+    what = [_identity(p), is_deployed("laboratory"), is_deployed("erp")]
+    version = f"{hashlib.sha256(json.dumps(what).encode()).hexdigest()} {patient_mrn(p)}"
+    last = await r.hget(_SENT, p.get("id", ""))
+    if last == version:
+        return version, False
+    problem = None
+    if last and last.split(" ", 1)[1] != patient_mrn(p):
+        problem = ("patient_number_changed",
+                   "the MPI, the RIS and Odoo still have the previous hospital number")
+    elif patient_mrn(p) and not await _own_number(p):
+        problem = ("patient_number_reused",
+                   "another patient had this hospital number before: the RIS and Odoo cannot "
+                   "tell them apart, and show the name of the other one. Give this patient a "
+                   "number of their own")
+    if problem:
+        await audit.log_event(problem[0], "Patient", p["id"], "omrs→hub", "failed", problem[1])
+    return version, True
+
+
+async def _own_number(p: dict) -> str:
+    """The hospital number of a patient, "" if another patient had it before. The RIS
+    and Odoo know a patient by this number only: they would correct the other one."""
+    r, mrn = _get_redis(), patient_mrn(p)
+    if r is None or not mrn:
+        return mrn
+    if not await r.exists(_NUMBERS):
+        # Version 0.7 did not note it: the MPI knows, the oldest patient comes last.
+        known = await bus_consumer._mpi_get("/api/crossref?system=openmrs")
+        if known is None:
+            raise RuntimeError("the MPI does not say who had each hospital number")
+        if known:
+            await r.hset(_NUMBERS, mapping={x["first_mrn"]: x["system_id"] for x in known})
+    await r.hsetnx(_NUMBERS, mrn, p["id"])
+    return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
+
+
 async def _sync_patients() -> int:
-    count = 0
-    for p in await openmrs.get_recent_patients():
-        # Independent targets: one being down does not hold back the others.
-        if is_deployed("laboratory"):
-            count += await _deliver_new("patients", p)
-        if not await _is_delivered("patients-mpi", p.get("id", "")):
-            # Not announced with its OpenELIS id above — do not make the MPI wait.
-            await _register_patient(p, None)
-        if is_deployed("erp"):
-            await _deliver_new("patients-odoo", p)
-    return count
+    return sum([await _take_in(p) for p in await openmrs.get_recent_patients()])
+
+
+# Where the next page of the review starts.
+_review_at = 0
+
+
+async def _review_patients() -> int:
+    """Take in one page of all the patients: those that OpenMRS had before the hub, or
+    got while it was stopped, and those whose name alone changed. Returns 1 if a part
+    of the page is left for the next cycle."""
+    global _review_at
+    page, following = await openmrs.get_patients(_review_at)
+    end = time.monotonic() + delivery.DRAIN_S
+    for p in page:
+        if time.monotonic() > end:
+            return 1    # read again: an old copy would undo a newer correction
+        await _take_in(p)
+    _review_at = following
+    return 0
 
 
 # Time of the latest item seen. The next cycle starts a little before it, for an
@@ -394,6 +526,9 @@ async def poll_once(requeue_failed: bool = False) -> dict:
         if is_deployed("laboratory"):
             summary["results"] = await _stage("DiagnosticReport", _sync_results)
         summary["waiting"] = await _stage("", _retry)
+        # Last: the new orders and results do not wait for it.
+        if is_deployed("emr") and "Patient" not in _failing:
+            summary["waiting"] += await _stage("Patient list", _review_patients)
     log.info("Poll cycle done — %s", summary)
     return summary
 

@@ -135,9 +135,11 @@ async def _record_failure(kind: str, resource_id: str, payload: dict,
 async def drain() -> int:
     """Try the queued items whose back-off has elapsed, for DRAIN_S. Returns how
     many are left for the next cycle."""
-    items, end = await retry_queue.due(time.time()), time.time() + DRAIN_S
-    for n, item in enumerate(items):
+    entries, end = await retry_queue.due(time.time()), time.time() + DRAIN_S
+    for n, entry in enumerate(entries):
         if time.time() > end:
-            return len(items) - n
-        await deliver(*item)
+            return len(entries) - n
+        # Read now: the one before may have brought a newer payload for this one.
+        if item := await retry_queue.get(entry):
+            await deliver(*item)
     return 0

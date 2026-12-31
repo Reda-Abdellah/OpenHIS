@@ -7,7 +7,7 @@
   "health_path": "/api/health",
   "bus": {
     "publishes": [],
-    "subscribes": ["imaging_order.routed", "imaging_order.stopped"]
+    "subscribes": ["imaging_order.routed", "imaging_order.stopped", "patient.corrected"]
   },
   "depends_on": ["keycloak", "orthanc", "redis"],
   "env": {

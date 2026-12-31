@@ -80,6 +80,8 @@ def init_db():
         existing = {c["name"] for c in db.execute("PRAGMA table_info(orders)")}
         for column in {"exam", "openmrs_order_id"} - existing:   # older database
             db.execute(f"ALTER TABLE orders ADD COLUMN {column} TEXT")
+        if "corrected_at" not in {c["name"] for c in db.execute("PRAGMA table_info(patients)")}:
+            db.execute("ALTER TABLE patients ADD COLUMN corrected_at REAL")
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_openmrs"
                    " ON orders(openmrs_order_id)")
 

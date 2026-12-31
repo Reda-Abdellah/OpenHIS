@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 from typing import Iterator
 
@@ -497,6 +498,29 @@ def openelis_orders(stack_secret):
 
 
 @pytest.fixture
+def openelis_pages(stack_secret, monkeypatch):
+    """(get, post): the requests of the pages of OpenELIS."""
+    # They keep their data in the session, and its cookie is "Secure".
+    monkeypatch.setattr(DefaultCookiePolicy, "return_ok_secure", lambda *_: True)
+    lab = httpx.Client(base_url=f"{PORTAL}/OpenELIS-Global/", timeout=60,
+                       headers={"X-CSRF-Token": "unused"},
+                       auth=(stack_secret("OPENELIS_USER", "admin"),
+                             stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
+
+    def get(path: str, **params) -> httpx.Response:
+        r = lab.get(path, params=params)
+        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+        return r
+
+    def post(path: str, body: dict) -> None:
+        r = lab.post(path, json=body)
+        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
+
+    with lab:
+        yield get, post
+
+
+@pytest.fixture
 def openmrs_patient() -> dict:
     return new_openmrs_patient()
 
@@ -540,7 +564,7 @@ def new_openmrs_patient() -> dict:
         json={
             "resourceType": "Patient",
             "name": [{"family": "Probe", "given": ["Endtoend"]}],   # OpenELIS: no digit
-            "gender": "female", "birthDate": "1985-05-05",
+            "gender": "female", "birthDate": "1985-03-05",      # DEF-114: not 05-05
             "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
         },
         headers=headers, timeout=60,

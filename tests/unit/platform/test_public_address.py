@@ -187,13 +187,38 @@ def test_openelis_reads_the_sign_in_settings_inside_the_docker_network():
     source = REPO_ROOT / "infra/openelis/ClientRegistrations.java"
     assert 'INTERNAL = "http://keycloak:8080"' in source.read_text()
     assert b"http://keycloak:8080" in source.with_suffix(".class").read_bytes()
-    mount = "/opt/patches/ClientRegistrations.class"
-    assert f"../infra/openelis/ClientRegistrations.class:{mount}:ro" in (
+    _replaces_a_class_of_openelis("ClientRegistrations")
+
+
+def _replaces_a_class_of_openelis(name: str) -> None:
+    mount = f"/opt/patches/{name}.class"
+    assert f"../infra/openelis/{name}.class:{mount}:ro" in (
         _service("profiles/laboratory.yml", "openelis")["volumes"])
     descriptor = (REPO_ROOT / "infra/openelis/Catalina/localhost/OpenELIS-Global.xml").read_text()
-    assert f'base="{mount}"' in descriptor
     # A DirResourceSet stops OpenELIS: Hibernate then looks for its entities there.
-    assert "webresources.FileResourceSet" in descriptor
+    assert re.search(rf'<PreResources className="[\w.]+\.FileResourceSet"\s+base="{mount}"\s+'
+                     rf'webAppMount="/WEB-INF/classes/[\w/]+/{name}\.class"', descriptor)
+
+
+def test_openelis_reads_a_birth_date_in_the_order_of_the_site():
+    """DEF-114: 2 January became 1 February on its pages, and stayed so once saved."""
+    _replaces_a_class_of_openelis("DateUtil")
+    source = REPO_ROOT / "infra/openelis/DateUtil.java"
+    assert "isDayFirst(siteLocale)" in source.read_text()
+    assert b"isDayFirst" in source.with_suffix(".class").read_bytes()
+
+
+def test_openelis_keeps_what_its_fhir_store_has_not_received():
+    """DEF-115: a result validated while the store was starting never reached OpenMRS."""
+    _replaces_a_class_of_openelis("FhirPersistanceServiceImpl")
+    source = REPO_ROOT / "infra/openelis/FhirPersistanceServiceImpl.java"
+    assert source.read_text().count("send(transactionBundle)") == 4, "every write waits its turn"
+    code = source.with_suffix(".class").read_bytes()
+    assert b"clinlims.fhir_waiting" in code
+    assert b"ifStoreAnswers" in code, "a result of an OpenMRS order is kept too"
+    nginx = (REPO_ROOT / "infra/nginx/nginx.conf.j2").read_text()
+    route = nginx.split("location /oe-fhir-store/ {")[1].split("}")[0]
+    assert "client_max_body_size 50m;" in route and "proxy_connect_timeout 5s;" in route
 
 
 # ── opm init / opm set-address ───────────────────────────────────────────────

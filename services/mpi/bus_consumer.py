@@ -4,7 +4,8 @@ bus_consumer — MPI subscriber for the openhis:events Redis stream.
 Listens for patient.registered events published by the integration-hub,
 upserts the master patient record, registers OpenMRS and OpenELIS crossrefs,
 then publishes patient.synced so downstream consumers (analytics, hl7) have
-a stable master_id to reference.
+a stable master_id to reference. patient.corrected changes the name, the birth
+date or the sex of a patient who is already there.
 
 Consumer group: mpi
 Consumer name:  mpi-1
@@ -121,12 +122,60 @@ async def _handle_patient_registered(payload: dict) -> None:
     })
 
 
+async def _handle_patient_corrected(payload: dict) -> None:
+    """Someone corrected this patient in OpenMRS: here too, but for what it does not
+    know, such as the day of birth when it only has the year.
+
+    The record of a merged patient is left alone, and the one that replaced it: it
+    has its own patient in OpenMRS. So is a record that two patients of OpenMRS share
+    because one got the hospital number of the other.
+    """
+    mrn = (payload.get("mrn") or "").strip()
+    new = {f: payload.get(f) or "" for f in ("firstname", "lastname", "birthdate", "sex")}
+    with get_db() as db:
+        xref = db.execute("SELECT master_id FROM cross_references WHERE system='openmrs'"
+                          " AND system_id=?", (payload["omrs_id"],)).fetchone()
+        master = row_to_dict(db.execute(
+            f"SELECT * FROM master_patients WHERE {'id' if xref else 'mrn'}=? FOR UPDATE",
+            (xref["master_id"] if xref else mrn,)).fetchone())
+        if not master:
+            if not mrn:
+                return
+            # patient.registered failed, maybe: both come back later
+            raise LookupError(f"MRN {mrn} is not in the MPI yet")
+        others = db.execute(
+            "SELECT EXISTS (SELECT 1 FROM master_patients o WHERE o.mrn = cr.mrn"
+            " AND o.merged_into IS NOT NULL) AS merged FROM cross_references cr"
+            " WHERE master_id=? AND system='openmrs' AND system_id<>?",
+            (master["id"], payload["omrs_id"])).fetchall()
+        if others and (master["mrn"] != mrn or not all(o["merged"] for o in others)):
+            log.warning("MPI record %s is linked to several patients of OpenMRS: not corrected",
+                        master["id"])
+            return
+        changes = {f: v for f, v in new.items() if v and v not in ("unknown", master[f])
+                   and not (f == "birthdate" and (master[f] or "").startswith(v))}
+        if master["status"] != "active" or (master["corrected_at"] or 0) > payload["at"]:
+            return
+        db.execute("UPDATE master_patients SET corrected_at=? WHERE id=?",
+                   (payload["at"], master["id"]))
+        if not changes:
+            return
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        sets = ", ".join(f"{f}=?" for f in changes)
+        db.execute(f"UPDATE master_patients SET {sets}, updatedat=? WHERE id=?",
+                   (*changes.values(), now, master["id"]))
+        db.execute("INSERT INTO audit_log(master_id,action,details) VALUES(?,?,?)",
+                   (master["id"], "corrected-from-bus", ", ".join(changes)))
+    log.info("MPI record %s corrected: %s", master["id"], ", ".join(changes))
+
+
 async def consume_loop() -> None:
     """Main consumer loop — runs until the task is cancelled."""
     consumer = BusConsumer(
         redis_url=REDIS_URL,
         group="mpi",
         consumer="mpi-1",
-        handlers={"patient.registered": _handle_patient_registered},
+        handlers={"patient.registered": _handle_patient_registered,
+                  "patient.corrected": _handle_patient_corrected},
     )
     await consumer.run()

@@ -9,6 +9,7 @@ import asyncio
 import sys
 from pathlib import Path
 
+import fakeredis.aioredis
 import pytest
 
 HUB_PATH = str(
@@ -103,26 +104,65 @@ def test_mpi_event_upserts_into_openelis(consumer, monkeypatch):
     assert any(a[0] == "patient_synced" and a[3] == "mpi→oe" for a in audits)
 
 
-def test_already_mapped_master_is_skipped_not_duplicated(consumer, monkeypatch):
+@pytest.mark.parametrize("master, xrefs, corrected", [
+    ({}, [], ["oe-9"]),                         # changed in the MPI, its only origin
+    ({}, XREFS, []),                            # the worker does it, from OpenMRS
+    ({"status": "merged"}, [], []),
+])
+def test_already_mapped_master_is_corrected_not_duplicated(
+        consumer, monkeypatch, master, xrefs, corrected):
     """OE re-keys identifiers, so a re-emitted event must not re-create."""
     audits = _silence_audit(monkeypatch, consumer)
-    upserts = []
+    upserts, corrections = [], []
 
     async def fake_mapped(master_id):
         return "oe-9"
+
+    async def fake_mpi_get(path):
+        return {**MASTER, **master} if "patients" in path else xrefs
+
+    async def fake_correct(oe_id, patient):
+        assert patient["birthDate"] == "1990-02-01"
+        corrections.append(oe_id)
+        return True
 
     async def fake_upsert(patient):
         upserts.append(patient)
         return "oe-dup"
 
     monkeypatch.setattr(consumer, "_get_mapped_oe_id", fake_mapped)
+    monkeypatch.setattr(consumer, "_mpi_get", fake_mpi_get)
+    monkeypatch.setattr(consumer.openelis, "correct_patient", fake_correct)
     monkeypatch.setattr(consumer.openelis, "upsert_patient", fake_upsert)
 
     asyncio.run(consumer._handle_patient_synced(
         {"master_id": "m-1", "mrn": "MRN-42", "source": "mpi"}))
 
     assert upserts == [], "a mapped master_id must never be re-upserted"
+    assert corrections == corrected
     assert [a[4] for a in audits] == ["ok"]
+
+
+def test_the_patients_sent_before_are_checked_once(consumer, monkeypatch):
+    """DEF-114: OpenELIS has their birth dates with the day and the month exchanged."""
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    checked = []
+
+    async def fake_deliver(kind, master_id, payload):
+        assert (kind, payload) == (consumer.KIND, {"master_id": master_id})
+        checked.append(master_id)
+
+    monkeypatch.setattr(consumer, "_get_map_client", lambda: redis)
+    monkeypatch.setattr(consumer.delivery, "deliver", fake_deliver)
+
+    async def scenario():
+        await redis.hset(consumer._MAP_KEY, mapping={"m-1": "oe-1", "m-2": "oe-2"})
+        await consumer.check_known_patients()
+        await redis.hset(consumer._MAP_KEY, "m-3", "oe-3")
+        await consumer.check_known_patients()
+
+    asyncio.run(scenario())
+    assert sorted(checked) == ["m-1", "m-2", "m-3"]
 
 
 @pytest.mark.parametrize("down", ["patients", "crossref", "openelis"])
