@@ -5,9 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && \
 
 WORKDIR /app
 COPY libs/openhis_sdk /openhis_sdk
-RUN pip install --no-cache-dir -e /openhis_sdk
+RUN pip install --no-cache-dir -c /openhis_sdk/constraints.txt -e /openhis_sdk
 COPY services/ai-controller/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -c /openhis_sdk/constraints.txt -r requirements.txt
 COPY services/ai-controller .
 
 RUN mkdir -p /data/jobs

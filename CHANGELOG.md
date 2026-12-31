@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
+- ST-06: `libs/openhis_sdk/constraints.txt` has the exact version of every library, for the images, the tests and CI. Two builds of the same commit could get different code
 - ST-04: the integration-hub tries again for a week what an application does not take, at least once an hour. It gave up after 8 minutes, until an administrator asked. In its audit log, `retry_continues` follows the first five failures
 - ST-03: `make up` gives the PostgreSQL roles of the MPI and of Keycloak the passwords of `.env`: changing them there is enough, and a backup restored on a machine with other passwords starts
 - ST-03: Keycloak keeps the accounts in the shared PostgreSQL (database `keycloak`), no longer in an embedded file (H2) that is not meant for production. An existing site is moved by the first `make up`, in about 25 s: same users, passwords, roles, settings and signing keys. The old file is kept in the volume `keycloak-data`, folder `h2-moved`. New setting `KEYCLOAK_DB_PASSWORD`; without it, `POSTGRES_PASSWORD`
@@ -30,6 +31,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 ### Removed
 - DEF-091: the page "Config" of the dashboard, `/admin/api/config` and `opm config`. No service ever read these eight settings: a changed `maintenance_mode` or `critical_alert_email` had no effect. The settings of a site are in `.env`
 - DEF-091: `/admin/api/profiles/enable` and `/disable`, which answered "Enabled" and changed nothing: use `opm enable` and `opm disable`. `/admin/api/profiles/active` goes too: see `/admin/api/platform/profiles`
+
+### Security
+- ST-06: a token without recipient (`aud`) or without end (`exp`) is refused. The library that read the tokens, `python-jose`, accepted them, and is no longer maintained: PyJWT replaces it
+- ST-06: the Python libraries of every service are up to date: the old ones had 44 known vulnerabilities, today none. The workflow `Known vulnerabilities` checks them each Monday
 
 ---
 

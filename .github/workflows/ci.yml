@@ -36,9 +36,9 @@ jobs:
 
       - name: Check no inline JWT validation logic outside libs/
         # Catches re-implementations that don't define JWTMiddleware
-        # (e.g. dependency-only modules doing their own JWKS/jose decode).
+        # (e.g. dependency-only modules doing their own JWKS decode).
         run: |
-          found=$(grep -rlE "jose_jwt\.decode|_get_jwks" services/ --include='*.py' 2>/dev/null | grep -v '_legacy' || true)
+          found=$(grep -rlE "jwt\.decode|_get_jwks" services/ --include='*.py' 2>/dev/null | grep -v '_legacy' || true)
           if [ -n "$found" ]; then
             echo "ERROR: Inline JWT validation logic found outside libs/:"
             echo "$found"
@@ -87,10 +87,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: pip-${{ hashFiles('services/*/requirements.txt') }}
+          key: pip-${{ hashFiles('libs/openhis_sdk/constraints.txt') }}
           restore-keys: pip-
 
       - name: Install all service dependencies
+        env:
+          PIP_CONSTRAINT: libs/openhis_sdk/constraints.txt
         run: |
           pip install pytest pytest-asyncio httpx respx
           # [dev] extra pulls fakeredis (tests/unit/sdk + bus regression tests)
@@ -163,7 +165,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install OPM and smoke test deps
-        run: pip install pytest httpx -r platform/requirements.txt
+        run: pip install -c libs/openhis_sdk/constraints.txt pytest httpx -r platform/requirements.txt
 
       # Same path as docs/quickstart.md: generated secrets, rendered realm.
       - name: Initialise the platform
@@ -215,7 +217,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install OPM and e2e deps
-        run: pip install pytest httpx -r platform/requirements.txt
+        run: pip install -c libs/openhis_sdk/constraints.txt pytest httpx -r platform/requirements.txt
 
       # Same path as docs/quickstart.md: generated secrets, rendered realm.
       - name: Initialise the platform
