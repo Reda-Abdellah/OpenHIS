@@ -27,9 +27,9 @@ _PROFILE_NAMES = ["emr", "laboratory", "erp", "imaging", "analytics"]
 
 # RAM in MB, the same as in platform/profile_engine.py
 _RAM_MB = {
-    "base":       1280,
-    "emr":        2560,
-    "laboratory": 2304,
+    "base":       1536,
+    "emr":        2432,
+    "laboratory": 2560,
     "erp":         512,
     "imaging":     512,
     "analytics":   256,

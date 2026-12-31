@@ -25,7 +25,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-13: `make test-service SVC=mpi` finds the tests
 - T-31: an audit row that the integration-hub cannot write is an error in its log. It was lost without a word
 - DEF-102: a result that OpenMRS has filed, but whose answer was lost, is not sent a second time. After a power cut or a slow answer, a clinician could see the same laboratory result twice
-- DEF-101: Keycloak, OpenMRS, OpenELIS and its FHIR store have a memory limit (`.env.example`, "Memory of the Java applications"). Together, they allowed themselves 145 % of the memory of the server. The memory estimates of `opm`, of the dashboard and of the guides are now measured: 6.3 GB for `emr,laboratory,analytics`, not 3.75
+- DEF-101: Keycloak, OpenMRS, OpenELIS and its FHIR store have a memory limit (`.env.example`, "Memory of the Java applications"). Together, they allowed themselves 145 % of the memory of the server. The memory estimates of `opm`, of the dashboard and of the guides are now measured: 6.6 GB for `emr,laboratory,analytics`, not 3.75
 - DEF-099: the AI controller deletes its copies of the images when an analysis ends, and those of older versions at the first start. It kept them for ever: 2 GB after 110 analyses. Deleting a job deletes its files
 - DEF-100: two AI analyses at the same time, the others wait (`POC_MAX_PARALLEL`). Up to 32 started at once, each with the right to 2 GB of memory
 - DEF-098: `OPENHIS_PROFILES=`, what `opm init` writes for a site with `base` alone, starts no module. It started all of them

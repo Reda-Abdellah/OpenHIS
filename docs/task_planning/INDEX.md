@@ -27,8 +27,6 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
-| ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile | EP-06 | P1 | ST-02…ST-07 |
-| ST-09 | Run of several hours, every profile | EP-06 | P1 | ST-02…ST-07 |
 | ST-10 | New release | EP-06 | P1 | ST-08, ST-09 |
 | T-24 | Containers without root, with a migration of the volumes of the existing sites | EP-04 | P2 | — |
 
@@ -73,6 +71,8 @@
 | ST-11 | Keycloak 26 instead of 24, which gets no security fix any more | EP-06 | 2026-12-31 | `feat/keycloak-26` |
 | ST-05 | Full backup, empty machine, restore, every profile (DEF-097, DEF-098) | EP-06 | 2026-12-31 | `fix/restore-empty-machine` |
 | ST-07 | Every task of the remediation plan is done, or closed with the reason | EP-06 | 2026-12-31 | `fix/remediation-leftovers` |
+| ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile, and the way back ([guide](../upgrading-to-0.8.md)) | EP-06 | 2026-12-31 | `fix/long-run` |
+| ST-09 | Run of four hours, every profile (DEF-099 to DEF-102): memory stable, no restart | EP-06 | 2026-12-31 | `fix/long-run` |
 
 ---
 

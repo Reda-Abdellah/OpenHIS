@@ -22,20 +22,20 @@ Profiles map to Docker Compose service groups and nginx routing rules.
 - Nginx reverse proxy
 - Keycloak (SSO)
 
-**RAM:** 1.3 GB
+**RAM:** 1.5 GB
 
 ### `emr`
 Adds: OpenMRS (EMR)
 
 **Requires:** `base`  
-**RAM:** +2.5 GB  
+**RAM:** +2.4 GB  
 **Use case:** Outpatient consultations, inpatient admissions, clinical notes
 
 ### `laboratory`
 Adds: OpenELIS (LIS)
 
 **Requires:** `base`  
-**RAM:** +2.3 GB  
+**RAM:** +2.5 GB  
 **Use case:** Lab order entry, specimen tracking, result reporting
 
 ### `imaging`

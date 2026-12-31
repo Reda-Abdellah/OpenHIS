@@ -2418,7 +2418,7 @@ memory and 2 processors. On a server of 8 GB, the kernel then kills processes, t
 `opm`, of the dashboard and of the guides
 **Symptom:** without a limit, Keycloak allows itself 70 % of the memory of the server, and OpenMRS, OpenELIS
 and its FHIR store 25 % each: 145 % together. The guide recommends the first three modules on 8 GB. It
-also announced 3.75 GB for them; they take 6.3.
+also announced 3.75 GB for them; they take 6.6.
 **Fix:** a limit for each (`KEYCLOAK_MAX_HEAP` and the three others in `.env`), made for 8 GB. One that needs
 more stops, and Docker starts it again, instead of answering errors without end. The estimates are now
 measurements. OpenMRS took 1.2 GB more outside of its limit, and more each hour: the C library kept up to 8
