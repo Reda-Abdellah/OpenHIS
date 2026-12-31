@@ -30,12 +30,18 @@ it also says what to do today if you cannot upgrade.
 - **What the staff and the patients read.** An exam stopped in OpenMRS is no longer to be done in the RIS,
   and the RIS shows the hospital number. The patient portal shows the real appointments. **Patients may have asked
   for one in the old portal, where nobody saw it:** the upgrade guide says how to read these requests.
-- **No open defect** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md).
+- **Two open defects** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md),
+  DEF-111 and DEF-112, both also in 0.7: see the first two limits below.
 
 "Beta": every point above was proven on trial installations, and no hospital has run it yet. Not certified
 for clinical use: keep it inside a trusted network.
 
 **Known limits**
+- A name, a birth date or a sex corrected in OpenMRS does not reach the MPI, OpenELIS, Odoo and the RIS (DEF-111).
+  Correct it in OpenELIS and Odoo too; for the MPI and the RIS, only their API can (`PATCH /api/patients/{id}`). Results
+  still come back to the right patient.
+- On an OpenMRS that already has patients, only the 100 changed last reach the MPI and Odoo by themselves. The others
+  follow when someone changes their record (DEF-112).
 - Each site must give LOINC codes to its laboratory tests and complete the OpenMRS dictionary. With
   the supplied one, haemoglobin is the only value that always reaches OpenMRS.
 - OpenELIS takes no cancellation. When an order is stopped in OpenMRS after OpenELIS has read it, the audit log of

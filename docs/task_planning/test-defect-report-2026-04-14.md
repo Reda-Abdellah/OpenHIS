@@ -2579,6 +2579,27 @@ of the requests and everything about bills are gone. The page says to call the h
 read them: these patients are waiting for a call.
 **Tests:** `test_patient_context.py`, `test_main.py` and `test_upstream_failures.py` of the portal; e2e S9.9.
 
+### DEF-111 — A patient corrected in OpenMRS keeps the old name everywhere else  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `services/integration-hub/app/services/{openelis,odoo}.py`,
+`services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
+**Symptom:** a name, a birth date or a sex changed in OpenMRS stays as it was in the MPI, OpenELIS, Odoo and the RIS.
+Seen on a trial installation with a patient admitted under a provisional name and identified later.
+**Cause:** the hub sends each patient once, and every receiver leaves a record that it already has as it is: OpenELIS
+because an update erases what only the laboratory knows, the MPI because it only fills the empty fields.
+**To know for the fix:** OpenMRS does not change `lastUpdated` when only the name changes, so a search by date does not
+find these patients.
+**Until then:** results come back to the right patient: they follow the identifiers, not the name. Correct the name in
+OpenELIS and Odoo too. The MPI and the RIS have no page for it, only `PATCH /api/patients/{id}`.
+
+### DEF-112 — The patients of an OpenMRS that is already in use are not all sent  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/services/openmrs.py` (`get_recent_patients`)
+**Symptom:** the hub reads the 100 patients changed last. When it is connected to an OpenMRS that has more, or when
+more than 100 change while it is stopped, the others are not in the MPI nor in Odoo until someone changes their record.
+A laboratory or imaging order still works for them: the hub sends the patient with it.
+**Until then:** nothing to do on a site that began with OpenHIS and whose hub was never stopped for long.
+
 ---
 
 ## Test Adaptations Applied
