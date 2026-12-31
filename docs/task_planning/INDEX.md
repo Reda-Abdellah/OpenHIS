@@ -27,7 +27,6 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
-| ST-02 | Limit the logs of the containers | EP-06 | P1 | — |
 | ST-03 | Keycloak on PostgreSQL, with a move for existing sites | EP-06 | P1 | — |
 | ST-04 | Power cut with work in progress | EP-06 | P1 | ST-03 |
 | ST-05 | Full backup and restore on an empty machine, every profile | EP-06 | P1 | ST-03 |
@@ -71,6 +70,7 @@
 | T-19 | `opm status`, `config` and `upgrade` do what they say; time limits on the calls to Docker | EP-04 | 2026-12-27 | `fix/T-19-opm-commands` |
 | T-21 | `AUDIT_RETENTION_DAYS`: how long the three audit logs are kept (default: for ever) | EP-04 | 2026-12-27 | `feat/T-21-retention` |
 | ST-01 | DEF-091: settings and switches of the dashboard without effect | EP-06 | 2026-12-31 | `fix/dashboard-settings` |
+| ST-02 | The logs of each container are limited to 50 MB | EP-06 | 2026-12-31 | `fix/container-logs` |
 
 ---
 

@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
+- ST-02: Docker keeps at most 50 MB of log for each container. It kept every line for ever, until the disk was full
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed

@@ -21,6 +21,11 @@ x-openhis:
     - { path: /openelis-fhir/,   upstream: "openelis:8080" }
     - { path: /oe-fhir-store/,   upstream: "oe-fhir-store:8080" }
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -69,6 +74,7 @@ services:
       hapi.fhir.allow_multiple_delete: "true"
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     # No healthcheck: the image has no shell, wget or curl to run one with.
 
   openelis-db:
@@ -88,6 +94,7 @@ services:
       - openelis-pg:/var/lib/postgresql/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d clinlims"]
       interval: 10s
@@ -143,6 +150,7 @@ services:
       - "8082:8080"
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       # A dead OpenELIS redirects every request, which `curl -f` accepts.
       test: ["CMD-SHELL", "curl -s http://127.0.0.1:8080/OpenELIS-Global/health | grep -q '\"UP\"'"]
@@ -168,3 +176,4 @@ services:
       - ../infra/openelis/init:/init:ro
     networks: [openhis-net]
     restart: "no"
+    logging: *logging
