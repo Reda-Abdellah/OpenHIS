@@ -84,6 +84,8 @@ class World:
         self.writes: list[str] = []
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
+        self.kept: dict | None = None          # who has the number of PAT-9, that is gone
+        self.gone: dict[str, dict] = {}        # what the REST API still says of what is gone
         self.registry: list[dict] = []         # all of them, read a page at a time
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
@@ -184,6 +186,22 @@ class World:
             "effectiveDateTime": "2026-12-27T00:00:00+00:00",
             kind: {"value": value, "unit": unit} if kind == "valueQuantity" else value}
 
+    def merge(self, kept, reason="Merged with patient #8", number=8, gone="PAT-9"):
+        """OpenMRS removes PAT-9, whose number goes to `kept`, its patient number 8. In a merge,
+        it copies the values under new ids and leaves the reports where they are, without values."""
+        self.kept = kept
+        self.gone[gone] = {"voided": True, "auditInfo": {"voidReason": reason}}
+        self.gone[kept["id"]] = {"voided": False, "auditInfo": {}, "patientId": number}
+        for old, value in list(self.values.items()):
+            self.gone[old] = {
+                "voided": True, "auditInfo": {"voidReason": "Merged from patient #9"},
+                "concept": {"uuid": value["code"]["coding"][0]["code"]},
+                "obsDatetime": value["effectiveDateTime"].replace("+00:00", ".000+0000"),
+                "value": value.get("valueString", value.get("valueQuantity", {}).get("value"))}
+            self.values[f"copy-of-{old}"] = {
+                **self.values.pop(old), "id": f"copy-of-{old}", "status": "amended",
+                "subject": {"reference": f"Patient/{kept['id']}"}}
+
     def shown(self):
         """What the clinician reads in OpenMRS, in the unit of the concept."""
         units = {c["uuid"]: c["units"] for cs in self.concepts.values() for c in cs}
@@ -244,6 +262,13 @@ class World:
                 return httpx.Response(200, json={"total": len(self.registry), "entry": [
                     {"resource": p} for p in self.registry[
                         start:start + min(count, self.page_size)]]})
+            if self.kept and kind == "Patient" and "identifier" in req.url.params:
+                numbers = [i["value"] for i in self.kept["identifier"]]
+                return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
+            if parent in ("patient", "obs"):
+                return httpx.Response(200, json=self.gone.get(kind, {"voided": False, "auditInfo": {}}))
+            if self.kept and kind == "PAT-9":
+                return httpx.Response(410)
             if kind == "Patient":
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
             if kind in ("ServiceRequest", "R4"):
@@ -262,7 +287,8 @@ class World:
                 asked = req.url.params
                 return self._bundle(*(
                     r for r in self.reports if r["subject"]["reference"] == f"Patient/{asked['patient']}"
-                    and asked["code"] in [f"{c['system']}|{c['code']}" for c in r["code"]["coding"]]))
+                    and (r.get("issued") == asked["issued"] if "issued" in asked else asked["code"] in [
+                        f"{c.get('system')}|{c['code']}" for c in r["code"]["coding"]])))
             if parent == "DiagnosticReport":
                 report = next(r for r in self.reports if r["id"] == kind)
                 refs = [r for r in report.get("result", [])
@@ -284,7 +310,10 @@ class World:
         if self.broken in (kind, parent):
             return httpx.Response(503)
         if req.method == "DELETE":
+            if kind in self.gone:
+                return httpx.Response(410)
             del self.values[kind]
+            self.gone[kind] = {"voided": True, "auditInfo": {"voidReason": "Voided via FHIR"}}
             return httpx.Response(200, json={})
         resource = json.loads(req.content)
         if refusal := self._refusal(resource):
@@ -311,7 +340,7 @@ class World:
         coding = resource.get("code", {}).get("coding", [{}])
         if resource["resourceType"] == "DiagnosticReport":
             known = [c for c in coding if c.get("system") == "http://loinc.org"
-                     and c.get("code") in self.concepts]
+                     and c.get("code") in self.concepts or c.get("code", "").startswith("1392AAA")]
             return None if known or "subject" not in resource else "diagnosticReport.error.codeRequired"
         if resource["resourceType"] != "Observation" or not coding[0]:
             return None

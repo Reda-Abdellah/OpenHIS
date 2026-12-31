@@ -83,6 +83,49 @@ def test_a_report_says_which_patient_it_is_about(show, seen, scenario, element):
     assert "1985-05-05" in html and re.search(r"\bF\b", html)
 
 
+# Two exams, of Alice (1) and Bruno (2). `slow` holds the next answer for a path until it is called.
+TWO_EXAMS = """
+const orders = { 1: 'Alice', 2: 'Bruno' }, reports = {}, sent = [];
+const waiting = {}, slow = (path) => new Promise((held) => { waiting[path] = held; });
+const look = () => sent.push(`on the screen: ${/Alice|Bruno/.exec(elements['report-modal-body'].innerHTML)[0]}`);
+globalThis.fetch = async (url, options = {}) => {
+  const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  const body = options.body && JSON.parse(options.body), path = `${options.method ?? 'GET'} ${url}`;
+  let answer = reply(200, []);
+  if (body) {
+    sent.push(`${path} ${body.order_id ?? ''} ${body.findings ?? ''}`);
+    const order = body.order_id ?? Object.values(reports).find((r) => url.endsWith(`/${r.id}`)).order_id;
+    answer = reply(200, reports[order] = { ...body, id: 70 + order, order_id: order });
+  } else if (/orders.\\d/.test(url)) {
+    const id = +url.split('/').pop(); answer = reply(200, { id, patient_name: orders[id], status: 'PENDING' });
+  } else if (/reports.order/.test(url)) {
+    const found = reports[url.split('/').pop()]; answer = reply(found ? 200 : 404, found ?? { detail: 'none' });
+  }
+  if (waiting[path]) { const held = waiting[path]; delete waiting[path]; await new Promise(held); }
+  return answer;
+};
+"""
+
+
+@pytest.mark.parametrize("path,scenario,sent", [
+    # The answer about Alice comes when the exam of Bruno is open.
+    ("GET api/orders/1", "openReportModal(1); const answer = await held; closeReportModal();"
+     "await openReportModal(2); answer(); await later(); look();"
+     "document.getElementById('rm-findings').value = 'BRUNO'; await saveReport('FINAL')",
+     ["on the screen: Bruno", "POST api/reports 2 BRUNO"]),
+    # The first save of the report of Alice is slow, and the radiologist goes on with Bruno.
+    ("POST api/reports", "await openReportModal(1); document.getElementById('rm-findings').value = 'ALICE';"
+     "saveReport('DRAFT'); const answer = await held; closeReportModal(); await openReportModal(2);"
+     "answer(); await later(); look(); document.getElementById('rm-findings').value = 'BRUNO'; await saveReport('FINAL')",
+     ["POST api/reports 1 ALICE", "on the screen: Bruno", "POST api/reports 2 BRUNO"]),
+])
+def test_a_late_answer_does_not_change_the_exam_on_the_screen(show, path, scenario, sent):
+    """DEF-118: the report of one patient was signed on the exam of another."""
+    done = show(f"{TWO_EXAMS} const held = slow({json.dumps(path)}); {scenario};"
+                "elements['report-modal-body'].innerHTML += JSON.stringify(sent)", "report-modal-body")
+    assert json.loads(done[done.rindex("["):]) == sent
+
+
 @pytest.mark.parametrize("status,label", [("COMPLETED", "s-completed"), ("CANCELLED", "s-cancelled")])
 def test_the_report_window_shows_the_status_of_the_order(client, show, order, status, label):
     client.patch(f"/api/orders/{order['id']}", json={"status": status})

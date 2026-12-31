@@ -35,7 +35,8 @@ def event(*obx: str, message_id: int = 12, header: list[str] = HEADER) -> dict:
     parsed = parser.parse("\r".join([*header, *obx]))
     return {"source": "hl7", "message_id": message_id,
             **{k: parsed[k] for k in ("control_id", "sending_app", "mrn", "lastname",
-                                      "firstname", "birthdate", "sex", "orders")}}
+                                      "firstname", "sex", "orders")},
+            "birthdate": "1990-02-01"}
 
 
 def concept(n: int, datatype: str, units: str | None = None, mapped: str = "SAME-AS") -> dict:
@@ -46,6 +47,7 @@ def concept(n: int, datatype: str, units: str | None = None, mapped: str = "SAME
 class Openmrs:
     def __init__(self, router):
         self.patients = {"MRN-1": ["pat-uuid-1"]}
+        self.identity = {"name": [{"family": "Testname", "given": ["Awa"]}], "birthDate": "1990-02-01"}
         # As in the CIEL dictionary shipped with OpenMRS.
         self.concepts = {
             ("LOINC", "718-7"):   [concept(21, "Numeric", "g/dL")],
@@ -88,7 +90,7 @@ class Openmrs:
         if req.method == "GET":
             found = self.patients.get(req.url.params.get("identifier"), []) if kind == "Patient" else []
             return httpx.Response(200, json={"entry": [
-                {"resource": {"resourceType": "Patient", "id": i}} for i in found]})
+                {"resource": {"resourceType": "Patient", "id": i, **self.identity}} for i in found]})
         assert (req.method, kind) == ("POST", "Observation")
         return self._create(json.loads(req.content))
 
@@ -434,3 +436,31 @@ def test_manifest_declares_the_events(hub):
     manifest = json.loads((HL7_PARSER.parents[1] / "integration-hub" / "openhis.service.json").read_text())
     assert set(manifest["bus"]["subscribes"]) == set(hub.consumer._HANDLERS)
     assert "observation.synced" in manifest["bus"]["publishes"]
+
+
+def test_a_result_with_the_number_of_someone_else_is_not_filed(hub, openmrs, world):
+    """DEF-117: MRN-1 is Paul Durand in OpenMRS, and Awa Testname in the message."""
+    ours, openmrs.identity = openmrs.identity, {
+        "name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": "1950-01-01"}
+    file(hub, world, HB)
+    assert openmrs.stored == []
+    [row] = hub.rows(event_type="fhir_push_failed", status="failed")
+    assert "another patient" in row["detail"] and "MRN-1" not in row["detail"]
+    openmrs.identity = ours             # the number is corrected in OpenMRS
+    poll(hub, world, 600)
+    assert openmrs.values() == [7.9]
+
+
+def test_a_result_left_in_the_queue_by_the_version_before(hub, openmrs, world):
+    """It does not say who the patient is."""
+    [obx] = event(HB)["orders"][0]["observations"]
+    old = {"id": "12/1", "message_id": 12, "mrn": "MRN-1", "obx": obx, "observed_at": "20261225"}
+    hub.run(hub.worker.retry_queue.put_message, "12", "hl7-result", {"12/1": old}, world.now)
+    poll(hub, world)
+    assert openmrs.values() == [7.9]
+
+
+def test_what_the_gateway_left_out_is_in_the_audit_log(hub, world, openmrs):
+    consume(hub, {**event(HB), "left_out": "1 comment(s) (NTE)"})
+    [row] = hub.rows(event_type="event_received")
+    assert row["detail"] == "1 results; not in OpenMRS: 1 comment(s) (NTE)"

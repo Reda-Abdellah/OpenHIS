@@ -10,12 +10,13 @@ import json
 import time
 
 import httpx
+from openhis_sdk.identity import same_person
 
 from app import bus, delivery, filing
 from app.concepts import find_concept
 from app.db import audit, report_ids, retry_queue
 from app.delivery import Route
-from app.services import openmrs
+from app.services import demographics, openmrs
 from app.translators.observation import to_fhir_observation_from_hl7
 
 KIND = "hl7-result"
@@ -30,8 +31,9 @@ async def take_in(event: dict) -> None:
     # repeated event from another message that has the same number.
     digest = hashlib.sha256(json.dumps(event, sort_keys=True).encode()).hexdigest()[:12]
     message = f"{event['message_id']}-{digest}"
+    who = {k: event.get(k) for k in ("firstname", "lastname", "birthdate")}
     results = [
-        {"message_id": event["message_id"], "mrn": event["mrn"], "obx": obx,
+        {"message_id": event["message_id"], "mrn": event["mrn"], "patient": who, "obx": obx,
          "observed_at": obx["observed_at"] or order["observed_at"]}
         for order in event["orders"] for obx in order["observations"]
     ]
@@ -39,15 +41,19 @@ async def take_in(event: dict) -> None:
              for n, result in enumerate(results, 1)}
     if await retry_queue.put_message(message, KIND, items, time.time()):
         await audit.log_event("event_received", "Observation", message, "hl7→hub", "ok",
-                              f"{len(items)} results")
+                              f"{len(items)} results"
+                              + (f"; not in OpenMRS: {event['left_out']}" if event.get("left_out") else ""))
 
 
 async def _push(result: dict) -> str:
     obx = result["obx"]
-    patient_uuid = await openmrs.find_patient_uuid(result["mrn"])
-    if not patient_uuid:
+    patient = await openmrs.find_patient(result["mrn"])
+    if not patient:
         raise LookupError("no patient in OpenMRS has the MRN of this result")
-    observation = to_fhir_observation_from_hl7(obx, result["observed_at"], patient_uuid)
+    if same_person(result.get("patient", {}), demographics(patient)) is False:
+        raise LookupError("in OpenMRS, the MRN of this result is the one of another patient: "
+                          "check the name and the birth date")
+    observation = to_fhir_observation_from_hl7(obx, result["observed_at"], patient["id"])
     code = f"{obx['code']} ({obx['system'] or 'no coding system'})"
     concept = await find_concept(
         _CONCEPT_SOURCES.get(obx["system"], obx["system"]), obx["code"], code,

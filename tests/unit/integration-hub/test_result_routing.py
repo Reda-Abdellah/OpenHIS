@@ -58,6 +58,81 @@ def test_a_result_without_a_certain_patient_is_a_failure(world, start, patients)
     assert row["detail"]
 
 
+def merged(world, reason="Merged with patient #8", number=8, **kept):
+    """OpenMRS has merged PAT-9, Awa Sow, into another record."""
+    world.oe_patients = [oe_patient(
+        "oe-9", "PAT-9", name=[{"family": "Sow", "given": ["Awa"]}], birthDate="1990-02-01")]
+    world.oe_patients[0]["identifier"].append(
+        {"system": "http://openelis-global.org/pat_subjectNumber", "value": "MRN-9"})
+    world.merge({"resourceType": "Patient", "id": "PAT-KEPT", "birthDate": "1990-02-01",
+                 "name": [{"family": "Sow", "given": ["Awa"]}],
+                 "identifier": [{"value": "MRN-8"}, {"value": "MRN-9"}], **kept}, reason, number)
+
+
+PAUL = {"name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": "1950-01-01"}
+
+
+@pytest.mark.parametrize("number,kept", [
+    (8, {}),
+    (8, PAUL),      # OpenMRS says that it is the one: the first record had a wrong name
+    (12, {}),       # number 8 was merged into this one
+])
+def test_a_result_follows_a_patient_merged_in_openmrs(world, start, number, kept):
+    """DEF-121"""
+    merged(world, number=number, **kept)
+    hub = start()
+    hub.poll()
+    (report,) = world.reports
+    assert report["subject"] == {"reference": "Patient/PAT-KEPT"}
+    assert [v["subject"] for v in world.values.values()] == [{"reference": "Patient/PAT-KEPT"}]
+    assert not hub.rows(resource_id="LAB-1", status="failed")
+
+
+@pytest.mark.parametrize("cut_off", [False, True])
+def test_a_result_corrected_after_the_merge_replaces_the_first_one(world, start, cut_off):
+    """DEF-121: OpenMRS made a copy of the first one. The other results of the report stay."""
+    world.oe_reports["LAB-1"] = {**world.oe_reports["LAB-1"], "result": [
+        {"reference": "Observation/obs-1"}, {"reference": "Observation/obs-2"}]}
+    world.validate("11.2", oid="obs-2")
+    hub = start()
+    hub.poll()
+    merged(world)
+    world.validate("8.4")
+    world.now += 60
+    if cut_off:         # the new value is filed, not yet the report
+        world.broken = "DiagnosticReport"
+        world.lost_answer = "Observation"
+    hub.poll()
+    if cut_off:
+        world.broken = None
+        world.now += 20
+        hub.poll()
+    assert sorted(world.shown()) == [(8.4, "g/dL"), (11.2, "g/dL")]
+    (report,) = world.reports
+    assert (report["subject"], report["status"]) == ({"reference": "Patient/PAT-KEPT"}, "amended")
+    assert {r["reference"].split("/")[1] for r in report["result"]} == set(world.values)
+
+    world.validate("8.6")
+    world.now += 60
+    hub.poll()
+    assert sorted(world.shown()) == [(8.6, "g/dL"), (11.2, "g/dL")]
+
+
+@pytest.mark.parametrize("reason,number,kept", [
+    ("Entered twice", 8, {}),                                               # deleted
+    ("Merged with patient #8", 8, {"identifier": [{"value": "MRN-8"}]}),
+    ("Merged with patient #8", 12, PAUL),                                   # who has the number now
+    ("Merged with patient #8", 12, {"name": [{"family": "Sow", "given": ["Moussa"]}], "birthDate": None}),
+])
+def test_a_result_does_not_follow_a_number_alone(world, start, reason, number, kept):
+    merged(world, reason, number, **kept)
+    hub = start()
+    hub.poll()
+    assert world.reports == [] and world.values == {}
+    (row,) = hub.rows(resource_id="LAB-1")
+    assert row["event_type"] == "result_route_failed" and "the patient of this result" in row["detail"]
+
+
 def test_a_result_is_filed_once_its_patient_is_linked(world, start):
     world.oe_patients = [oe_patient("oe-9")]
     hub = start()

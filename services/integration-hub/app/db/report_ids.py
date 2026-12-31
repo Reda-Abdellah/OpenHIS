@@ -30,6 +30,15 @@ async def get(ris_id: str) -> str | None:
         return row[0] if row else None
 
 
+async def with_prefix(prefix: str) -> dict[str, str]:
+    async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
+        await db.execute(_SCHEMA)
+        cur = await db.execute(
+            "SELECT ris_id, openmrs_id FROM report_ids WHERE substr(ris_id, 1, ?)=?",
+            (len(prefix), prefix))
+        return dict(await cur.fetchall())
+
+
 async def is_linked(openmrs_id: str) -> bool:
     async with write_lock, aiosqlite.connect(AUDIT_DB_PATH) as db:
         await db.execute(_SCHEMA)

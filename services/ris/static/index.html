@@ -494,8 +494,11 @@ window.submitOrder=async function(){
 
 /* ══════════ REPORT MODAL ══════════ */
 let _currentReport=null, _currentOrderId=null;
+// Changes each time a report is opened or closed: an answer that comes later is about another exam.
+let _opened=0;
 
 window.openReportModal=async function(orderId){
+  const opened=++_opened;
   _currentOrderId=orderId;
   _currentReport=null;
   const body=document.getElementById('report-modal-body');
@@ -507,13 +510,16 @@ window.openReportModal=async function(orderId){
     const order=await api('/orders/'+orderId);
     let report=null;
     try{report=await api('/reports/order/'+orderId);}catch(e){/*no report yet*/}
+    if(opened!==_opened)return;
     _currentReport=report;
     body.innerHTML=renderReportForm(order,report);
   }catch(e){
+    if(opened!==_opened)return;
     body.innerHTML=`<p style="color:var(--red);padding:16px">Error: ${esc(e.message)}</p>`;}};
 
 window.closeReportModal=function(){
   document.getElementById('report-modal').classList.remove('open');
+  _opened++;
   _currentReport=null;_currentOrderId=null;
   loadWorklist();loadReports();};
 
@@ -595,7 +601,16 @@ function renderReportForm(order,report){
   html+=`</div>`;
   return html;}
 
+// After a save, if this exam is still the one on the screen.
+async function _showSaved(opened,orderId,rep){
+  if(opened!==_opened)return;
+  _currentReport=rep;
+  const order=await api('/orders/'+orderId);
+  if(opened===_opened)
+    document.getElementById('report-modal-body').innerHTML=renderReportForm(order,rep);}
+
 async function _doSave(status){
+  const opened=_opened, orderId=_currentOrderId;
   const payload={
     technique   :document.getElementById('rm-technique')?.value||'',
     findings    :document.getElementById('rm-findings')?.value||'',
@@ -611,12 +626,9 @@ async function _doSave(status){
     }else{
       rep=await api('/reports',{method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({order_id:_currentOrderId,...payload})});
+        body:JSON.stringify({order_id:orderId,...payload})});
     }
-    _currentReport=rep;
-    // refresh form
-    const order=await api('/orders/'+_currentOrderId);
-    document.getElementById('report-modal-body').innerHTML=renderReportForm(order,rep);
+    await _showSaved(opened,orderId,rep);
   }catch(e){alert('Save failed: '+e.message);}
 }
 
@@ -627,12 +639,11 @@ window.confirmFinalize=function(){
 window.saveAddendum=async function(){
   const addendum=document.getElementById('rm-addendum')?.value||'';
   if(!addendum.trim()){alert('Please enter addendum text.');return;}
+  const opened=_opened, orderId=_currentOrderId;
   try{
     const rep=await api(`/reports/${_currentReport.id}/addendum`,{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({text:addendum})});
-    _currentReport=rep;
-    const order=await api('/orders/'+_currentOrderId);
-    document.getElementById('report-modal-body').innerHTML=renderReportForm(order,rep);
+    await _showSaved(opened,orderId,rep);
   }catch(e){alert('Addendum failed: '+e.message);}};
 
 window.printReport=function(){

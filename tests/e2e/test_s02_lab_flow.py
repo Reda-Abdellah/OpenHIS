@@ -15,6 +15,7 @@ Covers:
             more with the FHIR store of OpenELIS stopped meanwhile
   ✅ S2.8 — an order stopped in OpenMRS is taken back, or the hub says it was not
   ✅ S2.9 — the laboratory completes the record of a patient, and nothing else changes
+  ✅ S2.10 — a result follows a patient merged in OpenMRS before it was validated (DEF-121)
 """
 import json
 import re
@@ -26,8 +27,10 @@ import uuid
 import httpx
 import pytest
 
+from . import test_s04_sso_rbac as sso
 from .conftest import PORTAL, env_secret, new_openmrs_patient, openmrs_orders
 
+browser = sso.browser
 
 pytestmark = pytest.mark.e2e
 
@@ -214,23 +217,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         its own patient id, a LOINC code, and the value in an Observation.
         """
         self.store = openelis_store
-        deadline = time.monotonic() + 90
-        found: list[dict] = []
-        while not found and time.monotonic() < deadline:
-            hub_api.post("/atomfeed/trigger")
-            time.sleep(5)
-            found = self._search("Patient", identifier="http://openelis-global.org/pat_stNumber|"
-                                                       + openmrs_patient["uuid"])
-        assert len(found) == 1, f"OpenELIS records of this OpenMRS patient: {found}"
-
-        about = {"status": "final", "subject": {"reference": f"Patient/{found[0]['id']}"},
-                 "code": {"coding": [{"system": "http://loinc.org", "code": "718-7",
-                                      "display": "Hemoglobin"}]}}
-        value = self._put({**about, "resourceType": "Observation",
-                           "effectiveDateTime": "2026-12-27T00:00:00+00:00",
-                           "valueQuantity": {"value": 13.2, "unit": "g/dL"}})
-        seeded = self._put({**about, "resourceType": "DiagnosticReport",
-                            "result": [{"reference": f"Observation/{value}"}]})
+        seeded = self._validated(self._in_openelis(hub_api, openmrs_patient))
         wait_for_audit(hub_api, seeded, resource_type="DiagnosticReport",
                        direction="oe→omrs", status="ok")
 
@@ -301,12 +288,15 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
             assert row["result"] == value
             post("rest/AccessionValidation", {**page, "resultList": [{**row, "isAccepted": True}]})
 
-        def report_with(value: float) -> dict:
+        def report_with(value: float, status: str) -> dict:
+            """The hub writes the value, then the report."""
             deadline = time.monotonic() + (240 if store_stops else 90)
-            while self._values(patient) != [(value, "g/dL")] and time.monotonic() < deadline:
+            while (now := (self._values(patient), [
+                    r["status"] for r in self._in_openmrs(patient, "DiagnosticReport")])
+                    ) != ([(value, "g/dL")], [status]):
+                assert time.monotonic() < deadline, f"in OpenMRS: {now}"
                 hub_api.post("/atomfeed/trigger")
                 time.sleep(5)
-            assert self._values(patient) == [(value, "g/dL")]
             [report] = self._in_openmrs(patient, "DiagnosticReport")
             [shown] = self._in_openmrs(patient, "Observation")
             assert [ref["reference"] for ref in report["result"]] == [f"Observation/{shown['id']}"]
@@ -329,14 +319,13 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         if store_stops:
             time.sleep(20)      # OpenELIS has answered, and tries to write in its store
             self._store_container("start")
-        report = report_with(7.9)
-        assert report["status"] == "final"
+        report = report_with(7.9, "final")
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
 
         received_by_hl7(("7.9", "F"))
 
         type_and_validate("8.4")
-        assert report_with(8.4)["status"] == "amended"
+        report_with(8.4, "amended")
         received_by_hl7(("7.9", "F"), ("8.4", "C"))
 
     def test_s2_8_an_order_stopped_in_openmrs(
@@ -392,17 +381,67 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
 
         post("rest/PatientManagement", form | {"lastName": "Corrected"})
         assert named(shown()) == ("Endtoend", "Corrected")
-        [stored] = httpx.get(f"{openelis_store}/Patient", timeout=15, params={
-            "identifier": openmrs_patient["uuid"]}, headers={"Cache-Control": "no-cache"}
-            ).json()["entry"]
-        assert (stored["resource"]["name"][0]["family"], stored["resource"]["birthDate"]) == (
-            "Corrected", "1985-03-05")
+
+        # OpenELIS answers, then writes in its store.
+        self.store, deadline = openelis_store, time.monotonic() + 30
+        while (stored := [(p["name"][0]["family"], p["birthDate"]) for p in self._search(
+                "Patient", identifier=openmrs_patient["uuid"])]) != [("Corrected", "1985-03-05")]:
+            assert time.monotonic() < deadline, f"in the store of OpenELIS: {stored}"
+            time.sleep(1)
+
+    def test_s2_10_a_result_of_a_patient_merged_in_openmrs(
+            self, hub_api, openmrs_patient, openelis_store, browser):
+        """DEF-121: two records of one patient; the laboratory works on the one that goes. One
+        result comes before the merge and is corrected after it, another one comes after it."""
+        self.store, kept = openelis_store, new_openmrs_patient()
+        in_openelis = self._in_openelis(hub_api, openmrs_patient)
+        before = self._validated(in_openelis)
+        wait_for_audit(hub_api, before, resource_type="DiagnosticReport", direction="oe→omrs", status="ok")
+        sso.merge_in_openmrs(browser, kept, openmrs_patient)
+        assert self._values(kept) == [(13.2, "g/dL")]
+
+        self._validated(in_openelis, 11.4, corrects=before)
+        after = self._validated(in_openelis, 9.6)
+        wait_for_audit(hub_api, after, resource_type="DiagnosticReport", direction="oe→omrs", status="ok")
+        deadline = time.monotonic() + 60
+        while (13.2, "g/dL") in self._values(kept) and time.monotonic() < deadline:
+            time.sleep(3)
+        assert sorted(self._values(kept)) == [(9.6, "g/dL"), (11.4, "g/dL")]
+        assert sorted(r["status"] for r in self._in_openmrs(kept, "DiagnosticReport")) == ["amended", "final"]
+
+    def _in_openelis(self, hub_api, patient: dict) -> str:
+        """Id in OpenELIS of an OpenMRS patient, once the hub has sent it."""
+        deadline = time.monotonic() + 90
+        found: list[dict] = []
+        while not found and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            found = self._search("Patient", identifier="http://openelis-global.org/pat_stNumber|"
+                                                       + patient["uuid"])
+        assert len(found) == 1, f"OpenELIS records of this OpenMRS patient: {found}"
+        return found[0]["id"]
+
+    def _validated(self, openelis_id: str, value: float = 13.2, corrects: str = "") -> str:
+        """Write a final result, in g/dL, in the store. Returns the id of its report."""
+        about = {"status": "final", "subject": {"reference": f"Patient/{openelis_id}"},
+                 "code": {"coding": [{"system": "http://loinc.org", "code": "718-7",
+                                      "display": "Hemoglobin"}]}}
+        known = corrects and self._search("DiagnosticReport", _id=corrects)[0]["result"][0]["reference"]
+        result = self._put({**about, "resourceType": "Observation",
+                            "effectiveDateTime": "2026-12-27T00:00:00+00:00",
+                            "valueQuantity": {"value": value, "unit": "g/dL"}}, known.split("/")[-1])
+        return corrects or self._put({**about, "resourceType": "DiagnosticReport",
+                                      "result": [{"reference": f"Observation/{result}"}]})
+
+    def _container(self, service: str) -> str:
+        [name] = subprocess.run(
+            ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.service={service}",
+             "--format", "{{.Names}}"], capture_output=True, text=True, timeout=15).stdout.split()
+        return name
 
     def _store_container(self, action: str) -> None:
-        [name] = subprocess.run(
-            ["docker", "ps", "-a", "--filter", "label=com.docker.compose.service=oe-fhir-store",
-             "--format", "{{.Names}}"], capture_output=True, text=True, timeout=15).stdout.split()
-        subprocess.run(["docker", action, name], check=True, capture_output=True, timeout=60)
+        subprocess.run(["docker", action, self._container("oe-fhir-store")], check=True,
+                       capture_output=True, timeout=60)
 
     def _in_openmrs(self, patient: dict, rtype: str) -> list[dict]:
         r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/{rtype}", timeout=30,
@@ -420,10 +459,11 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         r.raise_for_status()
         return [e["resource"] for e in r.json().get("entry", [])]
 
-    def _put(self, resource: dict) -> str:
-        rid = str(uuid.uuid4())
+    def _put(self, resource: dict, rid: str = "") -> str:
+        """Write a new resource, or a new version of the one that has this id."""
+        new, rid = 200 if rid else 201, rid or str(uuid.uuid4())
         r = httpx.put(f"{self.store}/{resource['resourceType']}/{rid}",
                       json={**resource, "id": rid}, timeout=15,
                       headers={"Content-Type": "application/fhir+json"})
-        assert r.status_code == 201, f"store seed failed: {r.status_code} {r.text[:200]}"
+        assert r.status_code == new, f"store seed failed: {r.status_code} {r.text[:200]}"
         return rid

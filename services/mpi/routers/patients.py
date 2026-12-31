@@ -77,8 +77,21 @@ def _same_name(a: str, b: str) -> bool:
     return search_key(a) != "" and search_key(a) == search_key(b)
 
 
+def active_id(db, mrn: str) -> Optional[str]:
+    """Id of the active record that has this MRN, or that a record with this MRN was
+    merged into: the old card of a patient still leads to them."""
+    row = db.execute(
+        "WITH RECURSIVE chain AS ("
+        " SELECT id, status, merged_into FROM master_patients WHERE mrn=?"
+        " UNION SELECT m.id, m.status, m.merged_into FROM master_patients m"
+        " JOIN chain c ON m.id = c.merged_into AND c.status <> 'active')"
+        " SELECT id FROM chain WHERE status='active'", (mrn,)).fetchone()
+    return row["id"] if row else None
+
+
 def _search_ids(db, q: str, status: Optional[str]) -> list[str]:
-    """Ids of the records whose names or MRN contain every word of `q`.
+    """Ids of the records whose names or MRN contain every word of `q`, and the one
+    that the number `q` led to before a merge.
 
     Compared here rather than in SQL so that search and matching share one
     normalisation: PostgreSQL needs an extension to ignore accents, and none
@@ -96,7 +109,7 @@ def _search_ids(db, q: str, status: Optional[str]) -> list[str]:
         r["id"] for r in rows
         if all(any(w in search_key(r[c]) for c in ("firstname", "lastname", "mrn"))
                for w in words)
-    ]
+    ] + [i for i in [active_id(db, q.strip())] if i]
 
 
 @router.get("", dependencies=[Depends(require_roles("clinician", "radiologist", "lab-tech", "admin"))])
@@ -126,9 +139,7 @@ def lookup(
     with get_db() as db:
         # 1. MRN direct lookup
         if mrn:
-            row = db.execute(
-                f"{_MP_SQL} WHERE m.mrn=? AND m.status='active'", (mrn,)
-            ).fetchone()
+            row = db.execute(f"{_MP_SQL} WHERE m.id=?", (active_id(db, mrn),)).fetchone()
             if row:
                 return row_to_dict(row)
 

@@ -25,6 +25,10 @@ Covers:
   ✅ S3.10 — the viewer and Orthanc Explorer get the scripts that report a failure (DEF-068)
   ✅ S3.11 — the random result of S3.7 stops at the hub (DEF-041)
   ✅ S3.12 — the result of a real pipeline reaches the right patient in OpenMRS (DEF-041)
+  ✅ S3.13 — a CT is analysed whole (DEF-096)
+  ✅ S3.14 — an exam changed or stopped in OpenMRS is no longer to be done (DEF-108)
+  ✅ S3.15 — the report follows its order when the number of the patient changes (DEF-116)
+  ✅ S3.16 — the report follows a patient merged in OpenMRS (DEF-123)
 """
 import re
 import subprocess
@@ -33,8 +37,10 @@ import time
 import httpx
 import pytest
 
-from .conftest import PORTAL, env_secret
+from . import test_s04_sso_rbac as sso
+from .conftest import PORTAL, env_secret, new_openmrs_number, new_openmrs_patient
 
+browser = sso.browser
 
 pytestmark = pytest.mark.e2e
 
@@ -314,6 +320,64 @@ class TestS3_DICOMImaging:
         wait_for({first: ("ROUTINE", "CANCELLED"), urgent: ("STAT", "PENDING")})
         place_openmrs_order(chest_xray, action="DISCONTINUE", previousOrder=urgent)
         wait_for({first: ("ROUTINE", "CANCELLED"), urgent: ("STAT", "CANCELLED")})
+
+    def test_s3_15_the_number_of_the_patient_changes_before_the_report(
+            self, hub_api, ris_api, openmrs_patient, place_openmrs_order):
+        """DEF-116: the number was a mistake, and is given to another patient.
+        DEF-120: the clinician reads the recommendation too."""
+        exam = self._exam(hub_api, ris_api, openmrs_patient, place_openmrs_order)
+        rest = {"headers": {**openmrs_patient["headers"], "Content-Type": "application/json"}, "timeout": 30}
+        numbers = f"{PORTAL}/openmrs/ws/rest/v1/patient/{openmrs_patient['uuid']}/identifier"
+        [number] = httpx.get(numbers, **rest).json()["results"]
+        r = httpx.post(f"{numbers}/{number['uuid']}", json={"identifier": new_openmrs_number()}, **rest)
+        assert r.status_code == 200, r.text[:300]
+        other = new_openmrs_patient(openmrs_patient["mrn"])
+
+        self._report(ris_api, exam, recommendation="Biopsy.")
+        assert self._read(openmrs_patient) == ["Nodule.\n\n--- RECOMMENDATION ---\nBiopsy."]
+        assert self._read(other, wait=0) == []
+        r = hub_api.get(f"/context/patients/{other['uuid']}/imaging")     # for the patient portal
+        assert (r.status_code, r.json()) == (200, [])
+
+    def test_s3_16_the_patient_is_merged_after_the_report(
+            self, hub_api, ris_api, openmrs_patient, place_openmrs_order, browser):
+        """DEF-123: OpenMRS leaves the report in the record that is gone."""
+        self._report(ris_api, self._exam(hub_api, ris_api, openmrs_patient, place_openmrs_order))
+        assert self._read(openmrs_patient) == ["Nodule."]
+        kept = new_openmrs_patient()
+        sso.merge_in_openmrs(browser, kept, openmrs_patient)
+        hub_api.post("/atomfeed/trigger")
+        assert self._read(kept) == ["Nodule."]
+
+    @staticmethod
+    def _exam(hub_api, ris_api, patient: dict, place_order) -> int:
+        """Order a chest X-ray in OpenMRS. Returns its id in the RIS, once it is there."""
+        placed, deadline = place_order("12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), time.monotonic() + 90
+        while not (found := ris_api.get("/orders", params={"mrn": patient["mrn"]}).json()):
+            assert time.monotonic() < deadline, "no order in the RIS"
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+        assert [o["openmrs_order_id"] for o in found] == [placed]
+        return found[0]["id"]
+
+    @staticmethod
+    def _report(ris_api, exam: int, **fields) -> None:
+        r = ris_api.post("/reports", json={
+            "order_id": exam, "impression": "Nodule.", "status": "FINAL", **fields})
+        assert r.status_code == 201, r.text
+
+    @staticmethod
+    def _read(patient: dict, wait: int = 60) -> list[str]:
+        """The imaging reports of a patient in OpenMRS, as soon as there is one."""
+        deadline = time.monotonic() + wait
+        while True:
+            r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/DiagnosticReport", timeout=30,
+                          params={"patient": patient["uuid"]}, headers=patient["headers"])
+            assert r.status_code == 200, r.text[:200]
+            found = [e["resource"]["conclusion"] for e in r.json().get("entry", [])]
+            if found or time.monotonic() > deadline:
+                return found
+            time.sleep(2)
 
 
 REAL_PIPELINE = r"""

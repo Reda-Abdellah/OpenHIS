@@ -219,6 +219,23 @@ def _sign_in(browser: httpx.Client, start: str, username: str = "admin",
     return done
 
 
+def merge_in_openmrs(browser, kept: dict, gone: dict) -> None:
+    """Merge a patient into another one, with the page of OpenMRS for it."""
+    def number(patient: dict) -> int:       # the page knows no uuid
+        return httpx.get(f"{PORTAL}/openmrs/ws/rest/v1/patient/{patient['uuid']}", timeout=30,
+                         params={"v": "custom:(patientId)"}, headers=patient["headers"]).json()["patientId"]
+
+    _sign_in(browser, "/openmrs/oauth2login")
+    page = f"{PUBLIC_URL}/openmrs/admin/patients/mergePatients.form"
+    browser.get(page)
+    token = re.search("masterTokenValue = '(.+?)'", browser.get(
+        f"{PUBLIC_URL}/openmrs/csrfguard", headers={"Referer": page}).text)[1]
+    browser.post(page, headers={"Referer": page}, data={
+        "preferred": number(kept), "nonPreferred": number(gone), "redirectURL": "", "OWASP-CSRFTOKEN": token})
+    assert httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/Patient/{gone['uuid']}", timeout=30,
+                     headers=gone["headers"]).status_code == 410, "not merged"
+
+
 class TestS4_PublicAddress:
 
     @pytest.mark.parametrize("back,expected", [

@@ -5,12 +5,23 @@ Raises when the call failed (adapter contract §6): an empty list means the RIS
 answered and had nothing.
 """
 import httpx
+from openhis_sdk.identity import same_person
+
+from app.services import demographics
 from app.token import get_service_token
 
 _RIS = "http://ris:8002/api"
 
 # A draft is not for the patient. ADDENDUM is a final report corrected since.
 _PUBLISHED = ("FINAL", "ADDENDUM")
+
+
+def is_about(record: dict, patient: dict) -> bool:
+    """Is an order or a report of the RIS about the OpenMRS patient who has its MRN? Someone
+    else may have it by now. When OpenMRS no longer has the order, it must be certain."""
+    same = same_person({"lastname": record.get("patient_name"), "birthdate": record.get("birth_date")},
+                       demographics(patient))
+    return same is True if record.get("openmrs_order_id") else same is not False
 
 
 async def get_completed_orders(mrn: str) -> list[dict]:

@@ -10,9 +10,9 @@ Each handler translates the payload to FHIR and pushes it to OpenMRS FHIR R4.
 The event is stored before it is acknowledged: a 2xx means the hub has taken
 charge of it, across restarts, and what cannot be fetched or pushed is retried
 (app.delivery).
-The patient is searched in OpenMRS by MRN. A radiology report whose patient is
-not found is a failure to retry; an ImagingStudy falls back to a placeholder
-reference.
+A radiology report goes to the patient of its OpenMRS order. The others are searched
+by MRN. A report whose patient is not found is a failure to retry; an ImagingStudy
+falls back to a placeholder reference.
 
 Ingest endpoints are role-gated (T-06): callers must present a JWT carrying
 "internal-sync" or "admin" (machine webhooks); report-final also accepts
@@ -24,7 +24,7 @@ import json
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends
 from openhis_sdk.auth import require_roles
-from app.services import openmrs
+from app.services import openmrs, ris
 from app.token import get_service_token
 from app.translators.diagnostic_report import (
     shorten_conclusion, to_fhir_conclusion_text, to_fhir_diagnostic_report_radiology)
@@ -85,6 +85,22 @@ async def _handle_report_final(payload: dict, entry: int | None = None) -> None:
                               "failed", "event without order_id")
 
 
+async def _patient_of_report(report: dict) -> str:
+    """The patient of the OpenMRS order. The MRN is the one of the day of the order: it may
+    have been corrected since, and given to someone else."""
+    order_id = report.get("openmrs_order_id")
+    if order_id and (ordered_for := await openmrs.get_order_patient(order_id)):
+        return ordered_for
+    patient = await openmrs.find_patient(report.get("mrn") or "")
+    if not patient:
+        raise LookupError("no patient in OpenMRS has the MRN of this report")
+    if not ris.is_about(report, patient):
+        raise LookupError(
+            "in OpenMRS, the MRN of this report is the one of another patient: check the name and "
+            "the birth date" + ("; its order was deleted" if order_id else ""))
+    return patient["id"]
+
+
 # Two events about one report must not both find it absent from OpenMRS.
 _report_lock = asyncio.Lock()
 
@@ -98,9 +114,7 @@ async def _push_report(payload: dict) -> str:
     async with _report_lock:
         report = await _get_json(
             f"http://ris:8002/api/reports/order/{payload['order_id']}", await _hub_token())
-        patient_uuid = await openmrs.find_patient_uuid(report.get("mrn") or "")
-        if not patient_uuid:
-            raise LookupError("no patient in OpenMRS has the MRN of this report")
+        patient_uuid = await _patient_of_report(report)
         dr = to_fhir_diagnostic_report_radiology(report, patient_uuid)
 
         ris_id = str(report["id"])
@@ -122,9 +136,10 @@ async def _file_conclusion_text(ris_id: str, dr: dict) -> str:
     """File a conclusion too long for an OpenMRS report as an Observation, in
     place of the one of a previous version. Returns its OpenMRS id."""
     key = f"{ris_id}/text"
-    previous = await report_ids.get(key)
+    if previous := await report_ids.get(key):
+        previous = await filing.after_merge(previous, dr["subject"]["reference"].split("/")[1])
     text_id = await filing.observation(to_fhir_conclusion_text(dr))
-    if previous:
+    if previous and previous != text_id:
         await openmrs.delete_resource("Observation", previous)
     await report_ids.put(key, text_id)
     return text_id
