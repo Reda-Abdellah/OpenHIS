@@ -16,7 +16,8 @@ Webhook events go through accept() before they are acknowledged: nobody would
 send them again if the hub stopped before handling them.
 
 Delivery is at-least-once. If a target commits a write but its answer is lost
-(timeout), the retry sends it again.
+(timeout, power cut), the retry sends it again: each send() must find what is
+already there (app.filing for OpenMRS).
 """
 import logging
 import time
