@@ -27,8 +27,9 @@ HUB_URL = os.environ.get("INTEGRATION_HUB_URL", "http://integration-hub:8012")
 RIS_URL = os.environ.get("RIS_URL",             "http://ris:8002/api")
 AI_URL  = os.environ.get("AI_CONTROLLER_URL",   "http://ai-controller:8000/api")
 
-# Active profiles. Empty means unknown: every module is then assumed deployed.
-_PROFILES = {p.strip() for p in os.environ.get("OPENHIS_PROFILES", "").split(",") if p.strip()}
+# Active profiles: none when it is empty. Not set: unknown, every module is then assumed deployed.
+_NAMES = os.environ.get("OPENHIS_PROFILES")
+_PROFILES = None if _NAMES is None else {p.strip() for p in _NAMES.split(",") if p.strip()}
 
 _LAST_REFRESH: dict = {}
 
@@ -104,7 +105,7 @@ async def collect_all() -> dict:
             }),
             "ai": {},
         }
-        if not _PROFILES or "imaging" in _PROFILES:
+        if _PROFILES is None or "imaging" in _PROFILES:
             result["orders"].update(_imaging_metrics(await _get(c, f"{RIS_URL}/orders/counts")))
             result["ai"] = _ai_metrics(await _get(c, f"{AI_URL}/jobs/stats"))
     return result

@@ -263,6 +263,15 @@ Les sauvegardes atterrissent dans `./backups/<horodatage-UTC>/` avec un
 manifeste sha256. Seuls root et le compte qui les a créées peuvent les lire, les
 copier ailleurs ou les restaurer — détails dans `scripts/README.md`.
 
+**Copiez-les sur un autre ordinateur** : une sauvegarde qui reste sur le serveur est
+perdue avec lui. Elle contient les patients, mais aussi `.env`, donc tous les mots de
+passe : protégez la copie.
+
+**Si le serveur est perdu**, une sauvegarde suffit pour refaire le site ailleurs :
+étapes 1 et 2 de ce guide, puis `make restore BACKUP=<copie>`, **sans** `opm init`
+(voir *On a new machine* dans [`scripts/README.md`](../scripts/README.md)). Faites
+l'essai une fois, sur un autre ordinateur, avant d'en avoir besoin.
+
 ---
 
 ## 7. Passage en production

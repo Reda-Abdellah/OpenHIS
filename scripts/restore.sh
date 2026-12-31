@@ -9,12 +9,15 @@
 #   1. verify every artifact against SHA256SUMS (refuses to restore on
 #      mismatch — even in --dry-run)
 #   2. loud confirmation prompt (type RESTORE; --yes skips it for automation)
-#   3. docker compose down (affected services = whole stack, volumes kept)
+#   3. on a new machine, take .env and the certificate from the backup, and
+#      render the configuration files; then
+#      docker compose down (affected services = whole stack, volumes kept)
 #   4. restore volume tars (volumes/ + cold/) into the named volumes via a
 #      throwaway alpine container — redis-data is restored BEFORE redis starts
 #   5. copy SQLite artifacts back into their volumes
 #   6. start only the DB containers (up -d --wait → healthchecks), then
-#      pg_restore --clean --if-exists / mysql / drop+recreate the odoo DB
+#      load the dumps. The volumes of these databases are recreated first:
+#      nothing of what was there stays, passwords included
 #   7. restart the full stack and print the post-restore checklist
 #
 # When a cold/ raw tar exists for a DB volume (pg-data, openelis-pg, odoo-pg,
@@ -25,6 +28,7 @@
 #   --dry-run       print the exact command plan, execute nothing destructive
 #   --yes           skip the confirmation prompt (automation)
 #   --all-profiles  use every compose/profiles/*.yml (ignore env)
+#   --backup-env    replace the .env of this machine by the one of the backup
 #
 # Profiles: respects $OPENHIS_PROFILES (environment, then .env), same as the
 # Makefile. Credentials are resolved INSIDE the containers (set by compose
@@ -36,13 +40,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 usage() {
-    grep '^#' "$0" | sed -n '2,31p' | sed 's/^# \{0,1\}//'
+    grep '^#' "$0" | sed -n '2,35p' | sed 's/^# \{0,1\}//'
 }
 
 # ── Flags + positional backup dir ─────────────────────────────────────────────
 DRY_RUN=0
 ASSUME_YES=0
 ALL_PROFILES=0
+BACKUP_ENV=0
 BACKUP_PATH=""
 
 while [[ $# -gt 0 ]]; do
@@ -50,6 +55,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)      DRY_RUN=1 ;;
         --yes)          ASSUME_YES=1 ;;
         --all-profiles) ALL_PROFILES=1 ;;
+        --backup-env)   BACKUP_ENV=1 ;;
         -h|--help)      usage; exit 0 ;;
         -*) echo "ERROR: unknown argument: $1" >&2; usage >&2; exit 2 ;;
         *)
@@ -77,6 +83,37 @@ if [[ ! -f "${BACKUP_ABS}/manifest.json" || ! -f "${BACKUP_ABS}/SHA256SUMS" ]]; 
     exit 2
 fi
 
+# ── 1. Verify checksums (always executed — read-only) ────────────────────────
+echo "Verifying artifact checksums against ${BACKUP_ABS}/SHA256SUMS ..."
+if ! (cd "$BACKUP_ABS" && sha256sum --check --quiet SHA256SUMS); then
+    echo "ERROR: artifact sha256 checksum verification FAILED — refusing to restore" >&2
+    exit 1
+fi
+echo "Checksums OK."
+
+# ── Which .env ────────────────────────────────────────────────────────────────
+# The databases of the backup have its passwords and its client secrets.
+ENV_FILE=.env
+_saved_env="${BACKUP_ABS}/config/.env"
+if [[ -f "$_saved_env" ]]; then
+    if [[ ! -f .env ]] || (( BACKUP_ENV )) && ! cmp -s .env "$_saved_env"; then
+        ENV_FILE="$_saved_env"
+    else
+        _secrets() { grep -E '^[A-Z0-9_]*(PASS|SECRET|USER)[A-Z0-9_]*=' "$1" | LC_ALL=C sort; }
+        _others="$(LC_ALL=C comm -3 <(_secrets .env) <(_secrets "$_saved_env") \
+                   | tr -d '\t' | cut -d= -f1 | sort -u | tr '\n' ' ')"
+        if [[ -n "$_others" ]]; then
+            echo "ERROR: the .env of this machine does not have the passwords of the backup: ${_others}" >&2
+            echo "       Add --backup-env to replace it; it is kept as .env.before-restore.backup." >&2
+            exit 1
+        fi
+    fi
+elif [[ ! -f .env ]]; then
+    echo "ERROR: no .env here, nor in this backup (made by version 0.7 or older): copy the one" >&2
+    echo "       of the site first. The databases cannot be opened without its passwords." >&2
+    exit 1
+fi
+
 # ── Profile resolution (mirrors the Makefile) ────────────────────────────────
 if (( ALL_PROFILES )); then
     PROFILES=""
@@ -85,11 +122,9 @@ if (( ALL_PROFILES )); then
         PROFILES="${PROFILES:+${PROFILES},}${_p}"
     done
 else
-    PROFILES="${OPENHIS_PROFILES:-}"
-    if [[ -z "$PROFILES" && -f .env ]]; then
-        PROFILES="$(grep -s '^OPENHIS_PROFILES=' .env | cut -d'=' -f2- || true)"
-    fi
-    PROFILES="${PROFILES:-emr,laboratory,erp,imaging,analytics}"
+    # Set and empty means `base` alone; set nowhere, every profile.
+    _line="$(grep -s '^OPENHIS_PROFILES=' "$ENV_FILE" || echo '=emr,laboratory,erp,imaging,analytics')"
+    PROFILES="${OPENHIS_PROFILES-${_line#*=}}"
 fi
 
 COMPOSE=(docker compose -p openhis -f compose/base.yml)
@@ -149,14 +184,6 @@ cold_has() {
     [[ -f "${BACKUP_ABS}/cold/$1.tgz" ]]
 }
 
-# ── 1. Verify checksums (always executed — read-only) ────────────────────────
-echo "Verifying artifact checksums against ${BACKUP_ABS}/SHA256SUMS ..."
-if ! (cd "$BACKUP_ABS" && sha256sum --check --quiet SHA256SUMS); then
-    echo "ERROR: artifact sha256 checksum verification FAILED — refusing to restore" >&2
-    exit 1
-fi
-echo "Checksums OK."
-
 # ── 2. Loud confirmation ──────────────────────────────────────────────────────
 if (( ! DRY_RUN && ! ASSUME_YES )); then
     cat >&2 <<EOF
@@ -182,7 +209,29 @@ fi
 echo "OpenHIS restore ← ${BACKUP_ABS}  (profiles: ${PROFILES})"
 (( DRY_RUN )) && note "DRY RUN — printing the command plan, executing nothing"
 
-# ── 3. Stop the stack (volumes are kept) ──────────────────────────────────────
+# ── 3. Settings of the site, then stop the stack (volumes are kept) ──────────
+if [[ "$ENV_FILE" != .env ]]; then
+    [[ ! -f .env ]] || run cp -p .env .env.before-restore.backup
+    run install -m 600 "$ENV_FILE" .env
+fi
+for _f in tls.crt tls.key; do
+    if [[ ! -f "infra/ssl/${_f}" && -f "${BACKUP_ABS}/config/${_f}" ]]; then
+        run install -D -m 600 "${BACKUP_ABS}/config/${_f}" "infra/ssl/${_f}"
+    fi
+done
+if [[ "$ENV_FILE" != .env || ! -f infra/keycloak/openhis-realm.json ]]; then
+    note "the configuration files that are made from .env"
+    for _cmd in render-infra "nginx --no-reload"; do
+        # shellcheck disable=SC2086  # an option for the second one
+        if ! run python platform/opm.py $_cmd; then
+            rm -f infra/keycloak/openhis-realm.json   # so that the next try makes them again
+            echo "ERROR: opm ${_cmd} failed. Nothing is restored yet. Install opm (docs/quickstart.md)," >&2
+            echo "       activate its environment, and run this command again." >&2
+            exit 1
+        fi
+    done
+fi
+
 run "${COMPOSE[@]}" down
 
 shopt -s nullglob
@@ -213,6 +262,7 @@ done
 
 # ── 6. Logical DB restores (skipped where a cold/ raw tar already won) ───────
 DB_SERVICES=()
+DB_VOLUMES=()
 
 restore_postgres_core=0
 if compgen -G "${BACKUP_ABS}/db/postgres/*" >/dev/null; then
@@ -220,7 +270,7 @@ if compgen -G "${BACKUP_ABS}/db/postgres/*" >/dev/null; then
         note "db/postgres logical dumps skipped — cold/pg-data.tgz was restored physically"
     else
         restore_postgres_core=1
-        DB_SERVICES+=(postgres)
+        DB_SERVICES+=(postgres); DB_VOLUMES+=(openhis_pg-data)
     fi
 fi
 
@@ -233,7 +283,7 @@ if [[ -f "${BACKUP_ABS}/db/openelis/clinlims.dump" ]]; then
              "(enable the profile and re-run restore to apply it)"
     else
         restore_openelis=1
-        DB_SERVICES+=(openelis-db)
+        DB_SERVICES+=(openelis-db); DB_VOLUMES+=(openhis_openelis-pg)
     fi
 fi
 
@@ -246,7 +296,7 @@ if compgen -G "${BACKUP_ABS}/db/odoo/*.dump" >/dev/null; then
              "(enable the profile and re-run restore to apply it)"
     else
         restore_odoo=1
-        DB_SERVICES+=(odoo-db)
+        DB_SERVICES+=(odoo-db); DB_VOLUMES+=(openhis_odoo-pg)
     fi
 fi
 
@@ -259,65 +309,65 @@ if [[ -f "${BACKUP_ABS}/db/openmrs/openmrs.sql" ]]; then
              "(enable the profile and re-run restore to apply it)"
     else
         restore_openmrs=1
-        DB_SERVICES+=(openmrs-db)
+        DB_SERVICES+=(openmrs-db); DB_VOLUMES+=(openhis_openmrs-mysql)
     fi
 fi
 
 if (( ${#DB_SERVICES[@]} )); then
+    run docker volume rm -f "${DB_VOLUMES[@]}"
     note "starting database containers only, waiting on their healthchecks"
     run "${COMPOSE[@]}" up -d --wait "${DB_SERVICES[@]}"
 fi
 
+FAILED=()
+
+# The first start of a database container is done in a server without network,
+# which already passes some of the healthchecks: wait for the real one.
+# shellcheck disable=SC2016  # these variables expand inside the containers
+PG_READY='until pg_isready -q -h 127.0.0.1; do sleep 1; done; '
+# shellcheck disable=SC2016
+MYSQL_READY='export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+    until mysqladmin -s -u root -h 127.0.0.1 ping >/dev/null 2>&1; do sleep 1; done; '
+
+load() {  # load <service> <file> <command in the container>
+    run_from "$2" "${COMPOSE[@]}" exec -T "$1" sh -c "$3" || FAILED+=("$(basename "$2")")
+}
+
+pg_load() {  # pg_load <service> <dump>: the database as it was, owner included
+    # shellcheck disable=SC2016
+    load "$1" "$2" "$PG_READY"'exec pg_restore --clean --if-exists --create --exit-on-error -U "$POSTGRES_USER" -d template1'
+}
+
 if (( restore_postgres_core )); then
     if [[ -f "${BACKUP_ABS}/db/postgres/globals.sql" ]]; then
-        # shellcheck disable=SC2016  # $POSTGRES_USER expands inside the container
-        if ! run_from "${BACKUP_ABS}/db/postgres/globals.sql" \
-            "${COMPOSE[@]}" exec -T postgres sh -c 'exec psql -U "$POSTGRES_USER" -d postgres'; then
-            warn "psql globals restore reported errors (pre-existing roles are harmless)"
-        fi
+        note "the accounts of the database: 'role ... already exists' is normal here"
+        # shellcheck disable=SC2016
+        load postgres "${BACKUP_ABS}/db/postgres/globals.sql" \
+            "$PG_READY"'exec psql -q -U "$POSTGRES_USER" -d postgres'
     fi
     for _dump in "${BACKUP_ABS}"/db/postgres/*.dump; do
-        _db="$(basename "$_dump" .dump)"
-        run "${COMPOSE[@]}" exec -T postgres sh -c \
-            "createdb -U \"\$POSTGRES_USER\" ${_db} 2>/dev/null || true"
-        if ! run_from "$_dump" "${COMPOSE[@]}" exec -T postgres sh -c \
-            "exec pg_restore --clean --if-exists -U \"\$POSTGRES_USER\" -d ${_db}"; then
-            warn "pg_restore for '${_db}' reported errors — inspect the output above"
-        fi
+        pg_load postgres "$_dump"
     done
 fi
 
 if (( restore_openelis )); then
-    # shellcheck disable=SC2016  # $POSTGRES_USER (=postgres) expands in-container
-    if ! run_from "${BACKUP_ABS}/db/openelis/clinlims.dump" \
-        "${COMPOSE[@]}" exec -T openelis-db sh -c \
-        'exec pg_restore --clean --if-exists -U "$POSTGRES_USER" -d clinlims'; then
-        warn "pg_restore for 'clinlims' reported errors — inspect the output above"
-    fi
+    pg_load openelis-db "${BACKUP_ABS}/db/openelis/clinlims.dump"
 fi
 
 if (( restore_odoo )); then
     for _dump in "${BACKUP_ABS}"/db/odoo/*.dump; do
-        _db="$(basename "$_dump" .dump)"
-        note "odoo: drop + recreate database '${_db}' before pg_restore"
-        run "${COMPOSE[@]}" exec -T odoo-db sh -c \
-            "dropdb -U \"\$POSTGRES_USER\" --if-exists ${_db}"
-        run "${COMPOSE[@]}" exec -T odoo-db sh -c \
-            "createdb -U \"\$POSTGRES_USER\" ${_db}"
-        if ! run_from "$_dump" "${COMPOSE[@]}" exec -T odoo-db sh -c \
-            "exec pg_restore -U \"\$POSTGRES_USER\" -d ${_db}"; then
-            warn "pg_restore for '${_db}' reported errors — inspect the output above"
-        fi
+        pg_load odoo-db "$_dump"
     done
 fi
 
 if (( restore_openmrs )); then
-    # shellcheck disable=SC2016  # $MYSQL_ROOT_PASSWORD expands inside the container
-    if ! run_from "${BACKUP_ABS}/db/openmrs/openmrs.sql" \
-        "${COMPOSE[@]}" exec -T openmrs-db sh -c \
-        'exec mysql -u root -p"$MYSQL_ROOT_PASSWORD" openmrs'; then
-        warn "mysql restore for 'openmrs' reported errors — inspect the output above"
-    fi
+    load openmrs-db "${BACKUP_ABS}/db/openmrs/openmrs.sql" "$MYSQL_READY"'exec mysql -u root openmrs'
+fi
+
+if (( ${#FAILED[@]} )); then
+    echo "ERROR: not restored: ${FAILED[*]}. The reason is above. The applications are not" >&2
+    echo "       started, so that nobody works on half of the data. Run this command again." >&2
+    exit 1
 fi
 
 # ── 7. Restart the full stack ─────────────────────────────────────────────────
@@ -327,14 +377,10 @@ cat <<EOF
 
 Restore complete. Post-restore checklist:
   1. make health                       — wait until every container is healthy
-  2. If the odoo DB was restored or recreated, re-run the OIDC init:
-       docker compose -f compose/base.yml -f compose/profiles/erp.yml run --rm odoo-init
-  3. If the backup was taken with --skip-rebuildable, OpenELIS rebuilds the
+  2. If the backup was taken with --skip-rebuildable, OpenELIS rebuilds the
      Lucene index on first use (first searches may be slow).
-  4. Orthanc: index (postgres pg_dump) and pixel data (orthanc-data) were
+  3. Orthanc: index (postgres pg_dump) and pixel data (orthanc-data) were
      restored from the same backup window — spot-check a study in OHIF.
-  5. A keycloak/ realm export (if present) is NOT applied automatically:
-       docker compose -p openhis exec keycloak \\
-         /opt/keycloak/bin/kc.sh import --dir /tmp/keycloak-export
-     (docker cp the files into the container first.)
+  4. The accounts are back with the databases. The keycloak/ export, if present,
+     is a copy to read: do not import it.
 EOF

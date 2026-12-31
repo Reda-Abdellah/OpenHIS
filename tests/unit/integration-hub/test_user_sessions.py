@@ -35,7 +35,7 @@ def test_an_application_that_does_not_answer_is_tried_again(world, start):
 
 
 @pytest.mark.parametrize("profiles,closed", [
-    ("emr", ["openmrs:alice"]), ("laboratory,imaging", ["openelis:alice"]), ("imaging", [])])
+    ("emr", ["openmrs:alice"]), ("laboratory,imaging", ["openelis:alice"]), ("imaging", []), ("", [])])
 def test_only_the_installed_applications_are_asked(world, start, monkeypatch, profiles, closed):
     monkeypatch.setenv("OPENHIS_PROFILES", profiles)
     hub = start()
