@@ -13,7 +13,7 @@ authors = [
 ]
 keywords = ["healthcare", "his", "fhir", "hl7", "docker", "deployment", "hospital"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Healthcare Industry",
     "License :: OSI Approved :: Apache Software License",
