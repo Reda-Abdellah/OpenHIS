@@ -99,6 +99,20 @@ async def get_order(order_uuid: str) -> dict:
         return r.json()
 
 
+async def get_appointments(openmrs_id: str, since: datetime) -> list[dict]:
+    """The appointments of a patient from this moment on, soonest first. They are
+    in the appointment book of OpenMRS, which its FHIR API does not have."""
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.post(f"{_REST}/appointments/search", headers=hdrs, json={
+            "patientUuid": openmrs_id, "startDate": since.isoformat(timespec="milliseconds")})
+        r.raise_for_status()
+    found = r.json()
+    if any(a["patient"]["uuid"] != openmrs_id for a in found):
+        raise LookupError("OpenMRS answered with the appointment of another patient")
+    return sorted(found, key=lambda a: a["startDateTime"])
+
+
 async def post_resource(resource: dict) -> str:
     """Create a FHIR resource in OpenMRS and return its OpenMRS id."""
     rtype = resource.get("resourceType", "Resource")

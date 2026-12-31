@@ -1,10 +1,11 @@
 import logging
 import os
+from datetime import datetime, timezone
+
 import httpx
 from fastapi import APIRouter, HTTPException, Depends
 from auth import require_auth
 import proxy
-from database import get_db, rows_to_list
 from svc_token import get_service_token
 
 log = logging.getLogger("portal.me")
@@ -72,47 +73,8 @@ async def get_me(session: dict = Depends(require_auth)):
 
 @router.get("/appointments")
 async def get_appointments(session: dict = Depends(require_auth)):
-    bundle = await _fhir_get(f"{_OMRS_FHIR}/Encounter",
-                             {"patient": session["patient_id"], "_count": "50"})
-    return [
-        {
-            "id":     e["resource"].get("id"),
-            "status": e["resource"].get("status"),
-            "date":   (e["resource"].get("period") or {}).get("start"),
-            "type":   (e["resource"].get("type") or [{}])[0].get("text"),
-        }
-        for e in bundle.get("entry", [])
-    ]
-
-
-@router.post("/appointments/request", status_code=201)
-async def request_appointment(body: dict, session: dict = Depends(require_auth)):
-    dept    = (body.get("department") or "").strip()
-    pref_dt = (body.get("preferred_date") or "").strip()
-    reason  = (body.get("reason") or "").strip()
-    if not dept:
-        raise HTTPException(400, "department required")
-    with get_db() as db:
-        cur = db.execute(
-            "INSERT INTO appointment_requests"
-            "(patient_id,patient_mrn,department,preferred_date,reason)"
-            " VALUES(?,?,?,?,?)",
-            (session["patient_id"], session["patient_mrn"],
-             dept, pref_dt or None, reason or None)
-        )
-    return {"status": "ok", "request_id": cur.lastrowid,
-            "message": "Appointment request submitted successfully"}
-
-
-@router.get("/appointments/requests")
-async def get_appointment_requests(session: dict = Depends(require_auth)):
-    with get_db() as db:
-        rows = db.execute(
-            "SELECT * FROM appointment_requests WHERE patient_id=?"
-            " ORDER BY created_at DESC",
-            (session["patient_id"],)
-        ).fetchall()
-    return rows_to_list(rows)
+    """Those that the staff gave in OpenMRS, a year back at most."""
+    return await _fhir_get(_hub_url(session, "appointments"))
 
 
 @router.get("/results")
@@ -158,28 +120,16 @@ async def get_allergies(session: dict = Depends(require_auth)):
     ]
 
 
-@router.get("/billing")
-async def get_billing(session: dict = Depends(require_auth)):
-    """Billing data placeholder — Odoo integration wired in Phase 5 follow-up."""
-    return []
-
-
 @router.get("/summary")
 async def get_summary(session: dict = Depends(require_auth)):
     """Dashboard counters. A counter is null when its source could not be read."""
-    pid = session["patient_id"]
-    enc_bundle = await _fhir_get_or_none(f"{_OMRS_FHIR}/Encounter",
-                                         {"patient": pid, "status": "planned",
-                                          "_count": "10", "_sort": "date"})
-    lab        = await _fhir_get_or_none(_hub_url(session, "lab-reports"))
-    upcoming = (enc_bundle or {}).get("entry", [])
+    appointments = await _fhir_get_or_none(_hub_url(session, "appointments"))
+    lab          = await _fhir_get_or_none(_hub_url(session, "lab-reports"))
+    now = datetime.now(timezone.utc)
+    upcoming = [a for a in appointments or []
+                if a["status"] in ("Requested", "Scheduled") and datetime.fromisoformat(a["date"]) > now]
     return {
-        "upcoming_appointments": None if enc_bundle is None else len(upcoming),
+        "upcoming_appointments": None if appointments is None else len(upcoming),
         "pending_results":       None if lab is None else lab["pending"],
-        "unpaid_bills":          0,
-        "total_due":             0.0,
-        "next_appointment": {
-            "date": (upcoming[0]["resource"].get("period") or {}).get("start"),
-            "type": (upcoming[0]["resource"].get("type") or [{}])[0].get("text"),
-        } if upcoming else None,
+        "next_appointment":      {k: upcoming[0][k] for k in ("date", "service")} if upcoming else None,
     }

@@ -339,13 +339,13 @@ profiles)
 |---|---|---|---|
 | S9.1 | `GET /` (landing) | HTML contains `/patient-portal/` href + `Patient Portal` label | Card missing |
 | S9.2 | `GET /patient-portal/` | 200 + `Patient Portal` title + `login-wrap` / `portal-wrap` shell | SPA broken |
-| S9.3 | `GET /patient-portal/api/health` | `{status:"ok", service:"patient-portal", active_sessions:int, appointment_requests:int}` | Wrong shape |
+| S9.3 | `GET /patient-portal/api/health` | `{status:"ok", service:"patient-portal", active_sessions:int}` | Wrong shape |
 | S9.4 | `POST /patient-portal/api/auth/login` with `{}` / `{mrn}` only / `{birthdate}` only | All 400 | 401 / 5xx |
 | S9.5 | `POST /patient-portal/api/auth/login` `{mrn:"DOES-NOT-EXIST-E2E-<random>", birthdate:"1900-01-01"}` | 401 (clean lookup) **or** 503 (OpenMRS unreachable) — both fail-closed | 200 (would mean blank login succeeds) |
 | S9.6 | `GET /patient-portal/api/me` (no Bearer) | 401 + `WWW-Authenticate: Bearer` | 200 (fail-open — **critical**) |
 | S9.7 | `GET /patient-portal/api/auth/validate` (no Bearer) | 401 | 200 / 5xx |
 | S9.8 | `POST /patient-portal/api/auth/logout` with `{}` then `{token:"not-a-real-session"}` | Both 200 + `{status:"ok"}` (idempotent) | 5xx |
-| S9.9 | Full session of a patient created in OpenMRS: `login` → `GET /api/me`, `/appointments`, `/diagnoses`, `/allergies` → `logout` → `GET /api/me` | 200 with the patient's MRN / 200 for each section / 200 / 401 | 503 on a section (OpenMRS refuses the portal, DEF-042) or a session that survives the logout |
+| S9.9 | Full session of a patient created in OpenMRS: `login` → `GET /api/me`, `/appointments`, `/diagnoses`, `/allergies` → give an appointment in OpenMRS, read `/appointments` and `/summary` → `logout` → `GET /api/me` | 200 with the patient's MRN / 200 for each section / that appointment only, with its date and its service / 200 / 401 | 503 on a section (OpenMRS refuses the portal, DEF-042), an appointment that is missing (DEF-110) or a session that survives the logout |
 | S9.10 | `POST /patient-portal/api/auth/login` 6 times with a wrong birth date for one MRN | 5 × 401 then 429 + `Retry-After`; self-skips on 503 (OpenMRS unreachable) | 6 × 401 (birth date can be guessed) |
 | S9.11 | Create two patients in OpenMRS, wait for the hub to send them to OpenELIS, give the first a final lab report (FHIR store) and a corrected imaging report (RIS), sign both in and read `/api/me/results` and `/api/me/imaging` | The first sees the lab report, and the imaging report with its addendum; the second sees two empty lists; the hub audit has a `context_read` row for each source | 503 (on an existing site: role `patient-context` missing, DEF-043) or a record shown to the other patient (**critical**) |
 

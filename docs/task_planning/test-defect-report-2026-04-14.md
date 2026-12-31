@@ -2563,6 +2563,24 @@ that OpenMRS keeps. The button is gone: the patients come with the orders of Ope
 
 ---
 
+### DEF-110 — The patient portal says things that are not true  *(FIXED 2026-12-31)*
+
+**Affected:** `services/patient-portal/`, `services/integration-hub/app/routers/context.py`
+**Symptom:**
+- A patient asks for an appointment and reads "we'll be in touch shortly". The request stays in the database of the
+  portal: no page and no route shows it to the staff.
+- "Upcoming Appointments" always says "could not load": OpenMRS refuses the filter `status=planned`. "My Appointments"
+  lists the records of past visits, not appointments.
+- "Outstanding Balance $0.00", and "No billing records found", for everybody: nothing reads the bills.
+**Fix:** the appointments come from the appointment book of OpenMRS, through the hub (`GET
+/api/context/patients/{id}/appointments`, one audit row for each read), without the comments of the staff. The form
+of the requests and everything about bills are gone. The page says to call the hospital.
+**On an existing site:** the requests already sent are kept. The [upgrade guide](../upgrading-to-0.8.md) says how to
+read them: these patients are waiting for a call.
+**Tests:** `test_patient_context.py`, `test_main.py` and `test_upstream_failures.py` of the portal; e2e S9.9.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

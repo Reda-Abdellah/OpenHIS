@@ -114,7 +114,7 @@ def test_only_the_attacked_mrn_is_blocked(client, openmrs):
     _block(client)
     assert _login(client, "MRN-002", RIGHT).status_code == 200
     # The victim's open session keeps working.
-    assert client.get("/api/me/appointments/requests",
+    assert client.get("/api/auth/validate",
                       headers={"Authorization": f"Bearer {before}"}).status_code == 200
 
 
