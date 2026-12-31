@@ -11,7 +11,7 @@ retried on its own ("lab-values"): the site may have to complete its dictionary.
 """
 import httpx
 
-from app import delivery
+from app import delivery, filing
 from app.concepts import Refused, find_concept
 from app.config import is_deployed
 from app.db import report_ids
@@ -61,7 +61,7 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
               "result": [{"reference": f"Observation/{v}"} for v in values]}
     if not known:
         try:
-            known = await openmrs.post_resource(report)
+            known = await filing.lab_report(report)
         except httpx.HTTPStatusError as exc:
             # Often one cause for both: no concept has this code.
             raise RuntimeError("; ".join(filter(None, (
@@ -163,7 +163,7 @@ async def _file_value(o: dict, subject: dict, status: str) -> str:
         measured = unit and any(c.isdigit() for c in text)
         value = {"valueString": f"{text} {unit}" if measured else text}
     try:
-        filed = await openmrs.post_resource({
+        filed = await filing.observation({
             "resourceType": "Observation", "status": status,
             # A coding without system is an OpenMRS concept UUID.
             "code": {"coding": [{"code": concept["uuid"]}, *o["code"]["coding"]], "text": name},

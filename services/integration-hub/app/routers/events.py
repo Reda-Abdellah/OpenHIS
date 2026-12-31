@@ -30,7 +30,7 @@ from app.translators.diagnostic_report import (
     shorten_conclusion, to_fhir_conclusion_text, to_fhir_diagnostic_report_radiology)
 from app.translators.imaging_study import to_fhir_imaging_study
 from app.translators.observation import to_fhir_observation_from_ai
-from app import bus, delivery
+from app import bus, delivery, filing
 from app.db import audit, report_ids, retry_queue
 from app.delivery import Route
 
@@ -123,7 +123,7 @@ async def _file_conclusion_text(ris_id: str, dr: dict) -> str:
     place of the one of a previous version. Returns its OpenMRS id."""
     key = f"{ris_id}/text"
     previous = await report_ids.get(key)
-    text_id = await openmrs.post_resource(to_fhir_conclusion_text(dr))
+    text_id = await filing.observation(to_fhir_conclusion_text(dr))
     if previous:
         await openmrs.delete_resource("Observation", previous)
     await report_ids.put(key, text_id)
@@ -253,7 +253,7 @@ async def _push_ai_result(payload: dict) -> str:
             observation = to_fhir_observation_from_ai(job, patient_uuid)
         except ValueError as exc:
             raise delivery.NotSupported(str(exc)) from exc
-        filed = await openmrs.post_resource(observation)
+        filed = await filing.observation(observation)
         await report_ids.put(key, filed)
     return filed
 
