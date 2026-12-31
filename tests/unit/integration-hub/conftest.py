@@ -64,6 +64,8 @@ def keycloak():
 PATIENT = {"resourceType": "Patient", "id": "PAT-1", "identifier": [{"value": "MRN-1"}],
            "name": [{"family": "A", "given": ["B"]}]}
 LINK    = "http://openelis-global.org/pat_stNumber"
+GUID    = "http://openelis-global.org/pat_guid"
+NUMBER  = "http://openelis-global.org/pat_subjectNumber"
 # As OpenELIS writes it: `subject` is its own id of the patient.
 RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
            "code": {"coding": [{"system": "http://loinc.org", "code": "718-7"}]},
@@ -82,6 +84,15 @@ class World:
         self.writes: list[str] = []
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
+        self.registry: list[dict] = []         # all of them, read a page at a time
+        self.page_size = 100
+        self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
+        self.partners: dict[int, dict] = {}    # of Odoo
+        self.laboratory: dict[str, dict] = {}  # what only the pages of OpenELIS know
+        self.locale = "fr-FR"
+        self.page_refuses = False              # OpenELIS answers 200 all the same
+        self.not_in_store: set[str] = set()    # patients that OpenELIS alone has (DEF-115)
+        self.store_forgets = False             # the next ones will be so
         # What OpenELIS copies to its store. RESULT is about this one, PAT-9.
         self.closed: list[str] = []            # sessions ended: "app:username"
         self.oe_patients: list[dict] = [
@@ -121,6 +132,9 @@ class World:
         router.route(host="openmrs-hub-test").mock(side_effect=self._openmrs)
         router.route(host="openelis-hub-test").mock(side_effect=self._openelis)
         router.route(host="oe-fhir-store").mock(side_effect=self._store)
+        router.get(url__regex=r"/api/crossref\?system=openmrs$").mock(
+            side_effect=lambda _: httpx.Response(503) if self.mpi_links is None
+            else httpx.Response(200, json=self.mpi_links))
 
     def _bundle(self, *resources):
         return httpx.Response(200, json={"entry": [{"resource": r} for r in resources]})
@@ -225,6 +239,11 @@ class World:
         if req.method == "GET":
             if not self.up["openmrs_read"] and kind in ("Patient", "ServiceRequest"):    # the polls
                 return httpx.Response(503)
+            if kind == "Patient" and "_getpagesoffset" in req.url.params:
+                start, count = (int(req.url.params[k]) for k in ("_getpagesoffset", "_count"))
+                return httpx.Response(200, json={"total": len(self.registry), "entry": [
+                    {"resource": p} for p in self.registry[
+                        start:start + min(count, self.page_size)]]})
             if kind == "Patient":
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
             if kind in ("ServiceRequest", "R4"):
@@ -321,16 +340,76 @@ class World:
                 {"localization": {"english": "A test without a code"}, "uom": "g/l"},
                 *({"loinc": code, "localization": {"english": name}, "uom": unit}
                   for code, name, unit in self.catalog)]})
-        if req.method == "GET":
-            return self._bundle()
         kind = req.url.path.split("/")[-1]
+        if "/rest/" in req.url.path:
+            return self._page(req, kind)
+        if req.method == "GET":
+            one = [p for p in self.oe_patients if p["id"] == kind]
+            # Its store alone says that a record was merged into another one.
+            return httpx.Response(200, json={k: v for k, v in one[0].items() if k != "active"}) \
+                if one else self._bundle()
+        if req.method == "PUT":
+            self.writes.append("openelis:put")
+            body = json.loads(req.content)
+            assert body["gender"] == "unknown", "it erases what the laboratory knows"
+            next(p for p in self.oe_patients if p["id"] == kind).update(body)
+            if not self.store_forgets:
+                self.not_in_store.discard(kind)
+            return httpx.Response(200, json=body)
         if kind != "Patient":
             return httpx.Response(404)     # its FHIR servlet takes nothing else
         self.writes.append(f"openelis:{kind}")
         patient = {**json.loads(req.content), "id": f"oe-{len(self.oe_patients)}",
                    "meta": {"versionId": "1"}}
+        patient["identifier"].append({"system": GUID, "value": patient["id"]})
         self.oe_patients.append(patient)
+        if self.store_forgets:
+            self.not_in_store.add(patient["id"])
         return httpx.Response(201, json=patient)
+
+    def _page(self, req, name):
+        """The patient page of OpenELIS: a form with everything it knows, which it
+        saves as a whole. It writes dates in the order of the site."""
+        order = "%m/%d/%Y" if self.locale == "en-US" else "%d/%m/%Y"
+        if name == "configuration-properties":
+            return httpx.Response(200, json={"DEFAULT_DATE_LOCALE": self.locale})
+        if name in ("patient-search", "patient-search-results"):
+            [(field, wanted)] = req.url.params.items()
+            field = {"STNumber": "stNumber"}.get(field, field)
+            rows = [{"patientID": p["id"], "lastName": p.get("name", [{}])[0].get("family"),
+                     "firstName": " ".join(p.get("name", [{}])[0].get("given", [])),
+                     **{f: next((i["value"] for i in p["identifier"] if i.get("system") == system), None)
+                        for f, system in (("guid", GUID), ("stNumber", LINK), ("subjectNumber", NUMBER))}}
+                    for p in self.oe_patients]
+            found = sorted((r for r in rows if wanted in (r[field] or "")),
+                           key=lambda r: r["lastName"] or "")
+            return httpx.Response(200, json=[{k: v for k, v in r.items() if v} for r in found]
+                                  if name == "patient-search" else {"patientSearchResults": found[:100]})
+        form = json.loads(req.content) if req.method == "POST" else {}
+        [patient] = [p for p in self.oe_patients
+                     if p["id"] == (form.get("patientPK") or req.url.params["patientID"])]
+        if name == "patient-details":
+            [who] = patient["name"]
+            return httpx.Response(200, json={
+                "patientPK": patient["id"], "firstName": " ".join(who["given"]),
+                "lastName": who["family"],
+                "gender": {"female": "F", "male": "M"}.get(patient.get("gender")),
+                "birthDateForDisplay": datetime.fromisoformat(patient["birthDate"]).strftime(order)
+                if "birthDate" in patient else "", **self.laboratory.get(patient["id"], {})})
+        assert name == "PatientManagement"
+        self.writes.append("openelis:page")
+        if form["gender"] not in ("F", "M"):
+            return httpx.Response(500, text="Check server logs")
+        if not self.page_refuses:
+            if not self.store_forgets:
+                self.not_in_store.discard(patient["id"])
+            self.laboratory[patient["id"]] = {k: v for k, v in form.items() if k == "mothersName"}
+            patient["name"] = [{"family": form["lastName"], "given": [form["firstName"]]}]
+            patient["gender"] = {"F": "female", "M": "male"}[form["gender"]]
+            if form["birthDateForDisplay"]:
+                patient["birthDate"] = datetime.strptime(
+                    form["birthDateForDisplay"], order).replace(tzinfo=timezone.utc).date().isoformat()
+        return httpx.Response(200)
 
     def _store(self, req):
         *_, parent, kind = req.url.path.split("/")
@@ -375,12 +454,15 @@ class World:
             return self._bundle(*(t for t in self.tasks.values()
                                   if t["status"] == req.url.params["status"]
                                   and t["owner"]["reference"] == req.url.params["owner"]))
+        stored = [p for p in self.oe_patients if p["id"] not in self.not_in_store]
         if parent == "Patient":
-            one = [p for p in self.oe_patients if p["id"] == kind]
+            one = [p for p in stored if p["id"] == kind]
             return httpx.Response(200, json=one[0]) if one else httpx.Response(404)
+        if kind == "Patient" and "_id" in req.url.params:
+            return self._bundle(*(p for p in stored if p["id"] == req.url.params["_id"]))
         if kind == "Patient":
             system, value = req.url.params["identifier"].split("|")
-            return self._bundle(*(p for p in self.oe_patients
+            return self._bundle(*(p for p in stored
                                   if {"system": system, "value": value} in p["identifier"]))
         if kind == "DiagnosticReport" and "_id" in req.url.params:
             assert set(req.url.params.get_list("_include")) == {
@@ -400,11 +482,18 @@ class World:
             raise ConnectionRefusedError("odoo refused")
         return 2
 
-    def execute_kw(self, _db, _uid, _pw, model, method, *_):
+    def execute_kw(self, _db, _uid, _pw, model, method, args):
         if method == "search":
-            return []
+            same = {"=": lambda a, b: a == b, "!=": lambda a, b: a != b}
+            return [i for i, p in self.partners.items()
+                    if all(same[op](p[field], value) for field, op, value in args[0])]
         self.writes.append(f"odoo:{model}")
-        return 7
+        if method == "write":
+            for i in args[0]:
+                self.partners[i] |= args[1]
+            return True
+        self.partners[len(self.partners) + 1] = args[0]
+        return len(self.partners)
 
 
 @pytest.fixture

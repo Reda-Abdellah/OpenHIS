@@ -78,11 +78,17 @@ async def put_message(message: str, kind: str, items: dict[str, dict],
 
 
 async def refresh(kind: str, resource_id: str, payload: dict) -> bool:
-    """True if the item is already in the queue, now with this newer payload."""
+    """True if the item is already in the queue, now with this newer payload. One that
+    was given up gets a new round of attempts if the payload has changed: someone may
+    have corrected what was wrong."""
+    new = json.dumps(payload)
     async with _connect() as db:
+        await db.execute(
+            "UPDATE retry_queue SET attempts=1, next_retry_at=0 WHERE kind=? AND resource_id=?"
+            " AND next_retry_at IS NULL AND payload<>?", (kind, resource_id, new))
         cur = await db.execute(
             "UPDATE retry_queue SET payload=? WHERE kind=? AND resource_id=?",
-            (json.dumps(payload), kind, resource_id),
+            (new, kind, resource_id),
         )
         return cur.rowcount > 0
 
@@ -92,15 +98,24 @@ async def remove(entry: int) -> None:
         await db.execute("DELETE FROM retry_queue WHERE entry=?", (entry,))
 
 
-async def due(now: float) -> list[tuple[str, str, dict, int, int]]:
-    """(kind, resource_id, payload, attempts, entry) of the items to try now."""
+async def due(now: float) -> list[int]:
+    """Entry ids of the items to try now."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "SELECT entry FROM retry_queue WHERE next_retry_at <= ? ORDER BY next_retry_at",
+            (now,),
+        )
+        return [entry for entry, in await cur.fetchall()]
+
+
+async def get(entry: int) -> tuple[str, str, dict, int, int] | None:
+    """(kind, resource_id, payload, attempts, entry), None if it is done meanwhile."""
     async with _connect() as db:
         cur = await db.execute(
             "SELECT kind, resource_id, payload, attempts, entry FROM retry_queue"
-            " WHERE next_retry_at <= ? ORDER BY next_retry_at",
-            (now,),
-        )
-        return [(k, rid, json.loads(p), n, e) for k, rid, p, n, e in await cur.fetchall()]
+            " WHERE entry=?", (entry,))
+        row = await cur.fetchone()
+    return (*row[:2], json.loads(row[2]), *row[3:]) if row else None
 
 
 async def depth() -> int:

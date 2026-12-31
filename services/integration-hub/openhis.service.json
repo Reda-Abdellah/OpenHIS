@@ -8,6 +8,7 @@
   "bus": {
     "publishes": [
       "patient.registered",
+      "patient.corrected",
       "lab_order.routed",
       "imaging_order.routed",
       "imaging_order.stopped",

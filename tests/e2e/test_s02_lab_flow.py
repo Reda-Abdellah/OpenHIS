@@ -11,7 +11,10 @@ Covers:
   ✅ S2.5 — an order placed in OpenMRS is an incoming order of OpenELIS
   ✅ S2.6 — DiagnosticReport flow OpenELIS → OpenMRS
   ✅ S2.7 — the laboratory enters the order of S2.5, its result reaches OpenMRS,
-            then the corrected one; both leave by HL7 too if .env allows it
+            then the corrected one; both leave by HL7 too if .env allows it. Once
+            more with the FHIR store of OpenELIS stopped meanwhile
+  ✅ S2.8 — an order stopped in OpenMRS is taken back, or the hub says it was not
+  ✅ S2.9 — the laboratory completes the record of a patient, and nothing else changes
 """
 import json
 import re
@@ -19,12 +22,11 @@ import subprocess
 import threading
 import time
 import uuid
-from http.cookiejar import DefaultCookiePolicy
 
 import httpx
 import pytest
 
-from .conftest import PORTAL, env_secret
+from .conftest import PORTAL, env_secret, new_openmrs_patient, openmrs_orders
 
 
 pytestmark = pytest.mark.e2e
@@ -161,7 +163,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
     HAEMOGLOBIN = "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # LOINC 718-7
     CREATININE  = "790AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # in no active test of OpenELIS
     ECG         = "161157AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    imported: tuple[str, dict] | None = None                       # order of S2.5 and its patient
+    imported: list[tuple[str, dict]] = []                          # orders of S2.5 and their patients
 
     def test_s2_5_openmrs_to_openelis_service_request(
             self, hub_api, openmrs_patient, place_openmrs_order, openelis_store, openelis_orders):
@@ -169,6 +171,8 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         DEF-060: OpenELIS makes an incoming order from it, or the hub says it did not.
         """
         order = place_openmrs_order(self.HAEMOGLOBIN, urgency="STAT")
+        another = new_openmrs_patient()
+        second = openmrs_orders(another)(self.HAEMOGLOBIN, urgency="STAT")
         unknown = place_openmrs_order(self.CREATININE)
         ecg = place_openmrs_order(self.ECG)
         wait_for_audit(hub_api, order, resource_type="ServiceRequest",
@@ -191,15 +195,15 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
 
         # OpenELIS looks for new orders every two minutes.
         deadline, seen = time.monotonic() + 240, {}
-        while not {order, unknown} <= set(seen):
+        while not {order, second, unknown} <= set(seen):
             assert time.monotonic() < deadline, f"OpenELIS has imported only {set(seen)}"
             time.sleep(3)
-            seen = {o["externalOrderId"]: o for wanted in (order, unknown)
+            seen = {o["externalOrderId"]: o for wanted in (order, second, unknown)
                     for o in openelis_orders(wanted)}
         assert (seen[order]["status"], seen[order]["priority"]) == ("Entered", "STAT")
         assert seen[order]["testName"].startswith("HGB")
         assert seen[unknown]["status"] == "NonConforming"
-        type(self).imported = order, openmrs_patient
+        type(self).imported = [(order, openmrs_patient), (second, another)]
         wait_for_audit(hub_api, unknown, event_type="order_rejected", status="failed")
 
     def test_s2_6_openelis_to_openmrs_diagnostic_report(
@@ -235,34 +239,24 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert report["status"] == "final"
         assert self._values(openmrs_patient) == [(13.2, "g/dL")]
 
+    @pytest.mark.parametrize("store_stops", [False, True], ids=["normal", "store-down"])
     def test_s2_7_a_result_entered_in_openelis_reaches_openmrs(
-            self, hub_api, stack_secret, monkeypatch, hl7_receiver):
+            self, request, hub_api, openelis_pages, hl7_receiver, docker_available, store_stops):
         """DEF-083, DEF-084, DEF-085: a real result, not one written in the store as
         in S2.6. The laboratory then corrects it. It sees the hospital number of the
         patient (DEF-086). Another software of the site gets both values (DEF-059).
+        store_stops: from the entry to the validation, the FHIR store of OpenELIS is
+        stopped. The result was lost for good, without a message (DEF-115).
 
         These are the requests of the entry, result and validation pages of OpenELIS.
         Like its patient form, the entry leaves out the link to OpenMRS.
         """
-        if self.imported is None:
-            pytest.skip("OpenELIS did not import the order of S2.5")
-        order, patient = self.imported
-        # The pages keep their data in the session, and its cookie is "Secure".
-        monkeypatch.setattr(DefaultCookiePolicy, "return_ok_secure", lambda *_: True)
-        lab = httpx.Client(base_url=f"{PORTAL}/OpenELIS-Global/", timeout=60,
-                           headers={"X-CSRF-Token": "unused"},
-                           auth=(stack_secret("OPENELIS_USER", "admin"),
-                                 stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
-
-        def get(path: str, **params) -> httpx.Response:
-            r = lab.get(path, params=params)
-            assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
-            return r
-
-        def post(path: str, body: dict) -> None:
-            r = lab.post(path, json=body)
-            assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
-
+        if not self.imported:
+            pytest.skip("OpenELIS did not import the orders of S2.5")
+        if store_stops and not docker_available:
+            pytest.skip("docker CLI not usable without sudo")
+        order, patient = self.imported[store_stops]
+        get, post = openelis_pages
         filled = get("ajaxQueryXML", provider="LabOrderSearchProvider", orderNumber=order).text
         guid, sample, test = (re.search(p, filled)[1] for p in (
             "<guid>(.+?)<", "<sampleType><id>(.+?)<", "<test><id>(.+?)<"))
@@ -273,6 +267,9 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         number = re.search("<formfield>(.+?)<", get(
             "ajaxQueryXML", provider="SampleEntryGenerateScanProvider").text)[1]
         blank = get("rest/SamplePatientEntry").json()
+        if store_stops:
+            request.addfinalizer(lambda: self._store_container("start"))    # if this test fails
+            self._store_container("stop")
         post("rest/SamplePatientEntry", {
             "currentDate": blank["currentDate"], "rememberSiteAndRequester": False,
             "patientProperties": {**{k: v for k, v in form.items() if k.lower() != "stnumber"},
@@ -286,6 +283,8 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
                 "receivedDateForDisplay": blank["sampleOrderItems"]["receivedDateForDisplay"],
                 "referringSiteName": "E2E clinic", "providerLastName": "Provider",
                 "providerFirstName": "Unknown"}})
+        saved = get("rest/patient-details", patientID=found["patientID"]).json()
+        assert saved["birthDateForDisplay"] == "05/03/1985"     # DEF-114: the entry saves the patient
 
         def type_and_validate(value: str) -> None:
             # By patient: a search by number leaves out a result already validated.
@@ -303,7 +302,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
             post("rest/AccessionValidation", {**page, "resultList": [{**row, "isAccepted": True}]})
 
         def report_with(value: float) -> dict:
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + (240 if store_stops else 90)
             while self._values(patient) != [(value, "g/dL")] and time.monotonic() < deadline:
                 hub_api.post("/atomfeed/trigger")
                 time.sleep(5)
@@ -327,6 +326,9 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
             assert values == [*expected]
 
         type_and_validate("7.9")
+        if store_stops:
+            time.sleep(20)      # OpenELIS has answered, and tries to write in its store
+            self._store_container("start")
         report = report_with(7.9)
         assert report["status"] == "final"
         assert "718-7" in [c["code"] for c in report["code"]["coding"]]
@@ -354,6 +356,53 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         task = httpx.get(f"{openelis_store}/Task/{order}", timeout=15,
                          headers={"Cache-Control": "no-cache"}).json()
         assert said == ({"order_stopped"} if task["status"] == "cancelled" else {"order_not_stopped"})
+
+    def test_s2_9_the_laboratory_completes_a_patient(
+            self, hub_api, openmrs_patient, openelis_pages, openelis_store):
+        """DEF-113: the person to contact took the place of the patient.
+        DEF-114: the birth date had its day and its month exchanged each time.
+
+        This is what the patient page of OpenELIS sends.
+        """
+        get, post = openelis_pages
+        deadline, found = time.monotonic() + 90, []
+        while not found:
+            assert time.monotonic() < deadline, "the patient is not in OpenELIS"
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(3)
+            found = get("rest/patient-search-results",
+                        subjectNumber=openmrs_patient["mrn"]).json()["patientSearchResults"]
+
+        def shown() -> dict:
+            return get("rest/patient-details", patientID=found[0]["patientID"]).json()
+
+        def named(who: dict) -> tuple:
+            return who.get("firstName"), who.get("lastName")
+
+        form = shown()
+        assert (named(form), form["birthDateForDisplay"]) == (("Endtoend", "Probe"), "05/03/1985")
+        form["patientContact"]["person"] |= {"firstName": "Mother", "lastName": "Contact"}
+        post("rest/PatientManagement", form)
+        post("rest/PatientManagement", shown() | {"occupation": "Nurse"})
+
+        form = shown()
+        assert (named(form), form["birthDateForDisplay"]) == (("Endtoend", "Probe"), "05/03/1985")
+        assert named(form["patientContact"]["person"]) == ("Mother", "Contact")
+        assert form["occupation"] == "Nurse"
+
+        post("rest/PatientManagement", form | {"lastName": "Corrected"})
+        assert named(shown()) == ("Endtoend", "Corrected")
+        [stored] = httpx.get(f"{openelis_store}/Patient", timeout=15, params={
+            "identifier": openmrs_patient["uuid"]}, headers={"Cache-Control": "no-cache"}
+            ).json()["entry"]
+        assert (stored["resource"]["name"][0]["family"], stored["resource"]["birthDate"]) == (
+            "Corrected", "1985-03-05")
+
+    def _store_container(self, action: str) -> None:
+        [name] = subprocess.run(
+            ["docker", "ps", "-a", "--filter", "label=com.docker.compose.service=oe-fhir-store",
+             "--format", "{{.Names}}"], capture_output=True, text=True, timeout=15).stdout.split()
+        subprocess.run(["docker", action, name], check=True, capture_output=True, timeout=60)
 
     def _in_openmrs(self, patient: dict, rtype: str) -> list[dict]:
         r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/{rtype}", timeout=30,

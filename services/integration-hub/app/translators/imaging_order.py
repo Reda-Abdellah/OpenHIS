@@ -1,4 +1,4 @@
-from app.services import patient_mrn
+from app.services import full_name, patient_mrn
 
 _SEX = {"male": "M", "female": "F", "other": "O"}
 
@@ -14,7 +14,6 @@ def to_imaging_order_event(sr: dict, order: dict, patient: dict) -> dict:
     mrn = patient_mrn(patient)
     if not mrn:
         raise ValueError("the patient of this order has no MRN")
-    name = (patient.get("name") or [{}])[0]
     details = [
         order["clinicalHistory"],
         order["instructions"] and f"Instructions: {order['instructions']}",
@@ -23,7 +22,7 @@ def to_imaging_order_event(sr: dict, order: dict, patient: dict) -> dict:
     return {
         "omrs_id":        sr["id"],
         "mrn":            mrn,
-        "patient_name":   " ".join([*name.get("given", []), name.get("family", "")]).strip() or mrn,
+        "patient_name":   full_name(patient) or mrn,
         "birth_date":     patient.get("birthDate"),
         "sex":            _SEX.get(patient.get("gender"), "U"),
         "exam":           " - ".join(filter(None, [order["concept"]["display"], order["laterality"]])),

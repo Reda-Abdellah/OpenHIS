@@ -85,7 +85,13 @@ class TestHubPatientSync:
             hub_http.get(f"{OE_FHIR}/Patient").mock(
                 return_value=httpx.Response(200, json={"entry": []})
             )
+            hub_http.get(f"{OE}/OpenELIS-Global/rest/patient-search").mock(
+                return_value=httpx.Response(200, json=[])
+            )
             hub_http.post(f"{OE_FHIR}/Patient").mock(side_effect=capture_create)
+            # Its FHIR store has it a moment later (DEF-115)
+            hub_http.get("http://oe-fhir-store:8080/fhir/Patient", params={"_id": "oe-uuid-001"}
+                         ).mock(return_value=httpx.Response(200, json=FHIR_PATIENT_BUNDLE))
             hub_http.route().mock(return_value=httpx.Response(200, json={"entry": []}))
 
             # The test client returns once the background cycle is over.

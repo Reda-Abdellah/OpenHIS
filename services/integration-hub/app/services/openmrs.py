@@ -57,6 +57,19 @@ async def get_recent_patients(count: int = 100) -> list[dict]:
         return [e["resource"] for e in r.json().get("entry", [])]
 
 
+async def get_patients(start: int, count: int = 100) -> tuple[list[dict], int]:
+    """(one page of all the patients, where the next one starts: 0 after the last)."""
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.get(f"{_FHIR}/Patient", headers=hdrs,
+                        params={"_count": count, "_sort": "_id", "_getpagesoffset": start})
+        r.raise_for_status()
+        bundle = r.json()
+    patients = [e["resource"] for e in bundle.get("entry", [])]
+    following = start + len(patients)       # OpenMRS may be set up for smaller pages
+    return patients, following if patients and following < bundle.get("total", 0) else 0
+
+
 async def get_service_requests(since: float) -> list[dict]:
     """Return the orders recorded since then (epoch), whatever their status.
 

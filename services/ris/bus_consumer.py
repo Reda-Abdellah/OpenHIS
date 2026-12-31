@@ -60,6 +60,24 @@ async def _handle_order_stopped(event: dict) -> None:
     log.info("OpenMRS order %s stopped", event["omrs_id"])
 
 
+_SEX = {"male": "M", "female": "F", "other": "O"}      # as in the orders
+
+
+async def _handle_patient_corrected(event: dict) -> None:
+    """Someone corrected this patient in OpenMRS. Only those who have an order are here.
+    The bus may deliver out of order: an older correction changes nothing."""
+    born = event["birthdate"]
+    with get_db() as db:
+        changed = db.execute(
+            """UPDATE patients SET patient_name=?, sex=coalesce(?, sex), corrected_at=?,
+                      birth_date=CASE WHEN birth_date LIKE ? THEN birth_date ELSE ? END
+               WHERE mrn=? AND mrn<>'' AND coalesce(corrected_at, 0) <= ?""",
+            # OpenMRS may only know the year: less than what is here.
+            (event["full_name"] or event["mrn"], _SEX.get(event["sex"]), event["at"],
+             f"{born or ''}%", born, event["mrn"], event["at"])).rowcount
+    log.info("Patient %s of OpenMRS: %d corrected", event["omrs_id"], changed)
+
+
 async def consume_loop() -> None:
     """Main consumer loop — runs until the task is cancelled."""
     await BusConsumer(
@@ -67,5 +85,6 @@ async def consume_loop() -> None:
         group="ris",
         consumer="ris-1",
         handlers={"imaging_order.routed": _handle_imaging_order,
-                  "imaging_order.stopped": _handle_order_stopped},
+                  "imaging_order.stopped": _handle_order_stopped,
+                  "patient.corrected": _handle_patient_corrected},
     ).run()

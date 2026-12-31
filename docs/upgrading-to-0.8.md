@@ -73,6 +73,25 @@ Run every command in the folder of the platform, with its Python environment act
     python -c "import sqlite3; [print(*r, sep=' | ') for r in sqlite3.connect('/data/portal.db').execute('SELECT created_at, patient_mrn, department, preferred_date, reason FROM appointment_requests')]"
   ```
 
+- **Names, birth dates and sex.** Until 0.7, many birth dates are wrong in OpenELIS: the day and the month are exchanged
+  (2 January became 1 February). A patient could also take the name of the person to contact, and a correction made in
+  OpenMRS stayed there (DEF-111 to DEF-114). After the upgrade, the hub compares every patient, and gives OpenELIS, the
+  MPI, the RIS and Odoo what OpenMRS has. Count about one second for each patient. Its audit log has a row
+  `patient_corrected` for each patient changed in OpenELIS or in Odoo.
+  - **If your staff corrected a patient in one of these applications only, do it in OpenMRS too**, before the upgrade.
+    For a patient who is not in OpenMRS, do it in the MPI.
+  - The hub does not know the patients that the laboratory registered itself. Check the birth dates of those born from
+    the 1st to the 12th of a month: each change of the record exchanged the day and the month.
+  - A patient who had taken the name of the person to contact also has the telephone number and the e-mail of this
+    person: type them again in OpenELIS.
+  - The RIS and Odoo know a patient by the hospital number only. If a number went from one patient to another, the
+    audit log has `patient_number_reused`: look at the exams of both in the RIS, and give the second one another number.
+  - Results already printed may have the wrong birth date.
+- **Laboratory results that never reached OpenMRS** (DEF-115). Until 0.7, a result validated while a part of OpenELIS
+  was starting again stayed in OpenELIS, without any message. To send those of the past, sign in to OpenELIS as an
+  administrator, then open this address once in the same browser: `<address of the site>/OpenELIS-Global/OEToFhir?checkAll=true`.
+  The answer has `"batchFailure":0`. OpenMRS and the other software of the site get only the missing results. With years
+  of results, do it outside the busy hours.
 - **Exams stopped in OpenMRS before the upgrade** are still in the worklist of the RIS (DEF-108): cancel them there.
 - **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them
   (*Inventory → Products*).

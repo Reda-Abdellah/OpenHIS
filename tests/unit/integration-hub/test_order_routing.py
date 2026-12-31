@@ -231,10 +231,21 @@ def test_an_order_brings_its_patient_along(world, start):
     world.recent = []
     hub = start()
     hub.poll()
-    assert world.writes == ["openelis:Patient", "openmrs:Observation", "openmrs:DiagnosticReport"]
-    world.now += 20
-    hub.poll()
+    assert world.writes[:3] == ["openelis:Patient", "odoo:res.partner", "openelis:ServiceRequest"]
     assert world.stored["ORDER-1"]["subject"] == {"reference": "Patient/oe-1"}
+
+
+def test_an_order_for_a_patient_that_the_store_of_openelis_lost(world, start):
+    """DEF-115: the hub had sent the patient, and the order waited for ever."""
+    hub = start()
+    world.orders = []
+    hub.poll()
+    [patient] = [p for p in world.oe_patients if p["id"] == "oe-1"]
+    world.not_in_store = {patient["id"]}
+    world.add_order("ORDER-2", "Haemoglobin", loinc="718-7")
+    hub.poll()
+    assert world.stored["ORDER-2"]["subject"] == {"reference": "Patient/oe-1"}
+    assert len(world.oe_patients) == 2, "nobody is there twice"
 
 
 def test_routed_orders_are_counted_whenever_they_leave(world, start):

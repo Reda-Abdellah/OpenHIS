@@ -31,7 +31,7 @@ def test_every_system_gets_the_same_mrn(world, start, identifiers, mrn):
 
     def odoo(_db, _uid, _pw, _model, method, args, *_):
         if method == "search":
-            assert args == [[["ref", "=", mrn]]]
+            assert args[0][0] == ["ref", "=", mrn]
             return []
         # Odoo refuses the whole record for one field it does not have (DEF-065).
         assert set(args[0]) <= {"name", "ref", "is_company"}
@@ -41,5 +41,6 @@ def test_every_system_gets_the_same_mrn(world, start, identifiers, mrn):
     hub = start()
     hub.poll()
     sent = {topic: payload["mrn"] for topic, payload in hub.published if "mrn" in payload}
-    assert sent == {"patient.registered": mrn, "odoo.patient.synced": mrn}
+    assert sent == dict.fromkeys(
+        ["patient.registered", "odoo.patient.synced", "patient.corrected"], mrn)
     assert created == [mrn]
