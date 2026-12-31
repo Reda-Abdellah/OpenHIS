@@ -2412,6 +2412,23 @@ e2e S4.27.
 
 ---
 
+### DEF-104 — Odoo has the accounts and the data of its demonstration  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `infra/odoo/setup_oidc.py`; every version up to `v0.7.0-alpha`, with the `erp` profile
+**Symptom:** the public accounts of Odoo's demonstration, `demo` and `portal`, are open on every site. The first
+one reads and writes the contacts of the patients and the stock. The products of the demonstration are in the stock.
+**Root cause:** the script creates the database with `demo: "false"`, and Odoo takes any text for a yes.
+**Fix:** a new database has no demonstration data. On an existing site, `odoo-init` closes both accounts at the
+next start.
+**Limits:** the products, contacts and transfers of the demonstration stay on an existing site: nothing tells them
+from real ones that were changed since. Archive them in Odoo (*Inventory → Products*). A module of Odoo installed
+there later brings its demonstration data too.
+**On an existing site:** upgrade. Until then, archive the users `demo` and `portal` in Odoo (*Settings → Users*).
+**Tests:** `test_odoo_is_created_without_its_demonstration_data`,
+`test_odoo_has_the_inventory_and_no_public_sign_up`; e2e S4.28.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

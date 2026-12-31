@@ -527,6 +527,15 @@ def test_s4_27_the_public_master_password_of_odoo_opens_nothing():
     assert r.json()["error"]["data"]["name"] == "odoo.exceptions.AccessDenied"
 
 
+@pytest.mark.parametrize("name", ["demo", "portal", "admin"])
+def test_s4_28_no_account_of_odoo_has_a_public_password(name):
+    needs_route("/web/login")
+    r = httpx.post(f"{PORTAL}/odoo/jsonrpc", timeout=60, json={
+        "jsonrpc": "2.0", "method": "call",
+        "params": {"service": "common", "method": "login", "args": ["odoo", name, name]}})
+    assert r.json()["result"] is False
+
+
 # ── Headers that nginx adds ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("page", ["/", "/admin/", "/patient-portal/", "/openmrs/spa/", "/ohif/",
