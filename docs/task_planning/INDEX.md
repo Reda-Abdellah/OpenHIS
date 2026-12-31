@@ -27,7 +27,6 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
-| ST-05 | Full backup and restore on an empty machine, every profile | EP-06 | P1 | ST-03 |
 | ST-07 | Close what is left of the remediation plan | EP-06 | P2 | — |
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile | EP-06 | P1 | ST-02…ST-07 |
 | ST-09 | Run of several hours, every profile | EP-06 | P1 | ST-02…ST-07 |
@@ -72,6 +71,7 @@
 | ST-04 | Power cut with work in progress: nothing accepted is lost (DEF-092 to DEF-095) | EP-06 | 2026-12-31 | `fix/power-cut` |
 | ST-06 | Fixed versions of the Python libraries, without known vulnerability; python-jose replaced; weekly check | EP-06 | 2026-12-31 | `fix/python-versions` |
 | ST-11 | Keycloak 26 instead of 24, which gets no security fix any more | EP-06 | 2026-12-31 | `feat/keycloak-26` |
+| ST-05 | Full backup, empty machine, restore, every profile (DEF-097, DEF-098) | EP-06 | 2026-12-31 | `fix/restore-empty-machine` |
 
 ---
 
@@ -173,6 +173,8 @@
 | DEF-094 | An analysis of the AI controller that a restart interrupts stays "running" for ever | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
 | DEF-095 | An image that arrives while the hub or the AI controller is down is never announced | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
 | DEF-096 | A series of several images is analysed as soon as its first image arrives | `FIXED 2026-12-31 — validated on a local stack` | `fix/whole-series` |
+| DEF-097 | A backup is not enough to have the site back on another machine | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
+| DEF-098 | A site without any module starts all of them | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

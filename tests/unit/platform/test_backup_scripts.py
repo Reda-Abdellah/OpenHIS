@@ -321,7 +321,10 @@ FIXTURE_ARTIFACTS: dict[str, bytes] = {
     "db/openelis/clinlims.dump": b"PGDMP-clinlims",
     "db/odoo/odoo.dump": b"PGDMP-odoo",
     "db/openmrs/openmrs.sql": b"-- mysqldump",
+    "config/.env": b"OPENHIS_PROFILES=emr\nPOSTGRES_PASSWORD=of-the-site\nAUDIT_RETENTION_DAYS=0\n",
+    "config/tls.key": b"key",
 }
+SITE_ENV = FIXTURE_ARTIFACTS["config/.env"].decode()
 
 # Each artifact must produce at least one restore command containing this token.
 ARTIFACT_EXPECTED_TOKEN = {
@@ -333,6 +336,7 @@ ARTIFACT_EXPECTED_TOKEN = {
     "db/openelis/clinlims.dump": "clinlims.dump",
     "db/odoo/odoo.dump": "odoo.dump",
     "db/openmrs/openmrs.sql": "openmrs.sql",
+    "config/.env": "install -m 600",
 }
 
 
@@ -353,7 +357,7 @@ def _make_fixture_backup(root: Path) -> Path:
 
 def test_restore_dry_run_plans_one_command_per_artifact(tmp_path: Path) -> None:
     backup_dir = _make_fixture_backup(tmp_path)
-    proc = _run_script(RESTORE_SH, "--dry-run", "--all-profiles", str(backup_dir))
+    proc = _run_script(RESTORE_SH, "--dry-run", "--all-profiles", "--backup-env", str(backup_dir))
     plan = proc.stdout + proc.stderr
     assert proc.returncode == 0, f"restore.sh --dry-run failed:\n{plan}"
     assert "Checksums OK" in plan
@@ -366,10 +370,10 @@ def test_restore_dry_run_plans_one_command_per_artifact(tmp_path: Path) -> None:
 
     # DBs restored only after their containers pass healthchecks.
     assert "--wait" in plan
-    # Symmetric semantics from the spec:
-    assert "pg_restore --clean --if-exists" in plan.replace("\\", "")
-    assert "dropdb" in plan and "createdb" in plan  # odoo drop + recreate
-    assert "mysql" in plan
+    # Nothing of the databases that were there stays, their passwords included.
+    drop = next(ln for ln in command_lines if "volume rm" in ln)
+    assert all(f"openhis_{vol}" in drop for vol in _database_volumes())
+    assert plan.index(" down") < plan.index(drop) < plan.index("--wait") < plan.index("orthanc.dump")
     # redis-data is restored while the stack is down, before `up -d`.
     assert plan.index("openhis_redis-data:") < plan.rindex("up -d")
 
@@ -410,3 +414,120 @@ esac
     assert proc.returncode == 0, proc.stderr
     assert "skipping realm export" not in proc.stderr + proc.stdout
     assert (tmp_path / "exported").exists() and (tmp_path / "down").exists()
+
+
+# ── A new machine (ST-05) ────────────────────────────────────────────────────
+
+class Machine:
+    """A copy of the repository, with a `docker` and a `python` that only write down their calls."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.calls = root / "openhis", root / "calls"
+        for folder in ("scripts", "compose"):
+            shutil.copytree(REPO_ROOT / folder, self.root / folder, symlinks=True)
+        (root / "bin").mkdir()
+        self.calls.touch()
+        self.fail_on("nothing")
+        self.backup = _make_fixture_backup(root)
+
+    def fail_on(self, word: str) -> None:
+        for name in ("docker", "python"):
+            tool = self.root.parent / "bin" / name
+            tool.write_text(f"""#!/bin/sh
+echo "{name} $*" >> "{self.calls}"
+case "$*" in *"{word}"*) exit 1 ;; esac
+""")
+            tool.chmod(0o755)
+
+    def restore(self, *args: str) -> subprocess.CompletedProcess:
+        env = {k: v for k, v in os.environ.items() if k != "OPENHIS_PROFILES"}
+        return subprocess.run(
+            ["bash", str(self.root / "scripts" / "restore.sh"), "--yes", *args, str(self.backup)],
+            capture_output=True, text=True, timeout=60,
+            env={**env, "PATH": f"{self.root.parent / 'bin'}:{os.environ['PATH']}"})
+
+
+@pytest.fixture
+def machine(tmp_path: Path) -> Machine:
+    return Machine(tmp_path)
+
+
+def test_a_backup_has_the_settings_of_the_site(hot_plan: str, cold_plan: str) -> None:
+    for plan in (hot_plan, cold_plan):
+        for file in (".env", "infra/ssl/tls.crt", "infra/ssl/tls.key"):
+            assert f"+ cp {file} " in plan
+
+
+def test_a_new_machine_gets_the_settings_of_the_backup(machine: Machine) -> None:
+    proc = machine.restore()
+    assert proc.returncode == 0, proc.stderr
+    env = machine.root / ".env"
+    assert env.read_text() == SITE_ENV and env.stat().st_mode & 0o777 == 0o600
+    assert (machine.root / "infra/ssl/tls.key").read_text() == "key"
+    calls = machine.calls.read_text()
+    assert calls.index("opm.py render-infra") < calls.index("opm.py nginx") < calls.index("docker ")
+    assert "profiles/emr.yml" in calls and "profiles/erp.yml" not in calls
+
+
+def test_other_passwords_are_a_question(machine: Machine) -> None:
+    """`opm init` was run on the new machine, as the quickstart says."""
+    env = machine.root / ".env"
+    env.write_text(SITE_ENV.replace("of-the-site", "new"))
+    proc = machine.restore()
+    assert proc.returncode != 0 and "POSTGRES_PASSWORD" in proc.stderr
+    assert "of-the-site" not in proc.stdout + proc.stderr
+    assert machine.calls.read_text() == "" and "new" in env.read_text()
+
+    for _ in range(2):   # the second time, .env is already the one of the backup
+        assert machine.restore("--backup-env").returncode == 0
+        assert env.read_text() == SITE_ENV
+        assert "new" in (machine.root / ".env.before-restore.backup").read_text()
+
+
+def test_another_setting_is_not_a_question(machine: Machine) -> None:
+    env = machine.root / ".env"
+    env.write_text(SITE_ENV.replace("DAYS=0", "DAYS=365"))
+    assert machine.restore().returncode == 0
+    assert "DAYS=365" in env.read_text()
+
+
+def test_the_configuration_files_are_made_at_the_next_try(machine: Machine) -> None:
+    machine.fail_on("render-infra")
+    proc = machine.restore()
+    assert proc.returncode != 0 and "Nothing is restored" in proc.stderr
+    assert "docker" not in machine.calls.read_text()
+    machine.fail_on("nothing")
+    assert machine.restore().returncode == 0
+    assert machine.calls.read_text().count("render-infra") == 2
+
+
+def test_an_old_backup_needs_the_env_of_the_site(machine: Machine) -> None:
+    shutil.rmtree(machine.backup / "config")
+    sums = machine.backup / "SHA256SUMS"
+    sums.write_text("".join(ln for ln in sums.read_text().splitlines(True) if "config/" not in ln))
+    proc = machine.restore()
+    assert proc.returncode != 0 and "no .env" in proc.stderr
+    assert machine.calls.read_text() == ""
+
+
+@pytest.mark.parametrize("word, name", [("template1", "orthanc.dump"), ("mysql -u root openmrs", "openmrs.sql")])
+def test_nobody_works_on_half_of_the_data(machine: Machine, word: str, name: str) -> None:
+    machine.fail_on(word)
+    proc = machine.restore()
+    assert proc.returncode != 0 and name in proc.stderr
+    assert "Restore complete" not in proc.stdout
+    assert not machine.calls.read_text().rstrip().endswith("up -d")
+
+
+@pytest.mark.parametrize("line, files", [
+    ("OPENHIS_PROFILES=", 0), ("OPENHIS_PROFILES=emr,erp", 2), ("OTHER=1", 5)])
+def test_no_profile_is_not_every_profile(machine: Machine, line: str, files: int) -> None:
+    """DEF-098: `opm init` writes an empty line for a site with `base` alone."""
+    shutil.copy(REPO_ROOT / "Makefile", machine.root)
+    (machine.root / ".env").write_text(line + "\n")
+    env = {k: v for k, v in os.environ.items() if k != "OPENHIS_PROFILES"}
+    for command in (["make", "-n", "ps"], ["bash", "scripts/backup.sh", "--dry-run"]):
+        proc = subprocess.run(command, capture_output=True, text=True, cwd=machine.root, env=env, timeout=60)
+        assert proc.returncode == 0, proc.stderr
+        composed = next(ln for ln in proc.stdout.splitlines() if "docker compose" in ln)
+        assert composed.count("compose/profiles/") == files, composed

@@ -332,8 +332,11 @@ def test_analytics_reads_the_clinical_systems_through_the_hub_only():
     env = _profile_service("analytics", "analytics")["environment"]
     assert env["INTEGRATION_HUB_URL"] == "http://integration-hub:8012"
     assert not {"OPENMRS_URL", "OPENELIS_URL"} & env.keys()
-    # Both must agree on which modules this deployment runs.
-    assert env["OPENHIS_PROFILES"] == _base_service("integration-hub")["environment"]["OPENHIS_PROFILES"]
+    # All must agree with the Makefile on which modules this deployment runs: `:-` would
+    # replace the empty value of a site with `base` alone.
+    for name in ("integration-hub", "admin"):
+        assert env["OPENHIS_PROFILES"] == _base_service(name)["environment"]["OPENHIS_PROFILES"]
+    assert env["OPENHIS_PROFILES"] == "${OPENHIS_PROFILES-emr,laboratory,erp,imaging,analytics}"
 
 
 def test_staff_pages_send_the_keycloak_token():
