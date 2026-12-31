@@ -86,6 +86,37 @@ def test_an_unusable_event_is_kept_for_the_dead_letter_queue(client, bus):
     assert len(client.get("/api/patients").json()) == 1
 
 
+def stopped(**order):
+    return "imaging_order.stopped", {"omrs_id": ORDER["omrs_id"], **order}
+
+
+def test_an_exam_stopped_in_openmrs_is_not_to_be_done(client, bus):
+    """DEF-108. A change is a stopped order and a new one."""
+    bus(("imaging_order.routed", {**ORDER, "priority": "ROUTINE"}))
+    assert bus(stopped(), stopped(), ("imaging_order.routed", {**ORDER, "omrs_id": "new"})) == 0
+    assert [(o["openmrs_order_id"], o["priority"], o["status"]) for o in
+            client.get("/api/worklist").json()] == [
+        ("new", "STAT", "PENDING"), (ORDER["omrs_id"], "ROUTINE", "CANCELLED")]
+
+
+@pytest.mark.parametrize("done", ["COMPLETED", "report"])
+def test_an_exam_already_done_stays_when_its_order_is_stopped(client, bus, done):
+    bus(("imaging_order.routed", ORDER))
+    (row,) = client.get("/api/worklist").json()
+    if done == "report":
+        client.post("/api/reports", json={"order_id": row["id"], "findings": "None"})
+    else:
+        client.patch(f"/api/orders/{row['id']}", json={"status": done})
+    before = client.get("/api/worklist").json()
+    assert bus(stopped()) == 0
+    assert client.get("/api/worklist").json() == before
+
+
+def test_a_stop_that_comes_before_its_order_is_kept(client, bus):
+    """An order whose first delivery failed comes back after the next events."""
+    assert bus(stopped()) == 1
+
+
 def test_a_database_of_the_previous_version_is_upgraded(client, bus, order):
     import database
     db = sqlite3.connect(database.DB_PATH)

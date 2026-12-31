@@ -212,7 +212,6 @@
   <div class="pane" id="pane-patients">
     <div class="toolbar">
       <h2>Patients</h2>
-      <button class="btn" onclick="syncPatients()">⟳ Sync from Orthanc</button>
     </div>
     <div id="patients-wrap"><div class="empty"><p>Loading…</p></div></div>
   </div>
@@ -333,9 +332,16 @@ document.querySelectorAll('.tab').forEach(t=>
 
 /* ── helpers ── */
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function fmtDt(s){return s?s.replace('T',' ').slice(0,16):'—';}
+// The server gives the time in UTC, the page shows it in the time zone of the computer.
+function fmtDt(s){
+  if(!s||s.length<11)return s||'—';
+  const t=s.replace(' ','T').replace(/([+-]\d\d):?(\d\d)?$/,(_,h,m)=>h+':'+(m||'00'));
+  const d=new Date(/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'Z');
+  return isNaN(d)?s:d.toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});  // 2026-12-31 23:30
+}
 // A day typed here, or the exact time of an OpenMRS order.
 function fmtSched(s){return s?.includes('T')?new Date(s).toLocaleString():s||'—';}
+function fmtWho(r){return [r.mrn,r.birth_date,r.sex].filter(Boolean).map(esc).join(' · ');}
 function fmtName(r){
   if(!r)return'Unknown';
   const p=r.split('^').map(s=>s.trim()).filter(Boolean);
@@ -372,7 +378,7 @@ function renderWorklist(rows){
     <tr>
       <td style="font-family:monospace;font-size:.71rem;color:var(--mute)">${esc(r.accession_number||'—')}</td>
       <td><b>${esc(fmtName(r.patient_name||''))}</b><br>
-        <span style="font-size:.69rem;color:var(--mute)">${esc(r.patient_id_ext||'')}</span></td>
+        <span style="font-size:.69rem;color:var(--mute)">${fmtWho(r)}</span></td>
       <td>${modBadge(r.modality)}</td>
       <td style="font-size:.78rem">${esc(r.exam||r.body_part||'—')}</td>
       <td>${pBadge(r.priority)}</td>
@@ -405,26 +411,23 @@ async function loadPatients(){
 }
 function renderPatients(rows){
   if(!rows.length) return`<div class="empty"><div class="ei">👤</div>
-    <p>No patients — click "⟳ Sync from Orthanc"</p></div>`;
+    <p>No patients — they come with the imaging orders of OpenMRS</p></div>`;
   const trs=rows.map(r=>`
     <tr>
-      <td style="font-family:monospace;font-size:.72rem">${esc(r.patient_id||'—')}</td>
+      <td style="font-family:monospace;font-size:.72rem">${esc(r.mrn||'—')}</td>
       <td><b>${esc(fmtName(r.patient_name||''))}</b></td>
       <td>${esc(r.birth_date||'—')}</td><td>${esc(r.sex||'—')}</td>
       <td><span style="font-size:.69rem;color:var(--mute)">${esc((r.orthanc_id||'').slice(0,8))}…</span></td>
       <td><button class="btn sm pri" onclick="openOrderModalForPatient(${r.id})">+ Order</button></td>
     </tr>`).join('');
   return`<div class="tbl-wrap"><table>
-    <thead><tr><th>Patient ID</th><th>Name</th><th>DOB</th><th>Sex</th><th>Orthanc ID</th><th></th></tr></thead>
+    <thead><tr><th>MRN</th><th>Name</th><th>DOB</th><th>Sex</th><th>Orthanc ID</th><th></th></tr></thead>
     <tbody>${trs}</tbody></table></div>`;}
 function populatePatientSelect(pts){
   const sel=document.getElementById('om-patient'),cur=sel.value;
   sel.innerHTML='<option value="">Select patient…</option>'+
-    pts.map(p=>`<option value="${p.id}">${esc(fmtName(p.patient_name))} (${esc(p.patient_id||'?')})</option>`).join('');
+    pts.map(p=>`<option value="${p.id}">${esc(fmtName(p.patient_name))} (${esc(p.mrn||'?')})</option>`).join('');
   if(cur)sel.value=cur;}
-window.syncPatients=async function(){
-  try{const r=await api('/patients/sync',{method:'POST'});await loadPatients();alert(`Synced ${r.added} new, ${r.updated} updated patients.`);}
-  catch(e){alert('Sync failed: '+e.message);}};
 window.openOrderModalForPatient=function(patientId){
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
   document.querySelectorAll('.pane').forEach(x=>x.classList.remove('active'));
@@ -448,7 +451,8 @@ function renderReportsList(rows){
   const trs=rows.map(r=>`
     <tr>
       <td style="font-family:monospace;font-size:.72rem">${esc(r.accession_number||'—')}</td>
-      <td><b>${esc(fmtName(r.patient_name||''))}</b></td>
+      <td><b>${esc(fmtName(r.patient_name||''))}</b><br>
+        <span style="font-size:.69rem;color:var(--mute)">${esc(r.mrn||'')}</span></td>
       <td>${modBadge(r.modality)}</td>
       <td>${rBadge(r.report_status)}</td>
       <td>${esc(r.radiologist||'—')}</td>
@@ -465,7 +469,7 @@ window.openOrderModal=async function(presetPt=null){
   const pts=await api('/patients').catch(()=>[]);
   populatePatientSelect(pts);
   if(presetPt)document.getElementById('om-patient').value=presetPt;
-  document.getElementById('om-date').value=new Date().toISOString().slice(0,10);
+  document.getElementById('om-date').value=fmtDt(new Date().toISOString()).slice(0,10);
   document.getElementById('om-accession').value='';
   document.getElementById('om-clinical').value='';
   document.getElementById('order-modal').classList.add('open');};
@@ -525,14 +529,14 @@ function renderReportForm(order,report){
     <div class="order-banner">
       ${modBadge(order.modality)}
       <span><span style="color:var(--mute)">Patient</span>
-        <span class="ob-val"> ${esc(fmtName(order.patient_name||''))}</span></span>
+        <span class="ob-val"> ${esc(fmtName(order.patient_name||''))}</span> ${fmtWho(order)}</span>
       <span class="ob-sep">·</span>
       <span><span style="color:var(--mute)">Exam</span>
         <span class="ob-val"> ${esc([order.exam,order.body_part].filter(Boolean).join(' · ')||'—')}</span></span>
       <span class="ob-sep">·</span>
       <span><span style="color:var(--mute)">Accession</span>
         <span class="ob-val" style="font-family:monospace"> ${esc(order.accession_number||'—')}</span></span>
-      <span style="margin-left:auto">${sBadge(order.order_status)}</span>
+      <span style="margin-left:auto">${sBadge(order.status)}</span>
       ${order.clinical_info?`<div style="flex-basis:100%;white-space:pre-line">${esc(order.clinical_info)}</div>`:''}
     </div>`;
 
@@ -643,7 +647,7 @@ window.printReport=function(){
   document.getElementById('print-area').innerHTML=`
     <h2>Radiology Report</h2>
     <div class="ph">
-      Patient: <b>${esc(fmtName(r.patient_name||''))}</b> &nbsp;|&nbsp;
+      Patient: <b>${esc(fmtName(r.patient_name||''))}</b> ${fmtWho(r)}<br>
       Modality: <b>${esc(r.modality||'')}</b> &nbsp;|&nbsp;
       Exam: <b>${esc([r.exam,r.body_part].filter(Boolean).join(' · '))}</b><br>
       Accession: <b>${esc(r.accession_number||'—')}</b> &nbsp;|&nbsp;
@@ -652,7 +656,7 @@ window.printReport=function(){
     </div>
     ${sections.map(s=>`<div class="ps"><h3>${s.h}</h3><p>${esc(s.v)}</p></div>`).join('')}
     <div class="footer">
-      Report generated: ${new Date().toLocaleString()} &nbsp;|&nbsp;
+      Report generated: ${fmtDt(new Date().toISOString())} &nbsp;|&nbsp;
       ${r.finalized_at?`Finalized: ${fmtDt(r.finalized_at)}`:'NOT FINALIZED — DRAFT ONLY'}
     </div>`;
   window.print();};

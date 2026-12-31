@@ -1,8 +1,7 @@
 """
 Patient Portal Tests
 Covers: health, auth (login/logout/validate), session management,
-        all /api/me/* endpoints (OpenMRS FHIR and the hub mocked via respx),
-        appointment requests.
+        all /api/me/* endpoints (OpenMRS FHIR and the hub mocked via respx).
 """
 import datetime
 from unittest.mock import AsyncMock, patch
@@ -30,16 +29,14 @@ FHIR_PATIENT_BUNDLE = {
 
 FHIR_PATIENT = FHIR_PATIENT_BUNDLE["entry"][0]["resource"]
 
-FHIR_ENCOUNTER_BUNDLE = {
-    "resourceType": "Bundle",
-    "entry": [{
-        "resource": {
-            "id": "enc-001", "status": "in-progress",
-            "period": {"start": "2026-04-10T09:00:00"},
-            "type": [{"text": "Cardiology Visit"}],
-        }
-    }]
-}
+# The middle one is over, the last ones will not take place.
+APPOINTMENTS = [
+    {"id": f"a-{n}", "date": date, "status": status, "service": service, "location": None}
+    for n, (date, status, service) in enumerate([
+        ("2099-04-10T09:00:00+00:00", "Scheduled", "Cardiology"),
+        ("2020-04-10T09:00:00+00:00", "Scheduled", "Surgery"),
+        ("2099-03-10T09:00:00+00:00", "Cancelled", "Neurology"),
+        ("2099-05-10T09:00:00+00:00", "Requested", "Physiotherapy")])]
 
 LAB_REPORTS = {"pending": 2, "reports": [
     {"id": "dr-001", "status": "final", "issued": "2026-03-01T10:00:00Z",
@@ -90,8 +87,6 @@ def _fhir_side_effect(url, params=None):
     """
     if "/Patient/P-001" in url:
         return FHIR_PATIENT
-    if "/Encounter" in url:
-        return FHIR_ENCOUNTER_BUNDLE
     if "/Condition" in url:
         return FHIR_CONDITION_BUNDLE
     if "/AllergyIntolerance" in url:
@@ -100,9 +95,9 @@ def _fhir_side_effect(url, params=None):
 
 
 def _fhir_summary_side_effect(url, params=None):
-    """Summary endpoint needs planned encounters and the pending lab reports."""
-    if "/Encounter" in url:
-        return FHIR_ENCOUNTER_BUNDLE
+    """Summary endpoint needs the appointments and the pending lab reports."""
+    if url == f"{_HUB}/appointments":
+        return APPOINTMENTS
     if url == f"{_HUB}/lab-reports":
         return LAB_REPORTS
     return {}
@@ -247,13 +242,6 @@ class TestMeEndpoints:
         assert "cdssalerts" not in j
         assert "encounters"  not in j
 
-    def test_get_appointments(self, client, auth_headers):
-        mock = AsyncMock(side_effect=_fhir_side_effect)
-        with patch('routers.me._fhir_get', mock):
-            r = client.get("/api/me/appointments", headers=auth_headers)
-        assert r.status_code == 200
-        assert len(r.json()) >= 1
-
     @respx.mock     # any call to another host, such as the RIS, fails the test
     def test_get_lab_results(self, client, auth_headers):
         """Read through the hub, with the portal's own token (DEF-043)."""
@@ -261,6 +249,13 @@ class TestMeEndpoints:
         r = client.get("/api/me/results", headers=auth_headers)
         assert (r.status_code, r.json()) == (200, LAB_REPORTS["reports"])
         assert hub.calls[0].request.headers["authorization"] == "Bearer test-service-token"
+
+    @respx.mock
+    def test_get_appointments(self, client, auth_headers):
+        """DEF-110: from the appointment book, not the records of past visits."""
+        respx.get(f"{_HUB}/appointments").respond(json=APPOINTMENTS)
+        r = client.get("/api/me/appointments", headers=auth_headers)
+        assert (r.status_code, r.json()) == (200, APPOINTMENTS)
 
     @respx.mock
     def test_get_imaging_with_corrected_and_pending_reports(self, client, auth_headers):
@@ -285,23 +280,14 @@ class TestMeEndpoints:
         assert len(allgs) == 1
         assert allgs[0]["substance"] == "Penicillin"
 
-    def test_get_billing_returns_empty(self, client, auth_headers):
-        """Billing is a placeholder — always returns empty list."""
-        r = client.get("/api/me/billing", headers=auth_headers)
-        assert r.status_code == 200
-        assert r.json() == []
-
     def test_get_summary(self, client, auth_headers):
         mock = AsyncMock(side_effect=_fhir_summary_side_effect)
         with patch('routers.me._fhir_get', mock):
             r = client.get("/api/me/summary", headers=auth_headers)
-        j = r.json()
-        assert "upcoming_appointments" in j
-        assert "pending_results"       in j
-        assert "total_due"             in j
-        assert j["upcoming_appointments"] == 1
-        assert j["pending_results"]       == 2
-        assert j["total_due"]             == 0.0
+        # Nothing about bills: no system gives them to the portal.
+        assert r.json() == {
+            "upcoming_appointments": 2, "pending_results": 2,
+            "next_appointment": {"date": "2099-04-10T09:00:00+00:00", "service": "Cardiology"}}
 
     def test_backend_down_returns_503(self, client, auth_headers):
         mock = AsyncMock(return_value={})
@@ -310,43 +296,7 @@ class TestMeEndpoints:
         assert r.status_code == 503
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# TestAppointmentRequests
-# ─────────────────────────────────────────────────────────────────────────────
-class TestAppointmentRequests:
-    def test_create_request_returns_201(self, client, auth_headers):
-        r = client.post("/api/me/appointments/request",
-                        json={"department": "Cardiology",
-                              "preferred_date": "2026-05-01",
-                              "reason": "Annual checkup"},
-                        headers=auth_headers)
-        assert r.status_code == 201
-        j = r.json()
-        assert j["status"]     == "ok"
-        assert j["request_id"] > 0
-
-    def test_create_request_missing_dept_returns_400(self, client, auth_headers):
-        r = client.post("/api/me/appointments/request",
-                        json={"preferred_date": "2026-05-01"},
-                        headers=auth_headers)
-        assert r.status_code == 400
-
-    def test_list_own_requests(self, client, auth_headers):
-        for dept in ["Neurology", "Cardiology"]:
-            client.post("/api/me/appointments/request",
-                        json={"department": dept},
-                        headers=auth_headers)
-        r = client.get("/api/me/appointments/requests", headers=auth_headers)
-        assert r.status_code == 200
-        assert len(r.json()) == 2
-
-    def test_requests_isolated_between_patients(self, client):
-        from auth import create_session
-        token_a = create_session("P-001", "MRN-001", "Jane Doe")
-        token_b = create_session("P-002", "MRN-002", "John Smith")
-        hdr_a   = {"Authorization": f"Bearer {token_a}"}
-        hdr_b   = {"Authorization": f"Bearer {token_b}"}
-        client.post("/api/me/appointments/request",
-                    json={"department": "Cardiology"}, headers=hdr_a)
-        r = client.get("/api/me/appointments/requests", headers=hdr_b)
-        assert r.json() == []
+def test_a_request_that_nobody_would_read_is_refused(client, auth_headers):
+    """The portal answered "we'll be in touch" and showed it to nobody (DEF-110)."""
+    r = client.post("/api/me/appointments/request", json={"department": "Cardiology"}, headers=auth_headers)
+    assert r.status_code == 405

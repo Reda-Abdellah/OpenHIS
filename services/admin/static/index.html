@@ -135,7 +135,13 @@ td{padding:7px 10px;vertical-align:middle}
 const BASE='/admin/';
 let _kc, _view='dashboard';
 function esc(s){const d=document.createElement('div');d.textContent=s??'—';return d.innerHTML;}
-function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
+// The server gives the time in UTC, the page shows it in the time zone of the computer.
+function fmtDate(s){
+  if(!s||s.length<11)return s||'';
+  const t=s.replace(' ','T').replace(/([+-]\d\d):?(\d\d)?$/,(_,h,m)=>h+':'+(m||'00'));
+  const d=new Date(/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'Z');
+  return isNaN(d)?s:d.toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});  // 2026-12-31 23:30
+}
 function toast(msg,type='ok'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
 
 async function api(path,opts){
@@ -206,7 +212,7 @@ async function renderDashboard(){
         <div class="kpi"><div class="kpi-val" style="color:var(--yellow)">${health.active_announcements}</div><div class="kpi-lbl">Announcements</div></div>
       </div>
       <div style="font-size:.68rem;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">
-        Service Health — checked ${fmtDate(svcs.checked_at)} UTC
+        Service Health — checked ${fmtDate(svcs.checked_at)}
       </div>
       <div class="svc-grid">${svcs.services.map(svcCard).join('')}</div>`;
   }catch(e){el.innerHTML=`<div class="empty" style="color:var(--red)">${esc(e.message)}</div>`;}
@@ -220,7 +226,7 @@ async function renderServices(){
     const d=await api('api/services');
     el.innerHTML=`
       <div style="font-size:.75rem;color:var(--mute);margin-bottom:12px">
-        Checked at ${fmtDate(d.checked_at)} UTC —
+        Checked at ${fmtDate(d.checked_at)} —
         <span style="color:var(--green)">${d.online} online</span> /
         <span style="color:var(--red)">${d.offline} offline</span> /
         <span style="color:var(--orange)">${d.degraded} degraded</span>

@@ -17,11 +17,7 @@ Walks every layer the operator and the patient touch when they click the
   ✅ S9.10 — repeated wrong birth dates on one MRN → 429 + Retry-After
   ✅ S9.11 — a patient reads their lab results and corrected imaging report,
             and nobody else's
-  ❌ S9.9 — Full session flow (login → /me → logout) — needs an OpenMRS-
-            resident patient; currently the OpenMRS demo dataset isn't
-            seeded by the integration-hub, so no MRN/DOB pair authenticates.
-            Auto-promotes once the hub provisions the test patient in
-            OpenMRS or once a deterministic demo MRN/DOB is documented.
+  ✅ S9.9 — full session of an OpenMRS patient, with an appointment given by the staff
 
 The card is the *only* entrypoint a patient ever uses — if the landing
 HTML, the SPA shell, the health probe, or any of the auth surfaces
@@ -30,6 +26,7 @@ the regression net for that path.
 """
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -70,7 +67,7 @@ class TestS9_PatientPortalDiscovery:
 
 class TestS9_PatientPortalHealth:
     """The portal exposes its own /api/health that reports DB-backed metrics
-    (active sessions, queued appointment requests). It must respond without
+    (active sessions). It must respond without
     auth — portal users are not Keycloak principals."""
 
     def test_s9_3_health_reports_service_identity(self, portal_api):
@@ -79,9 +76,8 @@ class TestS9_PatientPortalHealth:
         body = r.json()
         assert body["status"]  == "ok"
         assert body["service"] == SERVICE_NAME
-        # Fields the dashboard reads — must always be ints, never null.
+        # Read by the dashboard — must always be an int, never null.
         assert isinstance(body.get("active_sessions"), int)
-        assert isinstance(body.get("appointment_requests"), int)
 
 
 class TestS9_PatientPortalAuthSurface:
@@ -272,6 +268,24 @@ class TestS9_PatientSession:
         for section in ("appointments", "diagnoses", "allergies"):
             r = portal_api.get(f"/me/{section}", headers=hdrs)
             assert r.status_code == 200, (section, r.text)
+
+        # DEF-110: what the staff writes in the appointment book, and nothing else.
+        assert portal_api.get("/me/appointments", headers=hdrs).json() == []
+        rest = f"{PORTAL}/openmrs/ws/rest/v1"
+        staff = {"Authorization": openmrs_patient["headers"]["Authorization"]}
+        [service, *_] = httpx.get(f"{rest}/appointmentService/all/default", headers=staff, timeout=30).json()
+        start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=3)
+        httpx.post(f"{rest}/appointment", headers=staff, timeout=30, json={
+            "patientUuid": openmrs_patient["uuid"], "serviceUuid": service["uuid"],
+            "startDateTime": start.isoformat(), "endDateTime": (start + timedelta(minutes=30)).isoformat(),
+            "appointmentKind": "Scheduled", "comments": "E2E, for the staff"}).raise_for_status()
+        shown = portal_api.get("/me/appointments", headers=hdrs)
+        assert [(a["date"], a["service"], a["status"]) for a in shown.json()] == [
+            (start.isoformat(), service["name"], "Scheduled")]
+        assert "for the staff" not in shown.text
+        summary = portal_api.get("/me/summary", headers=hdrs).json()
+        assert summary["upcoming_appointments"] == 1
+        assert summary["next_appointment"] == {"date": start.isoformat(), "service": service["name"]}
 
         out = portal_api.post("/auth/logout", headers=hdrs, json={"token": token})
         assert out.status_code == 200

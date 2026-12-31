@@ -192,7 +192,13 @@ function toast(msg, type='info'){
   setTimeout(()=>t.style.display='none', 3200);
 }
 function esc(s){ const d=document.createElement('div'); d.textContent=s??''; return d.innerHTML; }
-function fmtDate(s){ return s?s.replace('T',' ').slice(0,16):'—'; }
+// The server gives the time in UTC, the page shows it in the time zone of the computer.
+function fmtDate(s){
+  if(!s||s.length<11)return s||'—';
+  const t=s.replace(' ','T').replace(/([+-]\d\d):?(\d\d)?$/,(_,h,m)=>h+':'+(m||'00'));
+  const d=new Date(/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'Z');
+  return isNaN(d)?s:d.toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});  // 2026-12-31 23:30
+}
 function fmtDur(ms){ if(!ms)return '—'; if(ms<1000)return ms+'ms'; return (ms/1000).toFixed(1)+'s'; }
 function statusBadge(s){
   const m={PENDING:'b-pending',RUNNING:'b-running',COMPLETED:'b-completed',FAILED:'b-failed'};

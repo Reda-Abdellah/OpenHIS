@@ -291,6 +291,30 @@ class TestS3_DICOMImaging:
         files = ai_api.get(f"/artifacts/job/{analyses()[0]['id']}").json()
         assert len([f for f in files if f["direction"] == "input"]) == 40
 
+    def test_s3_14_an_exam_that_is_changed_or_stopped(
+            self, hub_api, ris_api, openmrs_patient, place_openmrs_order):
+        """DEF-108: only the exams still to be done are to be done."""
+        chest_xray = "12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+        def wait_for(expected: dict[str, tuple[str, str]]) -> None:
+            deadline = time.monotonic() + 90
+            while True:
+                r = ris_api.get("/orders", params={"mrn": openmrs_patient["mrn"]})
+                assert r.status_code == 200, r.text
+                seen = {o["openmrs_order_id"]: (o["priority"], o["status"]) for o in r.json()}
+                if seen == expected:
+                    return
+                assert time.monotonic() < deadline, f"{seen} instead of {expected}"
+                hub_api.post("/atomfeed/trigger")
+                time.sleep(5)
+
+        first = place_openmrs_order(chest_xray)
+        wait_for({first: ("ROUTINE", "PENDING")})
+        urgent = place_openmrs_order(chest_xray, action="REVISE", previousOrder=first, urgency="STAT")
+        wait_for({first: ("ROUTINE", "CANCELLED"), urgent: ("STAT", "PENDING")})
+        place_openmrs_order(chest_xray, action="DISCONTINUE", previousOrder=urgent)
+        wait_for({first: ("ROUTINE", "CANCELLED"), urgent: ("STAT", "CANCELLED")})
+
 
 REAL_PIPELINE = r"""
 FROM openhis/poc-xray:latest
