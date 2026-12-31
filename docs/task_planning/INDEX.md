@@ -12,10 +12,10 @@
 |---|---|---|---|---|
 | EP-01 | **Salvage platform work from study branch** | Every non-CDS improvement of the June-2026 wave merged to `master`; zero BioGML/CDS artefact imported; study branch retired | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase S | `DONE 2026-07-09` (9/9) |
 | EP-02 | **Live validation — zero open defects** | Full-stack e2e green, all `xfail` markers for fixed defects removed, defect registry at 0 open | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase V | `DONE 2026-07-10` — **0 open defects**; remaining e2e xfails are seed gaps, not defects |
-| EP-03 | **Public releases** (`v0.6.0-alpha`, then `v0.7.0-alpha`) | Tag + GHCR images + `openhis-opm` on PyPI + quickstart demo | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase R | `WIP` — images and GitHub releases are out; R-03 and R-04 remain |
+| EP-03 | **Public releases** (`v0.6.0-alpha`, `v0.7.0-alpha`, `v0.8.0-beta`) | Tag + GHCR images + `openhis-opm` on PyPI + quickstart demo | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase R | `WIP` — images and GitHub releases are out; R-03 and R-04 remain |
 | EP-04 | **Audit remediation backlog** | Remaining T-tasks not covered by the salvage (T-12…T-15, T-17…T-35) triaged and executed | [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md) | `DONE` 2026-12-31 but T-24; the outcome of each task is in the plan |
 | EP-05 | **Product backlog (OBJ 1–8)** | Long-term objectives: compliance (OBJ 5), open-source readiness (OBJ 6), observability (OBJ 8)… | [4_TODO_list.md](4_TODO_list.md) | `TODO` — unscheduled reservoir |
-| EP-06 | **A stable platform** | Runs for months alone, survives a power cut and a restore, upgrades by the book | [PLAN-2026-12](PLAN-2026-12-stability.md) | `WIP` |
+| EP-06 | **A stable platform** | Runs for months alone, survives a power cut and a restore, upgrades by the book | [PLAN-2026-12](PLAN-2026-12-stability.md) | `DONE` 2026-12-31 |
 
 ---
 
@@ -27,7 +27,6 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
-| ST-10 | New release | EP-06 | P1 | ST-08, ST-09 |
 | T-24 | Containers without root, with a migration of the volumes of the existing sites | EP-04 | P2 | — |
 
 ### 🟡 In progress
@@ -73,6 +72,7 @@
 | ST-07 | Every task of the remediation plan is done, or closed with the reason | EP-06 | 2026-12-31 | `fix/remediation-leftovers` |
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile, and the way back ([guide](../upgrading-to-0.8.md)) | EP-06 | 2026-12-31 | `fix/long-run` |
 | ST-09 | Run of four hours, every profile (DEF-099 to DEF-102): memory stable, no restart | EP-06 | 2026-12-31 | `fix/long-run` |
+| ST-10 | `v0.8.0-beta`: CHANGELOG, [upgrade guide](../upgrading-to-0.8.md), opm 0.8.0-beta.1 | EP-06 | 2026-12-31 | `release/0.8.0-beta` |
 
 ---
 
