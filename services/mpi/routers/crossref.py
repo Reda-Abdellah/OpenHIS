@@ -27,9 +27,14 @@ def list_xrefs(master_id: Optional[str] = None, system: Optional[str] = None):
     if master_id: clauses.append("master_id=?"); params.append(master_id)
     if system:    clauses.append("system=?");    params.append(system)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    # first_mrn: the hospital number that this patient had on arrival. It is the one of
+    # the record, unless the record of this patient was merged into it.
     with get_db() as db:
         return rows_to_list(db.execute(
-            f"SELECT * FROM cross_references {where} ORDER BY createdat DESC", params
+            "SELECT cr.*, CASE WHEN EXISTS (SELECT 1 FROM master_patients o WHERE o.mrn = cr.mrn"
+            " AND o.merged_into IS NOT NULL) THEN cr.mrn ELSE"
+            " (SELECT m.mrn FROM master_patients m WHERE m.id = cr.master_id) END AS first_mrn"
+            f" FROM cross_references cr {where} ORDER BY createdat DESC", params
         ).fetchall())
 
 

@@ -174,14 +174,15 @@ async def correct_patient(oe_id: str, patient: dict) -> bool:
     what this one does not say. False if they are already the same, or if the
     laboratory merged or deleted this record."""
     known = await get_patient(oe_id)
-    if known.get("active") is False:
-        return False
     now, new = _identity(known), _identity(patient)
     first, last, born, sex = (a or b for a, b in zip(new, now))
     # OpenMRS may only know the year: less than the date that the laboratory may have.
     born = now[2] if now[2].startswith(new[2]) else f"{born}-01-01"[:10]
     wanted = (first, last, born, sex)
     if wanted == now:
+        return False
+    # Only the store says that a record is not active, and saving it makes it active again.
+    if any(p.get("active") is False for p in await _in_store(_id=oe_id)):
         return False
 
     await _save(known, wanted)
@@ -249,12 +250,12 @@ async def _write_to_store_again(patient: Optional[dict], field: str, number: str
     hub looks (DEF-115): saving it writes it there. Returns its id, None
     if OpenELIS has no patient with this number (and with the name of `patient`)."""
     async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
-        r = await c.get(f"{_PAGES}/patient-search-results", params={field: number})
+        r = await c.get(f"{_PAGES}/patient-search", params={field: number})
         r.raise_for_status()
     # The search also gives the numbers that contain this one.
-    found = [p for p in r.json()["patientSearchResults"]
-             if p[field.replace("STN", "stN")] == number
-             and (not patient or (p["firstName"], p["lastName"]) == _identity(patient)[:2])]
+    found = [p for p in r.json() if p.get(field.replace("STN", "stN")) == number
+             and (not patient or (p.get("firstName", ""), p.get("lastName", ""))
+                  == _identity(patient)[:2])]
     if len(found) > 1:
         raise LookupError(f"OpenELIS has {len(found)} times the patient with this number")
     if not found:

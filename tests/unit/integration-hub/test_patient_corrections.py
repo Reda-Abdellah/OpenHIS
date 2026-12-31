@@ -232,6 +232,18 @@ def test_a_hub_that_was_stopped_for_more_than_a_week(world, known, digest_too):
     assert corrected(known)[-1]["lastname"] == "Benali"
 
 
+def test_a_merged_record_stays_so_when_the_hub_has_forgotten(world, known):
+    """Saving it would make it active again, and the next orders would go to it."""
+    async def forget():
+        r = known.worker._redis
+        await r.delete(*[k for k in await r.keys("hub:dedup:*")])
+    known.run(forget)
+    world.oe_patients[-1]["active"] = False
+    edit(world, family="Benali")
+    known.poll()
+    assert in_openelis(world)[1] == "Unknown"
+
+
 def test_a_patient_without_a_sex(world, known):
     """The page of OpenELIS refuses it, its FHIR API takes it."""
     world.oe_patients[-1]["gender"] = "unknown"
@@ -261,6 +273,36 @@ def test_a_number_that_goes_to_another_patient(world, known):
     assert rows(known, "patient_number_reused") == [("omrs→hub", "failed")] * 2
     known.poll()
     assert len(rows(known, "patient_number_reused")) == 2, "once for each change"
+
+
+@pytest.fixture
+def upgraded(world, start):
+    """PAT-1 had MRN-1 in 0.7, then PAT-2 got this number."""
+    world.partners[1] = {"name": "Lila Unknown", "ref": "MRN-1", "phone": False, "email": False}
+    world.mpi_links = [{"system_id": "PAT-2", "first_mrn": "MRN-1"},     # the latest first
+                       {"system_id": "PAT-1", "first_mrn": "MRN-1"}]
+    other(world, "MRN-1")
+    world.orders.clear()
+    return start()
+
+
+def test_a_number_that_went_to_another_patient_before_the_upgrade(world, upgraded):
+    upgraded.poll()
+    assert world.partners[1]["name"] == "Lila Unknown"
+    [event] = [p for topic, p in upgraded.published if topic == "patient.corrected"]
+    assert (event["omrs_id"], event["mrn"]) == ("PAT-2", "")
+    assert rows(upgraded, "patient_number_reused") == [("omrs→hub", "failed")]
+
+
+def test_no_name_changes_until_the_mpi_says_who_had_the_number(world, upgraded):
+    links, world.mpi_links = world.mpi_links, None
+    upgraded.poll()
+    assert world.partners[1]["name"] == "Lila Unknown"
+    assert "patient.corrected" not in upgraded.topics()
+    world.mpi_links = links
+    upgraded.poll()
+    assert world.partners[1]["name"] == "Lila Unknown"
+    assert "patient.corrected" in upgraded.topics()
 
 
 def test_a_patient_who_gets_another_number(world, known):

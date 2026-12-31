@@ -84,6 +84,8 @@ Run every command in the folder of the platform, with its Python environment act
     the 1st to the 12th of a month: each change of the record exchanged the day and the month.
   - A patient who had taken the name of the person to contact also has the telephone number and the e-mail of this
     person: type them again in OpenELIS.
+  - The RIS and Odoo know a patient by the hospital number only. If a number went from one patient to another, the
+    audit log has `patient_number_reused`: look at the exams of both in the RIS, and give the second one another number.
   - Results already printed may have the wrong birth date.
 - **Exams stopped in OpenMRS before the upgrade** are still in the worklist of the RIS (DEF-108): cancel them there.
 - **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them

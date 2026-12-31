@@ -143,11 +143,12 @@ async def _handle_patient_corrected(payload: dict) -> None:
                 return
             # patient.registered failed, maybe: both come back later
             raise LookupError(f"MRN {mrn} is not in the MPI yet")
-        shared = db.execute("SELECT 1 FROM cross_references WHERE master_id=? AND system='openmrs'"
-                            " AND system_id<>?", (master["id"], payload["omrs_id"])).fetchone()
-        merged = db.execute("SELECT 1 FROM master_patients WHERE merged_into=?",
-                            (master["id"],)).fetchone()
-        if shared and (master["mrn"] != mrn or not merged):
+        others = db.execute(
+            "SELECT EXISTS (SELECT 1 FROM master_patients o WHERE o.mrn = cr.mrn"
+            " AND o.merged_into IS NOT NULL) AS merged FROM cross_references cr"
+            " WHERE master_id=? AND system='openmrs' AND system_id<>?",
+            (master["id"], payload["omrs_id"])).fetchall()
+        if others and (master["mrn"] != mrn or not all(o["merged"] for o in others)):
             log.warning("MPI record %s is linked to several patients of OpenMRS: not corrected",
                         master["id"])
             return

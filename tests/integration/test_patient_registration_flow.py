@@ -85,8 +85,8 @@ class TestHubPatientSync:
             hub_http.get(f"{OE_FHIR}/Patient").mock(
                 return_value=httpx.Response(200, json={"entry": []})
             )
-            hub_http.get(f"{OE}/OpenELIS-Global/rest/patient-search-results").mock(
-                return_value=httpx.Response(200, json={"patientSearchResults": []})
+            hub_http.get(f"{OE}/OpenELIS-Global/rest/patient-search").mock(
+                return_value=httpx.Response(200, json=[])
             )
             hub_http.post(f"{OE_FHIR}/Patient").mock(side_effect=capture_create)
             # Its FHIR store has it a moment later (DEF-115)
