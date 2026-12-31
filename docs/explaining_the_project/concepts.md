@@ -140,8 +140,7 @@ The **admin service** is the single pane of glass for operating the whole platfo
 It provides:
 - **SSO and identity**: Keycloak-backed user management, role assignment across all apps (admin, clinician, radiologist, lab-tech, pharmacist, patient)
 - **Platform topology**: live graph of active profiles, services, health status, and inter-service dependencies
-- **Profile management**: enable/disable profiles with pre-flight dependency checks and RAM estimates
-- **System configuration**: centralised key-value store for platform-wide settings, with full audit trail
+- **Profile overview**: the active profiles and their RAM estimates. `opm enable` / `opm disable` change them, on the server
 - **Live event stream**: real-time Redis stream feed for operational visibility
 - **Announcements**: platform-wide broadcast with severity levels
 - **Service health monitoring**: registry-driven health polling of all active services

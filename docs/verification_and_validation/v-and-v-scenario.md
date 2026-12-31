@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.14 · **Last updated:** 2026-12-27
+**Version:** 2.15 · **Last updated:** 2026-12-31
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -212,15 +212,15 @@ of the DICOM store) · browser sign-in on the public address
 | S4.22 | Sign in to OpenMRS as `admin`, `clinician`, `lab-tech` and `patient` | Patients and administration; patients only; nothing for the others. Self-skips without the `emr` profile, like the next one | A `clinician` who cannot find a patient, or who can administer (**critical**) |
 | S4.23 | Take the `admin` role, then the `clinician` role, away from an OpenMRS user who signs in again each time | Each right is lost at the next sign-in | It stays for one more session |
 | S4.24 | Deactivate a user who is signed in to OpenMRS, then one who is signed in to OpenELIS, with `DELETE /admin/api/identity/users/{id}` | Each session is over within 15 s; the session of a colleague stays open. Each half self-skips without its profile | The user goes on working (**critical**): see `sessions_not_closed` in the hub audit (DEF-075) |
-| S4.25 | With the token of `e2e-patient-sa`, then of an administrator: `GET` the HL7 messages, the cross-references and the FHIR patients of the MPI, the audit logs of the hub and of the platform, the configuration | 403 for the first, 200 for the second | 200 for the patient (**critical**, DEF-088) |
+| S4.25 | With the token of `e2e-patient-sa`, then of an administrator: `GET` the HL7 messages, the cross-references and the FHIR patients of the MPI, the audit logs of the hub and of the platform, the list of profiles | 403 for the first, 200 for the second | 200 for the patient (**critical**, DEF-088) |
 
 ---
 
 ## SCENARIO 5 — Admin plane & observability
 
 **Purpose:** Verify the admin dashboard surfaces the full registry,
-per-service health, audit log, event stream, profile config, key/value
-store, announcements and the topology graph.
+per-service health, audit log, event stream, active profiles,
+announcements and the topology graph.
 
 **Covers:** every `/admin/api/*` endpoint + the SPA itself
 
@@ -232,17 +232,12 @@ store, announcements and the topology graph.
 | S5.2  | `GET /admin/api/services` | Array of `{name, status, http_status}` | Shape wrong |
 | S5.3  | `GET /admin/api/audit` | List | Non-list |
 | S5.4  | `GET /admin/api/events/recent?limit=50` | List; each entry has `{id,type,source,payload,ts}` | Missing fields |
-| S5.5  | `GET /admin/api/profiles/active` | `{profiles: [...]}` | Shape wrong |
-| S5.6  | `GET /admin/api/config` | List of `{key, value, …}` | Shape wrong |
 | S5.7  | `GET /admin/api/announcements` | List | Non-list |
 | S5.8  | `GET /admin/api/platform/topology` | `nodes` ⊇ core service ids | Missing |
 | S5.9  | `GET /admin/` | 200 + `<title>Admin Dashboard</title>` | SPA broken |
-| S5.10 | `GET /admin/api/config/{unknown}` then `GET /admin/api/config/{known}` | 404 then 200 with the same `key` | Wrong status |
-| S5.11 | `PUT /admin/api/config/{e2e.key}` with `{value}` then re-`GET` | 200 + body echoes value; second GET returns same value; entry visible in list | Round-trip mismatch |
-| S5.12 | `PUT /admin/api/config/{key}` with `{}` (no value) | 400 | 200 / 5xx |
 | S5.13 | `POST /admin/api/announcements` → `GET` (active) → `PATCH severity` → `PATCH active=0` → `DELETE` → re-`DELETE` | 201 / list ↑ / 200 / 200 (hidden from default list, present with `active_only=false`) / 204 / 404 | Any deviation |
 | S5.14 | `POST /admin/api/announcements` with empty title / empty body / unknown severity | 400, 400, 422 | 201 / 5xx |
-| S5.15 | `GET /admin/api/platform/profiles` | List of every profile name; each row has `active:bool`, `ram_mb>0`, lists for `requires`/`integrates`/`nginx_routes` | Shape wrong / missing profile |
+| S5.15 | `GET /admin/api/platform/profiles` | Every profile, with its RAM and its nginx routes; `active` only for those of `OPENHIS_PROFILES` | Missing profile, or an active one shown as inactive (DEF-091) |
 | S5.16 | `GET /admin/api/platform/ram` | `{active_profiles, total_mb ≥ 512, total_gb}`; `total_gb == round(total_mb/1024,1)` | Negative / NaN / base missing |
 
 ---

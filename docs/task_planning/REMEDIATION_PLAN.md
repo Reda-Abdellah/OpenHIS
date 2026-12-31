@@ -860,8 +860,8 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 ### T-19: Fix remaining opm commands — config auth, upgrade wait, subprocess timeouts
 
 > **Done 2026-12-27, not as planned below.** No token: a client with the role `admin` would leave a
-> key to every patient record in `.env`. `opm config` runs in the container of the admin service
-> instead. `opm status` asks Docker, because the registry only knows the four base services. The wait
+> key to every patient record in `.env`. `opm config` is gone since DEF-091: no service read its
+> settings. `opm status` asks Docker, because the registry only knows the four base services. The wait
 > is the one of Compose (`--wait`); commands that download have no time limit, because the first
 > start takes 20 minutes.
 

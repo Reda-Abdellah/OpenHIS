@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2026-12-27** (R-05: `v0.7.0-alpha`).
+> PR as the work. Last updated: **2026-12-31** (EP-06: what "stable" means).
 
 ---
 
@@ -15,6 +15,7 @@
 | EP-03 | **Public releases** (`v0.6.0-alpha`, then `v0.7.0-alpha`) | Tag + GHCR images + `openhis-opm` on PyPI + quickstart demo | [PLAN-2026-07](PLAN-2026-07-salvage-and-release.md) Phase R | `WIP` — images and GitHub releases are out; R-03 and R-04 remain |
 | EP-04 | **Audit remediation backlog** | Remaining T-tasks not covered by the salvage (T-12…T-15, T-17…T-35) triaged and executed | [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md) | `TODO` — schedule after EP-01, many T-tasks land via S-01…S-05 |
 | EP-05 | **Product backlog (OBJ 1–8)** | Long-term objectives: compliance (OBJ 5), open-source readiness (OBJ 6), observability (OBJ 8)… | [4_TODO_list.md](4_TODO_list.md) | `TODO` — unscheduled reservoir |
+| EP-06 | **A stable platform** | Runs for months alone, survives a power cut and a restore, upgrades by the book | [PLAN-2026-12](PLAN-2026-12-stability.md) | `WIP` |
 
 ---
 
@@ -26,6 +27,15 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
+| ST-02 | Limit the logs of the containers | EP-06 | P1 | — |
+| ST-03 | Keycloak on PostgreSQL, with a move for existing sites | EP-06 | P1 | — |
+| ST-04 | Power cut with work in progress | EP-06 | P1 | ST-03 |
+| ST-05 | Full backup and restore on an empty machine, every profile | EP-06 | P1 | ST-03 |
+| ST-06 | Fixed versions of the Python libraries, without known vulnerability | EP-06 | P1 | — |
+| ST-07 | Close what is left of the remediation plan | EP-06 | P2 | — |
+| ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile | EP-06 | P1 | ST-02…ST-07 |
+| ST-09 | Run of several hours, every profile | EP-06 | P1 | ST-02…ST-07 |
+| ST-10 | New release | EP-06 | P1 | ST-08, ST-09 |
 
 ### 🟡 In progress
 
@@ -60,6 +70,7 @@
 | R-05 | `v0.7.0-alpha` cut — CHANGELOG frozen, [upgrade guide](../upgrading-to-0.7.md) replayed on a 0.6 site (`base` profile), opm 0.7.0-alpha.1 | EP-03 | 2026-12-27 | `release/0.7.0-alpha` |
 | T-19 | `opm status`, `config` and `upgrade` do what they say; time limits on the calls to Docker | EP-04 | 2026-12-27 | `fix/T-19-opm-commands` |
 | T-21 | `AUDIT_RETENTION_DAYS`: how long the three audit logs are kept (default: for ever) | EP-04 | 2026-12-27 | `feat/T-21-retention` |
+| ST-01 | DEF-091: settings and switches of the dashboard without effect | EP-06 | 2026-12-31 | `fix/dashboard-settings` |
 
 ---
 
@@ -155,7 +166,7 @@
 | DEF-088 | The account of a patient opens the data of the staff: HL7 messages, search of the MPI, audit logs, configuration | `FIXED 2026-12-27 — validated on a local full stack`. Software that calls these routes needs the role `internal-sync` | `security/staff-roles` |
 | DEF-089 | Settings of `.env` and advice of the security checklist that change nothing; one stops the platform | `FIXED 2026-12-27 — validated on a local stack` | `fix/settings-that-exist` |
 | DEF-090 | A cold backup leaves the Keycloak export out | `FIXED 2026-12-27 — validated on a real Keycloak 24` | `release/0.7.0-alpha` |
-| DEF-091 | The settings and the profile switches of the dashboard change nothing | `OPEN` | — |
+| DEF-091 | The settings and the profile switches of the dashboard change nothing | `FIXED 2026-12-31 — validated on a local stack` | `fix/dashboard-settings` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

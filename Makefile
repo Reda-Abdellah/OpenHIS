@@ -31,6 +31,7 @@ ifeq ($(_PROFILES),)
   _PROFILES = emr,laboratory,erp,imaging,analytics
 endif
 OPENHIS_PROFILES ?= $(_PROFILES)
+export OPENHIS_PROFILES  # the containers read it too, the default value included
 
 # Build -f flags for each profile
 _PROFILE_FLAGS = $(shell echo "$(OPENHIS_PROFILES)" | tr ',' '\n' | xargs -I{} echo "-f compose/profiles/{}.yml")
