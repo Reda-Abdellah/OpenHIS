@@ -20,6 +20,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-098: `OPENHIS_PROFILES=`, what `opm init` writes for a site with `base` alone, starts no module. It started all of them
+- DEF-097: a backup is enough to have the site back on an empty machine. It now has `.env` and the certificate, and `make restore` uses them; see [On a new machine](scripts/README.md#on-a-new-machine). A restore that fails says so, and does not start the applications: it said "Restore complete"
 - DEF-096: the AI controller analyses a series of several images (CT, MR) when all of them are there. It started with the first one: a CT of 40 images was analysed on 11. The result of any analysis comes a minute later
 - DEF-092: OpenELIS starts after a power cut, even before its database, and Docker restarts it when its application is dead. It redirected every request without end until someone restarted it
 - DEF-093: the patients, orders and results of an outage of OpenMRS or OpenELIS longer than a few minutes reach them afterwards. Patients of the MPI were given up after 3 minutes, for ever
@@ -34,6 +36,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-091: `/admin/api/profiles/enable` and `/disable`, which answered "Enabled" and changed nothing: use `opm enable` and `opm disable`. `/admin/api/profiles/active` goes too: see `/admin/api/platform/profiles`
 
 ### Security
+- DEF-097: a backup now contains the passwords of the site: keep the copies as safe as the server
 - ST-06: a token without recipient (`aud`) or without end (`exp`) is refused. The library that read the tokens, `python-jose`, accepted them, and is no longer maintained: PyJWT replaces it
 - ST-06: the Python libraries of every service are up to date: the old ones had 44 known vulnerabilities, today none. The workflow `Known vulnerabilities` checks them each Monday
 

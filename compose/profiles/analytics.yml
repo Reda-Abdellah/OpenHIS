@@ -46,7 +46,7 @@ services:
       RIS_URL: http://ris:8002/api
       AI_CONTROLLER_URL: http://ai-controller:8000/api
       # A module that is not deployed is not an unavailable source.
-      OPENHIS_PROFILES: ${OPENHIS_PROFILES:-}
+      OPENHIS_PROFILES: ${OPENHIS_PROFILES-emr,laboratory,erp,imaging,analytics}
       ROOT_PATH: /analytics
       KEYCLOAK_URL: http://keycloak:8080/keycloak
       KEYCLOAK_TOKEN_URL: http://keycloak:8080/keycloak/realms/openhis/protocol/openid-connect/token

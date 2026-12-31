@@ -32,6 +32,7 @@ is git-ignored) with:
 | `volumes/`          | tars of file volumes (orthanc-data, redis-data, …)                      |
 | `cold/`             | raw DB volume tars (`--cold` only: pg-data, openelis-pg, odoo-pg, openmrs-mysql) |
 | `keycloak/`         | realm export (`--keycloak-export` only)                               |
+| `config/`           | `.env` and the certificate: a new machine needs them to open the rest |
 | `manifest.json`     | git SHA, mode, profiles, per-artifact size + sha256                   |
 | `SHA256SUMS`        | `sha256sum -c`-compatible checksums (verified on restore)             |
 
@@ -54,11 +55,12 @@ forces coverage of every `compose/profiles/*.yml`. The CI override
 (POSTGRES_USER, OPENMRS_DB_ROOT_PASSWORD, OPENELIS_PG_PASSWORD,
 ODOO_DB_PASSWORD, REDIS_PASSWORD, …) are resolved *inside* the containers,
 where compose has already injected the `.env` values — nothing is hardcoded.
+An empty `OPENHIS_PROFILES=` means `base` alone.
 
 Caveats worth knowing:
 
 - **Only the account that makes a backup, and root, can open it**: it holds the
-  patients and the password hashes. Use one of these two to restore it, and to
+  patients, the password hashes and the passwords of `.env`. Use one of these two to restore it, and to
   copy it to another machine.
 - **Orthanc** splits its data: the index lives in the shared postgres
   (`orthanc` DB), pixel data in the `orthanc-data` volume. `backup.sh` takes
@@ -83,15 +85,42 @@ make restore BACKUP=backups/20260612T101500Z ARGS="--dry-run"  # preview only
 `restore.sh` verifies every artifact against `SHA256SUMS` (and refuses to
 continue on any mismatch), asks for a loud confirmation (type `RESTORE`;
 `--yes` skips it), then: stops the stack, restores the volume tars (redis-data
-strictly before redis restarts), copies SQLite files back, starts only the DB
-containers and waits on their healthchecks, replays the logical dumps
-(`pg_restore --clean --if-exists`, `mysql`, and a drop + `createdb` +
-`pg_restore` for odoo), and finally brings the full stack back up. When a
-`cold/` raw tar exists for a DB volume, the physical restore wins and the
-logical replay for that engine is skipped.
+strictly before redis restarts), copies SQLite files back, recreates the volumes
+of the databases, starts only their containers and waits for them, loads the
+dumps, and finally brings the full stack back up. When a `cold/` raw tar exists
+for a DB volume, the physical restore wins and the logical one for that engine is
+skipped.
 
-A post-restore checklist is printed at the end (`make health`, re-run
-`odoo-init` after an odoo DB restore, Keycloak realm import is manual, …).
+If a dump cannot be loaded, the script says which one, ends with an error and does
+**not** start the applications: nobody works on half of the data.
+
+**The passwords.** The databases of a backup open with the `.env` of the same
+backup. `restore.sh` takes it when the machine has none. When the machine has other
+passwords (`opm init` was run on it), the script stops and names them: add
+`ARGS="--backup-env"` to replace this `.env`, which is kept as
+`.env.before-restore.backup`. The certificate is taken only if `infra/ssl/` has none.
+A backup made by version 0.7 or older has no `config/`: keep a copy of `.env` with it.
+
+### On a new machine
+
+The server is lost, and a copy of `backups/<date>/` is on another disk. As root, or as
+the account that owns the copy:
+
+1. Install the prerequisites, the repository and `opm`: steps 1 and 2 of the
+   [quickstart](../docs/quickstart.md). Use the version that made the backup: its commit
+   is `git_sha` in `manifest.json` (`git checkout <git_sha>`). Do **not** run `opm init`.
+2. With the environment of `opm` active:
+
+   ```bash
+   make restore BACKUP=/path/to/backups/<date>
+   make health          # OpenMRS and OpenELIS need several minutes
+   ```
+3. Give the new machine the address of the old one (DNS or IP). If this is impossible:
+   `opm set-address https://<new address>`, then `make up`.
+
+**Practise this once, on another computer, before the day you need it.**
+
+A post-restore checklist is printed at the end.
 
 ### Self-test (offline, no Docker needed)
 

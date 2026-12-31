@@ -2359,6 +2359,36 @@ site, the CT and MR series analysed before this version were probably analysed i
 
 ---
 
+### DEF-097 — A backup is not enough to have the site back on another machine  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `scripts/backup.sh`, `scripts/restore.sh`
+**Symptom:** the backup did not have `.env`. On a new server, `opm init` makes other passwords and other
+client secrets than those of the restored databases: nobody can sign in to OpenMRS, OpenELIS or Odoo,
+and the services refuse each other. The restore also said "Restore complete" and started the
+applications when a database could not be loaded.
+**Fix:** the backup has `.env` and the certificate; `restore.sh` uses them on a machine that has none, and
+stops when the machine has other passwords (`--backup-env` replaces them). The volumes of the databases
+are recreated, so that nothing of the previous ones stays. A dump that cannot be loaded is an error, and
+the applications are not started.
+**To know:** a backup now opens everything: keep the copies as safe as the server. For a backup made by
+version 0.7 or older, keep the `.env` of the site with it.
+**Tests:** `tests/unit/platform/test_backup_scripts.py`; a full site restored on an empty machine
+(ST-05).
+
+---
+
+### DEF-098 — A site without any module starts all of them  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `Makefile`, `scripts/backup.sh`, `scripts/restore.sh`, `compose/base.yml`, integration-hub,
+analytics
+**Symptom:** `opm init` with `base` alone writes `OPENHIS_PROFILES=`. `make up` then started the five
+modules, about 6 GB of memory, and the hub looked for OpenMRS and OpenELIS.
+**Root cause:** an empty list was read as "not set", which means every profile.
+**Fix:** empty means `base` alone, everywhere. Only an absent line means every profile.
+**Tests:** `test_no_profile_is_not_every_profile`, `test_only_the_installed_applications_are_asked`.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

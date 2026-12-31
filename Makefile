@@ -26,11 +26,9 @@
 # Read OPENHIS_PROFILES from .env (if not already in environment).
 # Shell-based parsing handles comma-separated list → multiple -f flags.
 
-_PROFILES ?= $(shell grep -s '^OPENHIS_PROFILES=' .env | cut -d'=' -f2-)
-ifeq ($(_PROFILES),)
-  _PROFILES = emr,laboratory,erp,imaging,analytics
-endif
-OPENHIS_PROFILES ?= $(_PROFILES)
+# Set and empty means `base` alone; set nowhere, every profile.
+_PROFILES := $(shell grep -s '^OPENHIS_PROFILES=' .env || echo OPENHIS_PROFILES=emr,laboratory,erp,imaging,analytics)
+OPENHIS_PROFILES ?= $(patsubst OPENHIS_PROFILES=%,%,$(_PROFILES))
 export OPENHIS_PROFILES  # the containers read it too, the default value included
 
 # Build -f flags for each profile

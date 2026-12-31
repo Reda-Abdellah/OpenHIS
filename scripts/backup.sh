@@ -77,11 +77,9 @@ if (( ALL_PROFILES )); then
         PROFILES="${PROFILES:+${PROFILES},}${_p}"
     done
 else
-    PROFILES="${OPENHIS_PROFILES:-}"
-    if [[ -z "$PROFILES" && -f .env ]]; then
-        PROFILES="$(grep -s '^OPENHIS_PROFILES=' .env | cut -d'=' -f2- || true)"
-    fi
-    PROFILES="${PROFILES:-emr,laboratory,erp,imaging,analytics}"
+    # Set and empty means `base` alone; set nowhere, every profile.
+    _line="$(grep -s '^OPENHIS_PROFILES=' .env || echo '=emr,laboratory,erp,imaging,analytics')"
+    PROFILES="${OPENHIS_PROFILES-${_line#*=}}"
 fi
 
 COMPOSE=(docker compose -p openhis -f compose/base.yml)
@@ -254,7 +252,7 @@ backup_redis() {
                 # shellcheck disable=SC2016
                 if "${COMPOSE[@]}" exec -T redis sh -c \
                     'exec redis-cli ${REDIS_PASSWORD:+-a "$REDIS_PASSWORD" --no-auth-warning} INFO persistence' \
-                    | grep -q 'rdb_bgsave_in_progress:0'; then
+                    | grep 'rdb_bgsave_in_progress:0' >/dev/null; then
                     break
                 fi
                 if (( i == 60 )); then
@@ -434,6 +432,16 @@ backup_volume keycloak-data volumes
 if (( KEYCLOAK_EXPORT && ! COLD )); then
     backup_keycloak
 fi
+
+# ── The settings of the site: without them, a new machine cannot use the rest ─
+run mkdir -p "${OUT_ABS}/config"
+for _f in .env infra/ssl/tls.crt infra/ssl/tls.key; do
+    if (( DRY_RUN )) || [[ -f "$_f" ]]; then
+        run cp "$_f" "${OUT_ABS}/config/"
+    else
+        warn "${_f} not found — not in this backup"
+    fi
+done
 
 write_manifest
 
