@@ -2662,7 +2662,7 @@ the pages of OpenELIS first: it could create a second record.
 
 **Tests:** `test_openelis_patient_link.py`, `test_order_routing.py`, `test_public_address.py`; e2e S2.7, S6.4 and S6.5.
 
-> DEF-116 to DEF-122 come from an independent review of the merges, the HL7 messages, the radiology and the
+> DEF-116 to DEF-123 come from two independent reviews of the merges, the HL7 messages, the radiology and the
 > patient portal, after the release of `v0.8.0-beta`, which has them.
 
 ### DEF-116 — An imaging report goes to the patient who has the hospital number now  *(FIXED 2026-12-31)*
@@ -2673,7 +2673,8 @@ is corrected and goes to its right owner before the report is final. The report 
 second patient, who also saw it in the patient portal. When nobody had the number any more, the report was lost.
 **Cause:** the RIS keeps the number of the day of the order, and the hub looked for the patient with it.
 **Fix:** the report goes to the patient of the OpenMRS order. For an exam that has no such order, the name and the birth
-date must agree too (`openhis_sdk.identity`): if neither does, the report waits, and the audit log says why.
+date are compared too (`openhis_sdk.identity`): when they are those of another person, the report waits, and the audit
+log says why. When the order was deleted in OpenMRS, they must be the same.
 **To know:** the exams made under the former number are not in the patient portal of the first patient. They are in the
 RIS, and their reports in OpenMRS.
 **Tests:** `test_report_final.py`, `test_patient_context.py`, `test_identity.py`, `test_bus_consumer.py` of the RIS; e2e S3.15.
@@ -2683,11 +2684,16 @@ RIS, and their reports in OpenMRS.
 **Affected:** `services/hl7/{parser,handlers}.py`, `services/integration-hub/app/hl7_results.py`
 **Symptom:** PID-3 may have several numbers. The first one was used, whatever its type: a visit number could be the
 hospital number of somebody else, who then got the result, the visit or the new name. Nothing else was compared.
-**Fix:** the number is the one of type `MR`, or the only one: otherwise the answer is `AR`, with the reason. When both
-the name and the birth date are those of another person, an admission, an update or a discharge is refused (`AR`), and a
-result waits in the hub, with the reason in its audit log. One typing error does not stop a message.
-**To know:** an update (A08) that replaces the whole name and the birth date at once is refused too: a patient admitted
-as "unknown" is identified in OpenMRS, by a person.
+**Fix:** the number is the one of type `MR`, else `PI`, else the only one, a visit (`VN`) or an account (`AN`) excepted:
+otherwise the answer is `AR`, with the reason. When both the name and the birth date are those of another person, an
+admission, an update or a discharge is refused (`AR`), and a result waits in the hub, with the reason in its audit log.
+The same when the names have nothing in common and the message has no birth date, or only its year. One typing error
+does not stop a message, nor does a spelling ("Ben Ali Mohammed", "BENALI Mohamed").
+**To know:**
+- An update (A08) that changes both the name and the birth date is refused, unless the patient is registered as
+  `UNKNOWN` or `INCONNU`: correct the patient in OpenMRS, or send the two changes one after the other.
+- A name in Arabic letters and one in Latin letters are not compared: the birth date decides.
+- A message with the number of a relative who has the same name is not detected.
 **Tests:** `test_adt_openmrs.py`, `test_hl7_results.py`; e2e S7.9 and S7.10.
 
 ### DEF-118 — In the RIS, a report can be saved on the exam of another patient  *(FIXED 2026-12-31)*
@@ -2714,7 +2720,7 @@ A laboratory must send an invalid result with the status `X` or `W` in `OBX-11`:
 **Affected:** `services/integration-hub/app/translators/diagnostic_report.py`
 **Symptom:** "URGENT: biopsy within 7 days", in the field "Recommendation" of the RIS, was missing in OpenMRS. A report
 with findings and no impression was empty there. The audit log said `ok`.
-**Fix:** the conclusion in OpenMRS ends with the recommendation. Without an impression, it has the findings.
+**Fix:** the conclusion in OpenMRS has the recommendation, before the addenda. Without an impression, it has the findings.
 **To know:** the reports that are already in OpenMRS stay as they are, until an addendum sends them again.
 **Tests:** `test_report_final.py`; e2e S3.15.
 
@@ -2724,7 +2730,8 @@ with findings and no impression was empty there. The audit log said `ok`.
 **Symptom:** OpenMRS merges two records of one patient while a test of the one that goes is at the laboratory. The result
 was refused for a week, then given up. The same for the one sent by HL7 to another software.
 **Cause:** OpenELIS knows the record that is gone.
-**Fix:** the result goes to the record that has the hospital number now, if the name or the birth date is the same.
+**Fix:** when OpenMRS says that it has merged this record, the result goes to the one that has its hospital number now. A
+result corrected after the merge replaces the copy that OpenMRS made of the first one.
 **To know:** the patient portal does not show the laboratory reports of the record that is gone. They are in OpenMRS.
 **Tests:** `test_result_routing.py`; e2e S2.10.
 
@@ -2734,6 +2741,20 @@ was refused for a week, then given up. The same for the one sent by HL7 to anoth
 **Symptom:** after a merge, a search with the number of the old card found nothing: the patient looked like a new one.
 **Fix:** the page, `/api/patients/lookup` and the FHIR search give the record that was kept.
 **Tests:** `test_patients.py`.
+
+### DEF-123 — After a merge in OpenMRS, the imaging reports are missing  *(FIXED 2027-01-01)*
+
+**Affected:** `services/integration-hub/app/worker.py`
+**Symptom:** a patient has two records in OpenMRS, and an imaging report in one of them. After the merge, the record that
+is kept has the orders and the laboratory values of both, but not the report: it stays in the record that is gone, where
+nobody looks.
+**Cause:** the merge of OpenMRS does not know the reports of its FHIR module.
+**Fix:** when the hub sees that a patient has got the hospital number of a merged one, it files the reports again, for the
+right patient. The audit log says `patient_merged`. The merges of the past are followed too, as the hub goes through its
+list of patients.
+**To know:** the MPI, the RIS, OpenELIS and Odoo keep both records after a merge in OpenMRS. The MPI and OpenELIS have a
+page to merge them.
+**Tests:** `test_merged_reports.py`; e2e S3.16.
 
 ---
 

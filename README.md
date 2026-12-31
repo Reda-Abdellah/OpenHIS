@@ -379,9 +379,9 @@ part was applied, the text of the `AA` says which):
 | ADT^A40 | Sends the two patients to the review queue of the MPI, where an administrator merges them or not. Merges nothing by itself |
 | ORU^R01 | Publishes the results as `observation.received` |
 
-The patient is the one of `PID-3`: the number of type `MR`, or the only one. With several numbers and
-none of type `MR`, or when both the name and the birth date are those of another patient, nothing is
-filed: `AR`, or for a result a `failed` line in the audit log of the integration-hub.
+The patient is the one of `PID-3`: the number of type `MR`, else `PI`, else the only one, a visit (`VN`)
+or an account (`AN`) excepted. When no number is certain, or when the name and the birth date are those of
+another patient, nothing is filed: `AR`, or for a result a `failed` line in the audit log of the integration-hub.
 
 ---
 
