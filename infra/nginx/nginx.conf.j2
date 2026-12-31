@@ -26,6 +26,11 @@ http {
     # X-Forwarded-Proto; otherwise it is the scheme of this connection.
     map $http_x_forwarded_proto $public_scheme { default $scheme; https https; }
     map $public_scheme $public_port { default 80; https 443; }
+
+    # Added when the application does not send them itself (an empty one is not sent).
+    map $upstream_http_x_frame_options        $frame_options  { "" SAMEORIGIN;  default ""; }
+    map $upstream_http_x_content_type_options $type_options   { "" nosniff;     default ""; }
+    map $upstream_http_referrer_policy        $referrer       { "" same-origin; default ""; }
 {% if public_url.startswith('https://') %}
     # Sign-in works on the public address only, so browsers are sent there. The
     # server itself (opm, make e2e) and OpenELIS keep http://localhost.
@@ -95,6 +100,13 @@ http {
         if ($other_address) { return 301 {{ public_url }}$request_uri; }
 {% endif %}
         root /usr/share/nginx/html;
+
+        # No other site can show a page of the platform inside its own, and get clicks
+        # on it; the address of a page (it may name a patient) stays inside. A location
+        # with an add_header of its own does not have these three.
+        add_header X-Frame-Options        $frame_options always;
+        add_header X-Content-Type-Options $type_options  always;
+        add_header Referrer-Policy        $referrer      always;
 
         # ── Internal JWT guards (njs, RS256-verified against Keycloak JWKS) ────
         # Mapped to jwt-auth.js; used as auth_request gates by locations whose

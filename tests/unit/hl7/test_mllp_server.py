@@ -10,7 +10,7 @@ These tests complement the existing unit tests for the parser/builder
 by exercising the actual network transport layer that was previously
 always disabled in tests (MLLP_ENABLED=false).
 """
-import asyncio, os, sys, pytest
+import asyncio, sys, pytest
 from pathlib import Path
 
 HL7_SERVICE = str(Path(__file__).parent.parent.parent / "services" / "hl7")

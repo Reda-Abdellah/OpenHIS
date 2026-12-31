@@ -1,7 +1,7 @@
 import datetime
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-from database import get_db, rows_to_list, row_to_dict
+from database import get_db, rows_to_list
 from matcher import MATCH_THRESHOLD, compute_match_score, find_candidates
 from openhis_sdk.auth import require_roles
 from routers.patients import merge_records, publish_patient_merged, surviving_record
@@ -31,7 +31,6 @@ def list_candidates(status: str = "pending"):
 @router.post("/run", dependencies=[Depends(require_roles("clinician", "admin"))])
 def run_matching():
     """Scan all active patients and create match_candidates above threshold."""
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with get_db() as db:
         patients = rows_to_list(db.execute(
             "SELECT * FROM master_patients WHERE status='active'"

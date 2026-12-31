@@ -4,7 +4,6 @@ Covers: health, summary (empty + seeded), per-domain, trends,
         CSV export, refresh trigger, TAT computation, bar-chart
         data shaping, pruning guard, startup env guard (DEF-007).
 """
-import datetime
 import json
 from pathlib import Path
 

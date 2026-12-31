@@ -75,3 +75,14 @@ class TestRetention:
     @pytest.mark.parametrize("days", ["", "0", "4"])
     def test_the_rows_stay(self, tmp_path, monkeypatch, request, days):
         assert set(self._rows_after_start(tmp_path, monkeypatch, request, days)) == {"old", "new"}
+
+
+def test_a_row_that_cannot_be_written_is_seen(client, monkeypatch, caplog):
+    """T-31: it was lost without a word. The synchronisation itself must go on."""
+    import asyncio
+
+    from app.db import audit
+    monkeypatch.setattr(audit, "AUDIT_DB_PATH", "/no-such-folder/audit.db")
+    asyncio.run(audit.log_event("synced", "Patient", "PAT-1", status="ok"))
+    assert [r.levelname for r in caplog.records if "Audit row lost" in r.getMessage()
+            and "Patient/PAT-1" in r.getMessage()] == ["ERROR"]

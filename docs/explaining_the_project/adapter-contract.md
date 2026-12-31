@@ -29,25 +29,32 @@ services/integration-hub/app/services/
 
 ## 3. Required functions
 
-Each adapter module must expose at minimum the functions that `worker.py` calls. Use `async def` and `httpx.AsyncClient`.
+Every adapter has `health_check()`. The others depend on the direction of the data. Use `async def` and
+`httpx.AsyncClient`.
 
 ```python
 import httpx
 from app.config import MY_SYSTEM_URL, MY_SYSTEM_USER, MY_SYSTEM_PASS
 
-async def get_recent_patients() -> list[dict]:
-    """Return FHIR Patient resources modified in the last poll window."""
-    ...
+async def health_check() -> bool:
+    """True when the system answers. Without a password: it is called often."""
 
-async def upsert_patient(patient: dict) -> str:
+async def get_recent_patients() -> list[dict]:      # OpenHIS reads from the system
+    """Return FHIR Patient resources modified in the last poll window."""
+
+async def upsert_patient(patient: dict) -> str:     # OpenHIS writes to the system
     """
     Create or update a patient in the target system.
     Returns the target system's patient ID. Raises when nothing was written.
     """
-    ...
 ```
 
-Add any additional functions for orders, results, or documents following the same async pattern.
+| Adapter | OpenHIS reads | OpenHIS writes |
+|---|---|---|
+| `openmrs` | patients, orders, counts | reports, observations |
+| `openelis` | reports, results, rejected orders | patients, orders |
+| `odoo` | — | patients |
+| `ris` | reports, for `/api/context` | — (it receives the orders by the bus) |
 
 ---
 
@@ -75,7 +82,6 @@ After a successful sync, the worker publishes to the bus. Payloads must be flat 
 | `lab_order.routed`  | `omrs_id`, `oe_id` |
 | `imaging_order.routed` | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `lab_result.ready`  | `oe_id`, `subject`, `version` (another one for each correction) |
-| `imaging.completed` | `study_uid`, `patient_id` |
 
 `lab_result.ready` does not wait for a sync: it is published when the hub reads a result validated in OpenELIS.
 
@@ -93,7 +99,7 @@ The retry queue is stored in the hub's SQLite database and survives a restart. A
 async def upsert_patient(patient: dict) -> str:
     async with httpx.AsyncClient() as client:
         r = await client.post(...)
-        r.raise_for_status()   # let worker.py handle failures
+        r.raise_for_status()   # delivery.py handles the failure
         ...
 ```
 
@@ -101,4 +107,6 @@ async def upsert_patient(patient: dict) -> str:
 
 ## 7. Testing
 
-Integration tests live in `tests/integration/`. Each adapter must have at least one test that uses a real (or docker-based) instance of the external system — no mocks at the adapter boundary.
+Unit and integration tests (`tests/unit/integration-hub/`, `tests/integration/`) run without a network: `respx` answers in place of the external system. Mock the HTTP calls, never the functions of the adapter.
+
+That proves nothing about the real application, whose answers are often not those of its documentation. Each flow therefore has a scenario in `tests/e2e/`, against the real containers.

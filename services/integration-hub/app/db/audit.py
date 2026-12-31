@@ -4,12 +4,15 @@ SQLite-backed audit log for integration-hub.
 Every sync event (success, failure, retry) is appended to the audit_events
 table. The DB file path is set via config.AUDIT_DB_PATH (default: /data/hub-audit.db).
 """
+import logging
 import os
 import aiosqlite
 from datetime import datetime, timezone
 
 from app.config import AUDIT_DB_PATH
 from app.db import write_lock
+
+log = logging.getLogger("hub.audit")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -57,8 +60,8 @@ async def log_event(
                  direction, status, detail, attempts),
             )
             await db.commit()
-    except Exception:
-        pass  # Audit failure must never break the sync path
+    except Exception as exc:   # must never stop a synchronisation, but must be seen
+        log.error("Audit row lost (%s %s/%s %s): %s", event_type, resource_type, resource_id, status, exc)
 
 
 async def delete_before(date: datetime) -> int:

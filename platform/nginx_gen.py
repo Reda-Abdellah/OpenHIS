@@ -7,6 +7,7 @@ Usage (standalone):
 
 Called by OPM automatically on enable/disable.
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -57,6 +58,9 @@ def build_context(active_profiles: list[str], public_url: str = DEFAULT_PUBLIC_U
             upstream_addr: str = route.get("upstream", "")
             if not path or not upstream_addr:
                 continue
+            # Both are written in nginx.conf as they are.
+            if not re.fullmatch(r"/[A-Za-z0-9_/-]+", path) or not re.fullmatch(r"[a-z0-9-]+:\d+", upstream_addr):
+                raise ValueError(f"profile {p}: nginx route {path!r} → {upstream_addr!r} is not valid")
             name = _slug(upstream_addr)
             if name not in seen_upstreams:
                 seen_upstreams.add(name)

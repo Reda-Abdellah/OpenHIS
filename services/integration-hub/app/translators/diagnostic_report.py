@@ -1,37 +1,3 @@
-import datetime
-
-def to_fhir_diagnostic_report_lab(payload: dict) -> dict:
-    """Convert LIS final result payload → FHIR DiagnosticReport."""
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-    observations = []
-    for i, r in enumerate(payload.get("results", [])):
-        observations.append({
-            "resourceType": "Observation",
-            "id": f"obs-{payload.get('order_id')}-{i}",
-            "status": "final",
-            "code": {"text": r.get("analyte")},
-            "subject": {"reference": f"Patient/{payload.get('ehr_patient_id')}"},
-            "valueQuantity": {
-                "value": _try_float(r.get("value")),
-                "unit":  r.get("unit", ""),
-                "system": "http://unitsofmeasure.org",
-            },
-            "interpretation": [{"text": r.get("flag", "normal")}],
-            "referenceRange": [{"text": r.get("reference_range")}] if r.get("reference_range") else [],
-        })
-    return {
-        "resourceType": "DiagnosticReport",
-        "id": f"lab-{payload.get('order_id')}",
-        "status": "final",
-        "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/v2-0074",
-                                   "code": "LAB", "display": "Laboratory"}]}],
-        "code": {"text": payload.get("test_code", "Lab Result")},
-        "subject": {"reference": f"Patient/{payload.get('ehr_patient_id')}"},
-        "issued": now,
-        "result": [{"reference": f"#{o['id']}"} for o in observations],
-        "contained": observations,
-    }
-
 # "amended" rather than its narrower "appended": OpenMRS does not know the
 # latter and would store "unknown".
 _RIS_STATUS_TO_FHIR = {"FINAL": "final", "ADDENDUM": "amended"}
@@ -89,12 +55,6 @@ def shorten_conclusion(report: dict, limit: int, text_id: str) -> dict:
         "result": [{"reference": f"Observation/{text_id}"}],
     }
 
-
-def _try_float(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 def _b64(text: str) -> str:
     import base64

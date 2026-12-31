@@ -1342,49 +1342,29 @@ Do these last. Safe, low-risk, and mostly cosmetic — but they reduce the cogni
 
 ## Progress tracker
 
-Check tasks off as they land. Link the PR number after the title.
+Closed on 2026-12-31 (ST-07). Nothing below is waiting, except T-24.
 
-### Phase 1 — Stop the bleeding (P0)
-- [ ] T-01: Delete the dead NJS JWT guard
-- [ ] T-02: Lock down ai-controller pipeline registration and runtime
-- [ ] T-03: Authenticate all admin routers
-- [ ] T-04: Make DEV_MODE opt-in; add auth-enforcing test harness
-- [ ] T-05: Add role checks to RIS orders/patients and MPI lookup
-- [ ] T-06: Lock down integration-hub event ingest and simulator
-- [ ] T-07: Fix BusConsumer ack semantics and add dead-letter path
-- [ ] T-08: Remove MLLP host port mapping
-- [ ] T-09: Template Keycloak realm secrets at opm init
-- [ ] T-10: Fix opm init to cover all secrets
-
-### Phase 2 — Detection infrastructure (P1)
-- [ ] T-11: Migrate admin to SDK; fix CI drift regex
-- [ ] T-12: Add ruff lint; ban datetime.utcnow; cleanup sweep
-- [ ] T-13: Fix CI pytest paths, Makefile, CLAUDE.md refs
-
-### Phase 3 — Correctness (P1)
-- [ ] T-14: Fix adapter error handling to match contract
-- [ ] T-15: Reconcile adapter contract with reality
-- [ ] T-16: Fix MPI matcher (diacritics, threshold ADR)
-- [ ] T-17: Fix HL7 parser, Redis pooling, rename token.py, centralize maxlen
-- [ ] T-18: Fix FHIR translator edge cases
-- [x] T-19: Fix opm commands (config auth, upgrade wait, timeouts)
-- [ ] T-20: Fix opm add-service scaffold
-- [x] T-21: Implement data retention policies
-
-### Phase 4 — Hardening (P2)
-- [ ] T-22: nginx security headers + rate limits + path allowlist
-- [x] T-23: Keycloak real healthcheck + admin password enforcement
-- [ ] T-24: Dockerfiles — non-root, pin, multi-stage, .dockerignore
-- [ ] T-25: Fix simulator build context + add SDK
-- [ ] T-26: CI supply chain — pip-audit, trivy, SBOM, provenance
-
-### Phase 5 — Cleanup (P3)
-- [ ] T-27: Consolidate compose files
-- [ ] T-28: Archive or remove services/_legacy/
-- [ ] T-29: Doc directories, .gitignore, CHANGELOG
-- [ ] T-30: Remove dead SDK code or wire it
-- [ ] T-31: Audit log fallback visibility
-- [ ] T-32: Template the three infra DB passwords
+| Tasks | Outcome |
+|---|---|
+| T-01 to T-11 | Done in July 2026. T-01 the other way round: the njs guard is kept, and verifies the signature of the tokens |
+| T-12 | Done: `ruff.toml` and a step of CI. No pre-commit: CI is enough |
+| T-13 | Done: `make test-service SVC=mpi` runs again |
+| T-14 | Done: the adapters raise, `app/delivery.py` tries again for a week (DEF-064, DEF-093) |
+| T-15 | Done: the contract says what the adapters do |
+| T-16, T-17 | Done in July 2026 |
+| T-18 | Done: the function that could write `Patient/None` was never called, and is removed; the others raise |
+| T-19, T-21, T-23 | Done, see [INDEX.md](INDEX.md) |
+| T-20 | Done: `opm add-service` creates a service that follows the contract, and a test proves it |
+| T-22 | Done for the headers and the check of the routes. **No rate limit in nginx:** a whole hospital can come from one address, and would be blocked with the attacker. Keycloak and the patient portal limit the failed sign-ins of each account |
+| T-24 | **Left for later:** the containers run as root. The volumes of the existing sites belong to root, so the change needs a migration of its own. The Dockerfiles stay simple: one stage, and no `.dockerignore`, because BuildKit only reads the files that are copied |
+| T-25 | Done: no more `${PWD}` in `compose/` |
+| T-26 | Done with ST-06: fixed versions, and `pip-audit` each Monday. No Trivy: the findings of the third-party images cannot be corrected here |
+| T-27 | Done: the two old `docker-compose.yml` are removed |
+| T-28 | Done: `services/_legacy/` is removed. Its profile started nothing. The tag `v0.7.0-alpha` has the code |
+| T-29 | Done: one contributor guide, one security policy |
+| T-30 | Done: `RequestLoggingMiddleware` is removed, nothing used it |
+| T-31 | Done: an audit row that cannot be written is an error in the log of the hub |
+| T-32 | Done: the passwords of the three databases come from `.env` |
 
 ---
 

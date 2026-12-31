@@ -8,7 +8,6 @@ filter by master_id, by action, with a row limit. The corresponding write side
 in test_patients.py and test_bus_consumer.py.
 """
 import uuid
-import pytest
 
 
 def _seed_audit(db, *, master_id=None, action="created", details=""):

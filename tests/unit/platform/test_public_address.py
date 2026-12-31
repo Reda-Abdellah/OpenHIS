@@ -151,6 +151,18 @@ def test_applications_know_the_scheme_the_browser_used(tmp_path):
         assert not re.search(r"X-Forwarded-Port\s+80;", conf)
 
 
+@pytest.mark.parametrize("path, upstream", [
+    ("/bed-board/", "bed-board:8099; } location / { return 200;"), ("/x { return 200; } location /y", "x:80"),
+    ("bed-board", "bed-board:8099"), ("/bed-board/", "bed-board")])
+def test_the_routes_of_an_added_profile_are_checked(tmp_path, monkeypatch, path, upstream):
+    routes = [{"path": "/bed-board/", "upstream": "bed-board:8099"}]
+    monkeypatch.setattr(nginx_gen, "get_all_profiles", lambda: {"beds": {"nginx_routes": routes}})
+    assert "location /bed-board/ {" in nginx_gen.render(["beds"], tmp_path / "nginx.conf")
+    routes[0] = {"path": path, "upstream": upstream}
+    with pytest.raises(ValueError, match="beds"):
+        nginx_gen.render(["beds"], tmp_path / "nginx.conf")
+
+
 def test_openmrs_uses_the_scheme_nginx_gives():
     """Else it asks Keycloak to come back on http://, which Keycloak refuses."""
     openmrs = _service("profiles/emr.yml", "openmrs")

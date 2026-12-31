@@ -109,7 +109,7 @@ services:
   # Login: the Keycloak user "admin", password = ADMIN_PASS (.env) at first boot
   admin:
     build:
-      context: ${PWD}
+      context: ..
       dockerfile: services/admin/Dockerfile
     environment:
       <<: *logs
@@ -141,7 +141,7 @@ services:
   # Health:  http://localhost/mpi/api/health
   mpi:
     build:
-      context: ${PWD}
+      context: ..
       dockerfile: services/mpi/Dockerfile
     environment:
       <<: *logs
@@ -173,7 +173,7 @@ services:
   # Health:  http://localhost/integration-hub/api/health
   integration-hub:
     build:
-      context: ${PWD}
+      context: ..
       dockerfile: services/integration-hub/Dockerfile
     environment:
       <<: *logs
@@ -226,7 +226,7 @@ services:
   # Health:  http://localhost/hl7/api/health
   hl7:
     build:
-      context: ${PWD}
+      context: ..
       dockerfile: services/hl7/Dockerfile
     environment:
       <<: *logs
@@ -319,7 +319,7 @@ services:
   # Services not in the active profile return 502 — this is expected.
   nginx:
     build:
-      context: ${PWD}/infra/nginx
+      context: ../infra/nginx
       dockerfile: Dockerfile
     environment:
       # JWKS endpoint the njs JWT guard verifies RS256 signatures against.

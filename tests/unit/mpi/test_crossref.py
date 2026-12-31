@@ -7,7 +7,6 @@ tuple is unique. This is the integration spine that lets every downstream
 consumer resolve a foreign id to a single canonical patient.
 """
 import uuid
-import pytest
 
 
 def _new_patient(client, **overrides):
