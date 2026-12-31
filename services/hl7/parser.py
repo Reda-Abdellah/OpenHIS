@@ -41,12 +41,15 @@ def _rep(field: str, idx: int, default: str = '') -> str:
 
 
 def _patient_number(identifiers: str) -> str:
-    """The hospital number in a list of identifiers (PID-3, MRG-1): the one of type MR, or
-    the only one. "" when several could be it: the visit or insurance number of one patient
-    may be the hospital number of another."""
-    listed = [i for i in (identifiers or '').split('~') if _comp(i, 0) not in ('', '""')]
-    typed = [i for i in listed if _comp(i, 4).upper() == 'MR']
-    numbers = {_comp(i, 0) for i in typed or listed}
+    """The hospital number in a list of identifiers (PID-3, MRG-1): the one of type MR, else
+    of type PI, else the only one. "" when several could be it: the insurance number of one
+    patient may be the hospital number of another. A visit or an account is not a patient."""
+    listed: dict[str, set[str]] = {}
+    for i in (identifiers or '').split('~'):
+        if _comp(i, 0) not in ('', '""'):
+            listed.setdefault(_comp(i, 4).upper(), set()).add(_comp(i, 0))
+    numbers = listed.get('MR') or listed.get('PI') or {
+        n for kind, found in listed.items() if kind not in ('VN', 'AN') for n in found}
     return numbers.pop() if len(numbers) == 1 else ''
 
 
