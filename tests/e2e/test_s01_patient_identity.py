@@ -182,7 +182,7 @@ class TestS1_PatientIdentity:
         assert r.status_code == 200, (
             f"OpenELIS FHIR search failed: {r.status_code} {r.text[:200]}"
         )
-        assert r.json().get("total", 0) >= 1
+        assert r.json().get("entry")      # no "total" when there is more than one page
 
     def test_s1_7_admin_audit_records_sync(self, admin_api, request):
         """Admin /api/audit captures patient.synced event for the new master record."""

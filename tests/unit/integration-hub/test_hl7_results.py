@@ -59,6 +59,7 @@ class Openmrs:
         self.stored: list[dict] = []
         self.sent: list[dict] = []
         self.down = False
+        self.lost_answers = 0
         self.refuse_value = None
         router.route(host="openmrs-hub-test").mock(side_effect=self.answer)
 
@@ -78,6 +79,12 @@ class Openmrs:
                      "conceptReferenceTerm": {"code": key[1]}}]}
                 for c in self.concepts.get(key, [])]})
         kind = req.url.path.removeprefix("/openmrs/ws/fhir2/R4/")
+        if (req.method, kind) == ("GET", "Observation"):
+            asked = req.url.params
+            return httpx.Response(200, json={"entry": [
+                {"resource": o["resource"]} for o in self.stored
+                if (o["patient"], o["concept"], o["resource"]["effectiveDateTime"])
+                == (f"Patient/{asked['patient']}", asked["code"], asked["date"])]})
         if req.method == "GET":
             found = self.patients.get(req.url.params.get("identifier"), []) if kind == "Patient" else []
             return httpx.Response(200, json={"entry": [
@@ -101,7 +108,10 @@ class Openmrs:
                  "concept": held["uuid"], "value": value, "unit": held["units"],
                  "status": obs["status"] if obs["status"] in ("preliminary", "amended") else "final",
                  "flag": [i.get("coding", [{}])[0].get("code") for i in obs.get("interpretation", [])][:1]}
-        self.stored.append(shown)
+        self.stored.append({**shown, "resource": {**obs, "id": shown["id"], "status": shown["status"]}})
+        if self.lost_answers:
+            self.lost_answers -= 1
+            raise httpx.ReadTimeout("no answer")
         return httpx.Response(201, json={"id": shown["id"]})
 
     def values(self):
@@ -177,6 +187,23 @@ def test_a_repeated_event_is_filed_once(hub, openmrs, world, start):
     consume(restarted, event(HB, K))
     poll(restarted, world)
     assert openmrs.values() == [7.9, 4.1]
+
+
+def test_a_result_whose_answer_was_lost_is_not_filed_twice(hub, openmrs, world):
+    """DEF-102: OpenMRS has it, and the hub was cut off before it knew."""
+    openmrs.lost_answers = 2
+    file(hub, world, HB, STOOL)
+    assert len(hub.rows(event_type="fhir_push_failed")) == 2
+    poll(hub, world, later=60)
+    assert openmrs.values() == [7.9, "No ova seen"]
+    assert len(hub.rows(event_type="retry_ok")) == 2
+
+
+def test_another_result_of_the_same_time_is_filed(hub, openmrs, world):
+    file(hub, world, HB)
+    file(hub, world, HB.replace("|7.9|", "|8.4|"))                      # corrected
+    file(hub, world, HB.replace("||||F|", "||||P|").replace("|||F|", "|||P|"))   # preliminary
+    assert openmrs.values() == [7.9, 8.4, 7.9]
 
 
 def test_same_message_id_with_other_content_is_not_taken_for_a_repeat(hub, openmrs, world):

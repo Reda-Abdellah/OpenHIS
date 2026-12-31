@@ -6,7 +6,7 @@ from typing import Optional
 from datetime import datetime, timezone
 from database import get_db, rows_to_list
 from jwt_auth import require_roles
-from runner import run_job
+from runner import remove_files, run_job
 import orthanc_client as oc
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -163,4 +163,6 @@ def get_job(job_id: str):
                dependencies=[Depends(require_roles("admin", "radiologist"))])
 def delete_job(job_id: str):
     with get_db() as db:
-        db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+        known = db.execute("DELETE FROM jobs WHERE id=?", (job_id,)).rowcount
+    if known:
+        remove_files(job_id)

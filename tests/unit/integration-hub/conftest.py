@@ -107,6 +107,7 @@ class World:
             "mappings": [{"conceptMapType": {"name": "BROADER-THAN"},
                           "conceptReferenceTerm": {"code": "718-7"}}], "decimals": True}]}
         self.broken = None                     # a type of resource that OpenMRS fails to create
+        self.lost_answer = None                # one that it creates, once, without an answer
         self.status = 503
         self.body = None        # JSON that comes with the status above
         self.now = 1_800_000_000.0
@@ -216,7 +217,7 @@ class World:
             assert req.method == "GET" and req.headers["Authorization"] == "Bearer hub-token"
             return self._close("openmrs", req.url.params["username"], self.up["openmrs_write"])
         if req.method == "GET":
-            if not self.up["openmrs_read"] and parent == "R4":     # the searches
+            if not self.up["openmrs_read"] and kind in ("Patient", "ServiceRequest"):    # the polls
                 return httpx.Response(503)
             if kind == "Patient":
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
@@ -226,6 +227,17 @@ class World:
                 assert req.url.params["source"] == "LOINC"
                 return httpx.Response(200, json={
                     "results": self.concepts.get(req.url.params["code"], [])})
+            if (parent, kind) == ("R4", "Observation"):
+                asked = req.url.params
+                return self._bundle(*(
+                    o for o in self.values.values()
+                    if (o["subject"]["reference"], o["code"]["coding"][0]["code"], o["effectiveDateTime"])
+                    == (f"Patient/{asked['patient']}", asked["code"], asked["date"])))
+            if (parent, kind) == ("R4", "DiagnosticReport"):
+                asked = req.url.params
+                return self._bundle(*(
+                    r for r in self.reports if r["subject"]["reference"] == f"Patient/{asked['patient']}"
+                    and asked["code"] in [f"{c['system']}|{c['code']}" for c in r["code"]["coding"]]))
             if parent == "DiagnosticReport":
                 report = next(r for r in self.reports if r["id"] == kind)
                 refs = [r for r in report.get("result", [])
@@ -264,6 +276,9 @@ class World:
             self.reports.append(resource)
         elif kind == "Observation":
             self.values[resource["id"]] = resource
+        if self.lost_answer == kind:
+            self.lost_answer = None
+            raise httpx.ReadTimeout("no answer")
         return httpx.Response(201, json=resource)
 
     def _refusal(self, resource):

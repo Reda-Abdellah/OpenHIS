@@ -78,6 +78,31 @@ def linked(world):
             for report in world.reports for r in report.get("result", [])]
 
 
+@pytest.mark.parametrize("lost", ["Observation", "DiagnosticReport"])
+def test_a_lost_answer_shows_nothing_twice(world, start, lost):
+    """DEF-102: OpenMRS has it, and the hub was cut off before it knew."""
+    world.lost_answer = lost
+    hub = start()
+    hub.poll()
+    assert hub.rows(event_type="result_route_failed")
+    world.now += 60
+    hub.poll()
+    assert world.shown() == [(7.9, "g/dL")]
+    assert len(world.reports) == 1 and linked(world) == list(world.values)
+    assert not hub.rows(event_type="value_route_failed")
+
+
+def test_the_same_value_of_another_order_is_another_result(world, start):
+    hub = start()
+    hub.poll()
+    [first] = world.oe_reports.values()
+    world.oe_reports["dr-2"] = {**first, "id": "dr-2", "result": [{"reference": "Observation/obs-2"}]}
+    world.validate("7.9", "obs-2")
+    hub.poll()
+    assert world.shown() == [(7.9, "g/dL")] * 2
+    assert len(world.reports) == 2 and sorted(linked(world)) == sorted(world.values)
+
+
 def value_rows(hub):
     return [(r["status"], r["detail"]) for r in reversed(hub.rows(event_type="value_route_failed"))]
 
