@@ -379,6 +379,10 @@ part was applied, the text of the `AA` says which):
 | ADT^A40 | Sends the two patients to the review queue of the MPI, where an administrator merges them or not. Merges nothing by itself |
 | ORU^R01 | Publishes the results as `observation.received` |
 
+The patient is the one of `PID-3`: the number of type `MR`, or the only one. With several numbers and
+none of type `MR`, or when both the name and the birth date are those of another patient, nothing is
+filed: `AR`, or for a result a `failed` line in the audit log of the integration-hub.
+
 ---
 
 ## Event Bus
@@ -395,7 +399,7 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 | `imaging_order.routed` | integration-hub | ris, analytics | `omrs_id`, `mrn`, `patient_name`, `birth_date`, `sex`, `exam`, `priority`, `scheduled_date`, `requesting_physician`, `clinical_info` |
 | `imaging_order.stopped` | integration-hub | ris, analytics | `omrs_id` |
 | `lab_result.ready` | integration-hub | analytics | `oe_id`, `subject` |
-| `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]` |
+| `observation.received` | hl7 | integration-hub, analytics | `message_id`, `control_id`, `sending_app`, `mrn`, `lastname`, `firstname`, `birthdate`, `sex`, `orders[].observations[]`, `left_out` |
 | `observation.synced` | integration-hub | analytics | `message_id`, `omrs_id` |
 | `identity.user-disabled` | admin | integration-hub, analytics | `keycloak_id`, `username` |
 | `patient.merged` | mpi | analytics | `surviving_mrn`, `deprecated_mrn`, `ts` |

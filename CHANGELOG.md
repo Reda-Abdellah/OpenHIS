@@ -7,6 +7,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Fixed
+- DEF-116: an imaging report goes to the patient of its order. It went to the patient who had the hospital number that day, another one if the number had been corrected meanwhile
+- DEF-117: an HL7 message goes to the patient whose number has the type `MR` in PID-3, or is alone there: the first one was used, even a visit number. It is refused when both the name and the birth date are those of somebody else. **Before the upgrade, check what the other software sends:** several numbers without one of type `MR` are refused
+- DEF-118: in the RIS, a report can no longer be signed on the exam of another patient when the server is slow
+- DEF-119: the answer to an HL7 result says what is not in OpenMRS: comments (`NTE`) and tests without a result
+- DEF-120: the recommendation of the radiologist is in OpenMRS, and the findings when there is no impression
+- DEF-121: a laboratory result follows a patient whose record was merged in OpenMRS
+- DEF-122: in the MPI, the old number of a merged patient leads to the record that was kept
+
 ---
 
 ## [0.8.0-beta] — 2026-12-31

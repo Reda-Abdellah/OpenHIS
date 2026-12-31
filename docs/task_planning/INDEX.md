@@ -72,7 +72,7 @@
 | ST-07 | Every task of the remediation plan is done, or closed with the reason | EP-06 | 2026-12-31 | `fix/remediation-leftovers` |
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile, and the way back ([guide](../upgrading-to-0.8.md)) | EP-06 | 2026-12-31 | `fix/long-run` |
 | ST-09 | Run of four hours, every profile (DEF-099 to DEF-102): memory stable, no restart | EP-06 | 2026-12-31 | `fix/long-run` |
-| ST-10 | `v0.8.0-beta`: CHANGELOG, [upgrade guide](../upgrading-to-0.8.md), opm 0.8.0-beta.1 | EP-06 | 2026-12-31 | `release/0.8.0-beta` |
+| ST-10 | `v0.8.0-beta`: CHANGELOG, [upgrade guide](../upgrading-to-0.8.md), opm 0.8.0-beta.1; tag, images and GitHub release | EP-06 | 2026-12-31 | `release/0.8.0-beta` |
 
 ---
 
@@ -193,6 +193,13 @@
 | DEF-113 | In OpenELIS, the person to contact takes the place of the patient | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 | DEF-114 | In OpenELIS, the day and the month of a birth date are exchanged | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 | DEF-115 | A patient or a result that OpenELIS saves while its FHIR store is down never reaches OpenMRS | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-116 | An imaging report goes to the patient who has the hospital number now | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-117 | An HL7 message can go to the wrong patient | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-118 | In the RIS, a report can be saved on the exam of another patient | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-119 | An HL7 comment or a test without a result is left out without a word | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-120 | The recommendation of the radiologist does not reach OpenMRS | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-121 | A result validated after a merge in OpenMRS never reaches it | `FIXED 2026-12-31` | `fix/right-chart` |
+| DEF-122 | The old number of a merged patient leads nowhere in the MPI | `FIXED 2026-12-31` | `fix/right-chart` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
