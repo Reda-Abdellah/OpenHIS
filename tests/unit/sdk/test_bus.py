@@ -303,6 +303,7 @@ async def test_fallback_handler_failure_follows_dlq_semantics():
 
     async with _running(consumer):
         assert await _eventually(dlq_has_entry)
+        assert await _eventually(_no_pending(client))   # it is acknowledged just after
 
     dlq = await client.xrange(DLQ_STREAM, "-", "+")
     assert len(dlq) == 1
@@ -332,6 +333,7 @@ async def test_malformed_json_payload_eventually_dead_letters():
 
     async with _running(consumer):
         assert await _eventually(dlq_has_entry)
+        assert await _eventually(_no_pending(client))   # it is acknowledged just after
 
     dlq = await client.xrange(DLQ_STREAM, "-", "+")
     assert dlq[0][1]["payload"] == "{not-json"
