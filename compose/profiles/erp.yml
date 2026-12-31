@@ -4,8 +4,8 @@
 #
 # Enable: OPENHIS_PROFILES=erp make up
 # Routes: /odoo/ → Odoo UI, /web → Odoo SPA (root-relative), /longpolling/ → WS
-# Direct: port 8069 (XML-RPC, REST API)
-# Default master password: admin (set in infra/odoo/odoo.conf)
+# Direct: port 8069, from the server only
+# Master password (copies and deletes the databases): ODOO_MASTER_PASS of .env
 #
 # odoo-init creates the database "odoo", the Keycloak sign-in and Inventory.
 # Who enters, with which rights: _openhis_groups in infra/odoo/auth_oauth_res_users.py.
@@ -72,13 +72,17 @@ services:
       # db_password was therefore removed from infra/odoo/odoo.conf so
       # this env var is authoritative.
       PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
+      ODOO_MASTER_PASS: ${ODOO_MASTER_PASS:?set it in .env}
+    command: ["bash", "/openhis/start.sh"]
     volumes:
       - odoo-data:/var/lib/odoo
       - ../infra/odoo/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ../infra/odoo/start.sh:/openhis/start.sh:ro
       - ../infra/odoo/auth_oauth_res_users.py:/usr/lib/python3/dist-packages/odoo/addons/auth_oauth/models/res_users.py:ro
       - ../infra/odoo/auth_oauth_main.py:/usr/lib/python3/dist-packages/odoo/addons/auth_oauth/controllers/main.py:ro
     ports:
-      - "8069:8069"
+      # Plain HTTP, and Docker opens a port whatever the firewall says: this computer only.
+      - "127.0.0.1:8069:8069"
     networks: [openhis-net]
     restart: unless-stopped
     logging: *logging
@@ -103,7 +107,7 @@ services:
     environment:
       ODOO_URL: http://odoo:8069
       ODOO_DB: ${ODOO_DB:-odoo}
-      ODOO_MASTER_PASS: ${ODOO_MASTER_PASS:-admin}
+      ODOO_MASTER_PASS: ${ODOO_MASTER_PASS:?set it in .env}
       ODOO_ADMIN_PASS: ${ODOO_ADMIN_PASS:-admin}
       ODOO_LANG: ${ODOO_LANG:-en_US}
       ODOO_OIDC_CLIENT_ID: odoo-oidc

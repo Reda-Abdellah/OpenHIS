@@ -42,6 +42,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-091: `/admin/api/profiles/enable` and `/disable`, which answered "Enabled" and changed nothing: use `opm enable` and `opm disable`. `/admin/api/profiles/active` goes too: see `/admin/api/platform/profiles`
 
 ### Security
+- DEF-103: **upgrade a site that has Odoo without waiting.** Any computer of the network could copy or delete the database of Odoo, without an account: its master password was the public default, whatever `.env` said. It now comes from `.env`, and nginx refuses these pages
+- DEF-103: ports 8069 (Odoo) and 8082 (OpenELIS) answer to the server only. They served plain HTTP to the network, even behind a firewall. Use the address of the platform
+- DEF-103: `opm nginx` applies the new configuration after a `git pull` or a `git checkout` on a running platform. It said "ok" and kept the old one
 - T-22: another site can no longer show a page of the platform inside its own (`X-Frame-Options`), and the address of a page is not sent outside (`Referrer-Policy`)
 - DEF-097: a backup now contains the passwords of the site: keep the copies as safe as the server
 - ST-06: a token without recipient (`aud`) or without end (`exp`) is refused. The library that read the tokens, `python-jose`, accepted them, and is no longer maintained: PyJWT replaces it

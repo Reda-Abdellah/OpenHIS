@@ -6,9 +6,6 @@
 # Routes: /OpenELIS-Global/ → UI+REST, /openelis-fhir/ → FHIR R4
 # Default credentials: admin / adminADMIN!
 #
-# NOTE: OpenELIS UI has broken links when accessed via /OpenELIS-Global/ nginx
-# path. Use port 8082 directly for full UI. API and FHIR calls work via nginx.
-#
 # First boot loads OpenELIS-Global.sql then runs Liquibase — expect 3–5 min.
 # ─────────────────────────────────────────────────────────────────────────────
 x-openhis:
@@ -153,7 +150,8 @@ services:
       - ../infra/openelis/Catalina/localhost/OpenELIS-Global.xml:/usr/local/tomcat/conf/Catalina/localhost/OpenELIS-Global.xml:ro
       - openelis-lucene:/opt/tomcat/lucene/index
     ports:
-      - "8082:8080"
+      # Plain HTTP, and Docker opens a port whatever the firewall says: this computer only.
+      - "127.0.0.1:8082:8080"
     networks: [openhis-net]
     restart: unless-stopped
     logging: *logging
