@@ -1,7 +1,7 @@
 """DEF-116, DEF-117: a hospital number alone does not say who a document is about."""
 import pytest
 
-from openhis_sdk.identity import same_person
+from openhis_sdk.identity import name_words, same_person
 
 
 def who(name, birthdate=None):
@@ -14,14 +14,51 @@ def who(name, birthdate=None):
     (who("Awa Diallo", "1985-03-05"), who("Awa Diallo", "1985-05-03"), True),        # typing error
     (who("Awa Diallo", "1985-03-05"), who("Awa Sow", "1985-03-05"), True),           # married
     (who("Jean-Pierre Lefèvre", "1950"), who("Jean LEFEVRE", "1949-01-01"), True),
-    (who("Awa Diallo", "1985"), who("Moussa Sow", "1985-03-05"), True),              # may be
-    (who("Awa Diallo", "1985-03-05"), who("Moussa Diallo", "1990-01-01"), False),    # a relative
+    (who("Awa Diallo"), who("Awa Diallo", "1985-03-05"), True),
+    (who("Diallo"), who("Diallo", "1985-03-05"), True),                              # one name
+    # Two people who have one thing in common.
+    (who("Awa Diallo", "1985-03-05"), who("Moussa Diallo", "1990-01-01"), False),
     (who("Mohamed Ali", "1950-01-01"), who("Mohamed Salah", "1990-01-01"), False),
+    (who("Mohamed Mohamed", "1950"), who("Mohamed Ben Ali", "1990"), False),
+    (who("Karim Benali", "1990"), who("Karima Benali", "1985"), False),
+    (who("Awa Diallo", "1985"), who("Moussa Sow", "1985-03-05"), False),
+    (who("Awa Diallo", "1985-01-01"), who("Moussa Sow", "1985-01-01"), False),       # estimates
     (who("", "1950-01-01"), who("Mohamed Salah", "1990-01-01"), False),
-    (who("Awa Diallo"), who("Moussa Sow", "1990-01-01"), None),
-    (who("Awa Diallo", "unknown"), who("Moussa Sow", "1990-01-01"), None),
+    # Nothing in common, and no date to say otherwise.
+    (who("Awa Diallo"), who("Moussa Sow", "1990-01-01"), False),
+    (who("Awa Diallo", "a date"), who("Moussa Sow", "1990-01-01"), False),
+    (who("Fatma Ben Salah"), who("Mohamed Ben Ali", "1980-02-02"), False),
+    # Not enough to tell.
+    (who("Awa Diallo"), who("Awa Sow", "1990-01-01"), None),
+    (who("Awa Diallo", "1985"), who("Awa Sow", "1985-03-05"), None),
+    (who("Mohamed Salah"), who("محمد صلاح", "1990-05-01"), None),
+    (who("محمد صلاح", "1990-05-01"), who("Mohamed Salah", "1990-05-01"), True),
+    (who("محمد صلاح", "1990-05-01"), who("Mohamed Salah", "1950-05-01"), False),
+    (who("UNKNOWN UNKNOWN", "1990"), who("Awa Sow", "1972-05-01"), None),
+    (who(""), who("Awa Sow", "1972-05-01"), None),
     ({}, {}, None),
 ])
 def test_same_person(one, other, same):
     assert same_person(one, other) is same
     assert same_person(other, one) is same
+
+
+@pytest.mark.parametrize("one,other", [
+    ("Mohamed BEN ALI", "Mohammed Benali"),
+    ("Amine EL-AMRANI", "Amine Elamrani"),
+    ("Awa N'DIAYE", "Awa Ndiaye"),
+    ("Paul LEBOEUF", "Paul Lebœuf"),
+    ("Paul LE BOEUF", "Paul Lebœuf"),
+    ("Karim Abd el Kader", "Karim Abdelkader"),
+    ("فاطمة بن علي", "فاطمه بنعلي"),
+    ("أحمد عبد الله", "احمد عبدالله"),
+])
+def test_one_name_and_its_spellings(one, other):
+    assert name_words(who(one)) == name_words(who(other))
+
+
+@pytest.mark.parametrize("one,other", [
+    ("Karim Benali", "Karima Benali"), ("Amine Sow", "Amina Sow"), ("Fatima Sow", "Fatiha Sow"),
+])
+def test_the_names_of_a_brother_and_a_sister(one, other):
+    assert name_words(who(one)) != name_words(who(other))

@@ -25,7 +25,7 @@ from database import get_db
 from parser import parse as hl7_parse
 
 from openhis_sdk.bus import publish_event
-from openhis_sdk.identity import name_words, same_person
+from openhis_sdk.identity import same_person
 
 log = logging.getLogger("hl7.handlers")
 
@@ -134,15 +134,15 @@ async def _find_same_patient(parsed: dict) -> dict | None:
     the message when it is about someone else than the patient who has it."""
     patient = await _find_patient(parsed["mrn"])
     if patient:
-        who, name = _who(parsed), (patient.get("name") or [{}])[0]
+        name = (patient.get("name") or [{}])[0]
         known = {"firstname": " ".join(name.get("given", [])), "lastname": name.get("family"),
                  "birthdate": patient.get("birthDate")}
-        # An update may correct them, but not all of the name and the birth date at once.
-        correcting = parsed["msg_type"] == "ADT^A08" and (
-            not name_words(who) or name_words(who) & name_words(known))
-        if same_person(who, known) is False and not correcting:
+        who = _who(parsed)
+        if parsed["msg_type"] == "ADT^A08":     # what it leaves out does not change
+            who |= {k: who[k] or known[k] for k in ("firstname", "lastname")}
+        if same_person(who, known) is False:
             raise UnusableMessage(
-                "PID-3 is another patient's number in OpenMRS: other name, other birth date")
+                "This number (PID-3) is another patient's in OpenMRS: check name and birth date")
     return patient
 
 
@@ -426,7 +426,7 @@ async def _handle(parsed: dict, unreadable: str | None) -> tuple[str, str | None
         if segments.count("MSH") > 1 or segments.count("PID") > 1:
             raise UnusableMessage("Several messages or patients in one: send them one by one")
         if not _value(parsed, "mrn"):
-            raise UnusableMessage("PID-3 must give one patient number: of type MR, or alone")
+            raise UnusableMessage("PID-3 must give one patient number: of type MR or PI, or alone")
         return "AA", await handler(parsed)
     except UnusableMessage as e:
         return "AR", str(e)
