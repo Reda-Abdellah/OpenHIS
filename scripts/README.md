@@ -65,9 +65,10 @@ Caveats worth knowing:
   both in the same backup window — always restore them **together**.
 - **openelis-lucene** is a rebuildable search index — `--skip-rebuildable`
   drops it from the backup; OpenELIS rebuilds it on first use.
-- **Keycloak** keeps its users, passwords and settings in the `keycloak-data`
-  volume, copied while it runs. Use `--cold` for a copy that is certain to be
-  consistent; `--keycloak-export` adds a realm export.
+- **Keycloak** keeps its users, passwords and settings in the shared postgres
+  (`keycloak` DB); `--keycloak-export` adds a realm export. Up to version 0.7
+  they were in the `keycloak-data` volume: after the restore of such a backup,
+  the first start of Keycloak moves them to postgres.
 - **Odoo** creates its database lazily (first UI visit / odoo-init); the dump
   is skipped with a warning until then.
 

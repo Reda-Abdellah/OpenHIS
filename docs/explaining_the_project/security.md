@@ -14,8 +14,7 @@ clinical environment with real patient data.
 
 ### Keycloak
 
-- [ ] Back up the volume `keycloak-data` (`make backup`): Keycloak keeps the accounts there, in
-      an embedded H2 database that its documentation does not recommend in production
+- [ ] Back up the shared PostgreSQL (`make backup`): Keycloak keeps the accounts there
 - [ ] Leave "Require SSL" on "External requests" in the realm settings. With "All requests",
       no service can sign in any more: they reach Keycloak over HTTP inside the Docker network
 - [ ] The console is at `/keycloak/admin/` on the address of the platform: whoever reaches the

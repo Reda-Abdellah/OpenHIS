@@ -8,7 +8,7 @@
 #
 # Hot mode (default — stack stays up):
 #   * logical DB dumps: pg_dumpall/pg_dump (shared postgres: orthanc, mpi,
-#     ehr, hapi_fhir), pg_dump clinlims (openelis-db), pg_dump odoo (odoo-db,
+#     keycloak, ehr, hapi_fhir), pg_dump clinlims (openelis-db), pg_dump odoo (odoo-db,
 #     skipped with a warning while the DB hasn't been created yet),
 #     mysqldump openmrs (openmrs-db)
 #   * redis: BGSAVE checkpoint, then a tar of the redis-data volume
@@ -112,7 +112,7 @@ MODE=hot; (( COLD )) && MODE=cold
 # compose/base.yml POSTGRES_DB + infra/postgres/init-databases.sh — the
 # offline unit test cross-checks this list against those files).
 # hapi_fhir is first: see the hot backup below.
-CORE_PG_DATABASES=(hapi_fhir orthanc mpi ehr)
+CORE_PG_DATABASES=(hapi_fhir orthanc mpi keycloak ehr)
 
 # ── Execution wrappers (--dry-run prints the exact command, runs nothing) ────
 note() { printf '# %s\n' "$*"; }
@@ -164,6 +164,11 @@ else echo 'WARN: sqlite unavailable — falling back to a plain tar of ${vol}' >
 tar czf '/fallback/${vol}.tgz' -C /data .; fi"
 }
 
+keycloak_uses_its_file() {  # a site of version 0.7, not started since its update
+    (( ! DRY_RUN )) && [[ "$("${COMPOSE[@]}" exec -T postgres sh -c \
+        "exec psql -U \"\$POSTGRES_USER\" -d postgres -tAc \"SELECT count(*) FROM pg_database WHERE datname='keycloak'\"")" == 0 ]]
+}
+
 backup_postgres_core() {
     note "volume pg-data covered by logical pg_dump below (use --cold for a raw tar)"
     if ! service_running postgres; then
@@ -172,6 +177,11 @@ backup_postgres_core() {
     fi
     local db
     for db in "${CORE_PG_DATABASES[@]}"; do
+        if [[ "$db" == keycloak ]] && keycloak_uses_its_file; then
+            warn "Keycloak still keeps the accounts in keycloak-data, copied while it runs:" \
+                 "use --cold for a copy that is certain to be consistent"
+            continue
+        fi
         run_to "${OUT_ABS}/db/postgres/${db}.dump" \
             "${COMPOSE[@]}" exec -T postgres sh -c "exec pg_dump -Fc -U \"\$POSTGRES_USER\" ${db}"
     done
@@ -417,9 +427,7 @@ if profile_active analytics; then
     fi
 fi
 
-# ── base: Keycloak (users, passwords, realm settings) ────────────────────────
-(( COLD )) || note "keycloak-data is copied while Keycloak runs: use --cold, or add" \
-     "--keycloak-export, for a copy that is certain to be consistent"
+# ── base: the accounts of a site of version 0.7 (now in the database keycloak) ─
 backup_volume keycloak-data volumes
 
 # ── optional: Keycloak realm export ──────────────────────────────────────────

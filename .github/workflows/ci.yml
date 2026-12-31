@@ -170,7 +170,11 @@ jobs:
         run: python platform/opm.py init --non-interactive
 
       - name: Start base stack
-        run: docker compose -f compose/base.yml up -d --wait --wait-timeout 300
+        run: |
+          docker compose -f compose/base.yml up -d
+          # Not --wait: it fails on one-shot containers, even when they succeed.
+          timeout 300 bash -c \
+            'while docker ps --format "{{.Names}} {{.Status}}" | grep -E "starting|unhealthy"; do sleep 5; done'
 
       - name: Run smoke tests
         run: pytest tests/smoke/ --smoke -v
