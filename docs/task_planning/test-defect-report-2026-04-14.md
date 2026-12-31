@@ -2389,6 +2389,46 @@ modules, about 6 GB of memory, and the hub looked for OpenMRS and OpenELIS.
 
 ---
 
+### DEF-103 — The database of Odoo is open to the whole network  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `infra/odoo/odoo.conf`, `compose/profiles/erp.yml`, `infra/nginx/nginx.conf.j2`; every version up
+to `v0.7.0-alpha`, with the `erp` profile
+**Symptom:** without an account, any computer of the network could copy or delete the database of Odoo: names,
+birth dates and phone numbers of the patients, stock, password hashes.
+**Root cause:** the pages of Odoo that manage its databases ask for a "master password" only. It was the public
+default, written in `odoo.conf`. `opm init` made a strong one in `.env`, that Odoo never read. nginx passed
+these pages on, and port 8069 was open too. So was 8082 (OpenELIS), in plain HTTP; Docker opens such ports even
+when the firewall of the server closes them.
+**Fix:** Odoo starts with `ODOO_MASTER_PASS` of `.env` (`infra/odoo/start.sh`). nginx answers 404 on these pages.
+Ports 8069 and 8082 answer to the server only. `opm nginx` said "ok" and changed nothing when `git` had
+replaced `nginx.conf` while the platform was running: it now restarts nginx. The demonstration guide, that told
+to open port 8069 with the password `admin`, is removed: nothing in it worked any more.
+**On an existing site:** upgrade. Until then, write a strong value after `admin_passwd =` in
+`infra/odoo/odoo.conf`, then `make restart SVC=odoo`. The log of Odoo has a line for each request to
+`/web/database/`: look for copies made by others.
+**Tests:** `test_the_master_password_of_odoo_comes_from_env`, `test_only_nginx_is_open_to_other_computers`,
+`test_reload_nginx_makes_nginx_read_the_new_file`;
+e2e S4.27.
+
+---
+
+### DEF-104 — Odoo has the accounts and the data of its demonstration  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `infra/odoo/setup_oidc.py`; every version up to `v0.7.0-alpha`, with the `erp` profile
+**Symptom:** the public accounts of Odoo's demonstration, `demo` and `portal`, are open on every site. The first
+one reads and writes the contacts of the patients and the stock. The products of the demonstration are in the stock.
+**Root cause:** the script creates the database with `demo: "false"`, and Odoo takes any text for a yes.
+**Fix:** a new database has no demonstration data. On an existing site, `odoo-init` closes both accounts at the
+next start.
+**Limits:** the products, contacts and transfers of the demonstration stay on an existing site: nothing tells them
+from real ones that were changed since. Archive them in Odoo (*Inventory → Products*). A module of Odoo installed
+there later brings its demonstration data too.
+**On an existing site:** upgrade. Until then, archive the users `demo` and `portal` in Odoo (*Settings → Users*).
+**Tests:** `test_odoo_is_created_without_its_demonstration_data`,
+`test_odoo_has_the_inventory_and_no_public_sign_up`; e2e S4.28.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

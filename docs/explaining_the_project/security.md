@@ -40,8 +40,8 @@ clinical environment with real patient data.
 
 - [ ] Give the platform an `https://` address (`opm set-address`) and replace the
       self-signed certificate of `infra/ssl/` with a valid one
-- [ ] Close ports 8082 (OpenELIS) and 8069 (Odoo) in the firewall: they serve
-      plain HTTP, and everything is available through nginx
+- [ ] Leave ports 8082 (OpenELIS) and 8069 (Odoo) closed to other computers, as they
+      are: they serve plain HTTP, and everything is available through nginx
 - [ ] Restrict the Docker network to the hospital intranet / VPN
 - [ ] Give an account on the server to its administrators only: from there, Orthanc
       answers without a password (nginx protects it from everyone else)

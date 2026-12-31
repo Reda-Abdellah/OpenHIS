@@ -9,13 +9,13 @@ Steps:
   2. Create the database if it does not exist (via /web/database/create)
   3. Wait for the database to appear in db.list()
   4. Install the auth_oauth and stock (Inventory) modules
-  5. Set web.base.url = OPENHIS_PUBLIC_URL, and close the public sign-up
+  5. Set web.base.url = OPENHIS_PUBLIC_URL, close the public sign-up and the demonstration accounts
   6. Upsert the Keycloak OAuth provider record
 
 Environment variables:
   ODOO_URL                  http://odoo:8069
   ODOO_DB                   odoo
-  ODOO_MASTER_PASS          admin           (Odoo master/admin_passwd in odoo.conf)
+  ODOO_MASTER_PASS          (no default — the admin_passwd of Odoo, from .env)
   ODOO_ADMIN_PASS           admin           (admin user password for the new DB)
   ODOO_LANG                 en_US
   KEYCLOAK_URL              http://keycloak:8080
@@ -35,7 +35,7 @@ import xmlrpc.client
 
 ODOO_URL      = os.environ.get("ODOO_URL",                "http://odoo:8069")
 ODOO_DB       = os.environ.get("ODOO_DB",                 "odoo")
-MASTER_PASS   = os.environ.get("ODOO_MASTER_PASS",        "admin")   # admin_passwd in odoo.conf
+MASTER_PASS   = os.environ.get("ODOO_MASTER_PASS",        "")        # admin_passwd of Odoo
 ADMIN_PASS    = os.environ.get("ODOO_ADMIN_PASS",         "admin")   # DB admin user password
 ODOO_LANG     = os.environ.get("ODOO_LANG",               "en_US")
 KC_URL        = os.environ.get("KEYCLOAK_URL",            "http://keycloak:8080")
@@ -95,7 +95,7 @@ def create_database(db_proxy):
         "lang":         ODOO_LANG,
         "password":     ADMIN_PASS,
         "login":        "admin",
-        "demo":         "false",
+        "demo":         "",         # any text means yes, "false" too
         "phone":        "",
         "country_code": "",
     }).encode()
@@ -210,6 +210,14 @@ def main():
 
     # By default anyone can create an account on /web/signup, without Keycloak.
     set_param("auth_signup.invitation_scope", "b2b")
+
+    # Demonstration accounts, with public passwords: sites created before DEF-104 have them.
+    demo = call("ir.model.data", "search_read",
+                [["module", "=", "base"], ["model", "=", "res.users"],
+                 ["name", "in", ["user_demo", "demo_user0"]]], ["res_id"])
+    if demo:
+        call("res.users", "write", [d["res_id"] for d in demo], {"active": False})
+        log("  Demonstration accounts closed.")
 
     # ── Step 5c: upsert Keycloak OAuth provider ────────────────────────────
     log("\n[5/5] Configuring Keycloak OAuth provider...")

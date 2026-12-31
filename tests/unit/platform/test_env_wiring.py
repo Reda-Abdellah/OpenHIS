@@ -124,22 +124,31 @@ def test_env_example_offers_no_admin_password_that_works():
         assert env[key] == opm._CHANGEME_SENTINEL
 
 
-def test_reload_nginx_targets_the_compose_service(monkeypatch):
-    """Compose names the container openhis-nginx-1; `docker exec nginx` fails."""
-    import subprocess
+@pytest.mark.parametrize("in_container, done", [("new", ["reload"]), ("old", ["restart"])])
+def test_reload_nginx_makes_nginx_read_the_new_file(monkeypatch, tmp_path, in_container, done):
+    """DEF-103: `git` replaces nginx.conf, and a running container keeps the old one: a reload
+    said "ok" and changed nothing. Compose names the container openhis-nginx-1."""
     import nginx_gen
-    calls = []
+    (tmp_path / "nginx.conf").write_text("new")
+    (tmp_path / "mounted.conf").write_text(in_container)
+    monkeypatch.setattr(nginx_gen, "OUTPUT_PATH", tmp_path / "nginx.conf")
+    run, calls = subprocess.run, []
 
-    def fake_run(cmd, **kwargs):
-        calls.append((cmd, kwargs))
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+    def docker(cmd, **kwargs):
+        assert cmd[:4] == ["docker", "compose", "-f", "compose/base.yml"]
+        assert kwargs["cwd"] == str(REPO_ROOT)
+        if cmd[4:] == ["restart", "nginx"]:
+            calls.append("restart")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        assert cmd[4:9] == ["exec", "-T", "nginx", "sh", "-c"]
+        script = cmd[9].replace("/etc/nginx/nginx.conf", str(tmp_path / "mounted.conf"))
+        result = run(["sh", "-c", script.replace("nginx -s", "echo")], **kwargs)
+        calls.extend(result.stdout.split())
+        return result
 
-    monkeypatch.setattr(nginx_gen.subprocess, "run", fake_run)
+    monkeypatch.setattr(nginx_gen.subprocess, "run", docker)
     assert nginx_gen.reload_nginx() is True
-    cmd, kwargs = calls[0]
-    assert cmd == ["docker", "compose", "-f", "compose/base.yml",
-                   "exec", "-T", "nginx", "nginx", "-s", "reload"]
-    assert kwargs["cwd"] == str(REPO_ROOT)
+    assert calls == done
 
 
 def _profile_service(profile: str, name: str) -> dict:
@@ -266,6 +275,35 @@ def test_openelis_admin_gets_the_password_the_hub_uses():
     assert init["image"] == services["openelis-db"]["image"]
     sql = (REPO_ROOT / "infra/openelis/init/10-admin-password.sql").read_text()
     assert "AND password = crypt('adminADMIN!', password)" in sql  # never a changed one
+
+
+def test_the_master_password_of_odoo_comes_from_env(tmp_path):
+    """DEF-103: it was "admin", written in this repository, whatever .env said."""
+    config = REPO_ROOT / "infra/odoo/odoo.conf"
+    assert not re.search(r"^admin_passwd", config.read_text(), re.M)
+    entrypoint = tmp_path / "entrypoint.sh"
+    entrypoint.write_text('#!/bin/bash\necho "$1"; cat "$ODOO_RC"; stat -c %a "$ODOO_RC"\n')
+    entrypoint.chmod(0o755)
+    script = ((REPO_ROOT / "infra/odoo/start.sh").read_text().replace("/etc/odoo/odoo.conf", str(config))
+              .replace("/entrypoint.sh", str(entrypoint)).replace("/tmp/odoo.conf", f"{tmp_path}/odoo.conf"))
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True,
+                         env={**os.environ, "ODOO_MASTER_PASS": "a%b$c#d"}).stdout.splitlines()
+    assert out[0] == "odoo" and "proxy_mode = True" in out
+    assert out[-2:] == ["admin_passwd = a%b$c#d", "600"]
+
+    odoo, init = (_profile_service("erp", name) for name in ("odoo", "odoo-init"))
+    assert odoo["command"] == ["bash", "/openhis/start.sh"]
+    assert (odoo["environment"]["ODOO_MASTER_PASS"] == init["environment"]["ODOO_MASTER_PASS"]
+            == "${ODOO_MASTER_PASS:?set it in .env}")
+
+
+def test_only_nginx_is_open_to_other_computers():
+    """Docker opens a published port whatever the firewall of the server says."""
+    open_ports = {
+        port for path in [REPO_ROOT / "compose/base.yml", *(REPO_ROOT / "compose/profiles").glob("*.yml")]
+        for name, service in ((yaml.safe_load(path.read_text()) or {}).get("services") or {}).items()
+        if name != "nginx" for port in service.get("ports", []) if "127.0.0.1:" not in port}
+    assert open_ports == set()
 
 
 def test_admin_gets_the_odoo_password_the_hub_uses():
