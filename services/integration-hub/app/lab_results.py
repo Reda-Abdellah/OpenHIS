@@ -10,6 +10,7 @@ A value that OpenMRS cannot hold does not hold back its report. It is audited an
 retried on its own ("lab-values"): the site may have to complete its dictionary.
 """
 import httpx
+from openhis_sdk.identity import same_person
 
 from app import delivery, filing
 from app.concepts import Refused, find_concept
@@ -27,22 +28,59 @@ def version_key(observation: dict) -> str:
     return f"{observation['id']}/{observation['meta']['versionId']}"
 
 
+async def _openmrs_patient(dr: dict) -> tuple[dict, bool]:
+    """The OpenMRS patient of a report, and whether OpenMRS has merged into this record the
+    one that OpenELIS knows. The record that is kept has its hospital number."""
+    openmrs_id = await openelis.get_openmrs_id(dr)
+    try:
+        return await openmrs.get_resource("Patient", openmrs_id), False
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (404, 410):
+            raise
+        into = await openmrs.merged_into(openmrs_id)
+        if into is None:
+            raise LookupError("OpenMRS no longer has the patient of this result") from exc
+        known = await openelis.get_patient_of(dr)
+        kept = await openmrs.find_patient(openelis.patient_number(known))
+        # Another number: this one was merged too, or somebody else has the hospital number.
+        if not kept or (await openmrs.get_internal_number(kept["id"]) != into
+                        and not same_person(demographics(known), demographics(kept))):
+            raise LookupError("OpenMRS has merged the patient of this result into another record, "
+                              "and it is not certain which one") from exc
+        return kept, True
+
+
+async def _values_after_merge(dr: dict, patient_id: str) -> list[str]:
+    """Ids, in the record that was kept, of every value filed for this report: they are new,
+    and the report no longer has them."""
+    values = []
+    for ref in dr.get("result", []):
+        prefix = f"oe/{ref['reference'].split('/')[-1]}/"
+        for key, filed in (await report_ids.with_prefix(prefix)).items():
+            now = await filing.after_merge(filed, patient_id)
+            if now != filed:
+                await report_ids.put(key, now)
+            values.append(now)
+    return values
+
+
 async def _send(dr: dict) -> tuple[str, Exception | None]:
     """File a report with its values, in place of the previous ones. Returns its
     OpenMRS id, and why a value is missing if one is."""
     observations = await openelis.get_observations(dr)
     if any(o["status"] != "final" for o in observations):
         raise NotSupported(_CORRECTING)
-    openmrs_id = await openelis.get_openmrs_id(dr)
-    # OpenMRS accepts a report about a patient it does not have, and files it
-    # under nobody.
-    await openmrs.get_resource("Patient", openmrs_id)
-    subject = {"reference": f"Patient/{openmrs_id}"}
+    # Read, because OpenMRS accepts a report about a patient it does not have, and
+    # files it under nobody.
+    patient, merged = await _openmrs_patient(dr)
+    subject = {"reference": f"Patient/{patient['id']}"}
 
     key = f"oe/{dr['id']}"
     known = await report_ids.get(key)
     filed = await openmrs.get_resource("DiagnosticReport", known) if known else {"status": "final"}
     previous = [ref["reference"].split("/")[-1] for ref in filed.get("result", [])]
+    if merged:
+        previous = await _values_after_merge(dr, patient["id"])
 
     values, missing = [], None
     try:
@@ -67,7 +105,7 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
             raise RuntimeError("; ".join(filter(None, (
                 str(missing or ""), delivery.describe(exc))))) from exc
         await report_ids.put(key, known)
-    elif values != previous and not await openmrs.update_resource({**report, "id": known}):
+    elif (merged or values != previous) and not await openmrs.update_resource({**report, "id": known}):
         raise LookupError("this report is no longer in OpenMRS")
     return known, missing
 
@@ -108,13 +146,7 @@ async def read_report(report_id: str) -> dict | None:
 
     [report], [patient] = found["DiagnosticReport"], found["Patient"]
     if openelis.is_linked(patient) and is_deployed("emr"):
-        openmrs_id = await openelis.get_openmrs_id(report)
-        try:
-            patient = await openmrs.get_resource("Patient", openmrs_id)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in (404, 410):
-                raise
-            raise Refused("OpenMRS no longer has the patient of this result") from exc
+        patient, _ = await _openmrs_patient(report)
         mrn = patient_mrn(patient)
     else:
         mrn = openelis.patient_number(patient)

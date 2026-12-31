@@ -8,6 +8,17 @@ _RIS_STATUS_TO_FHIR = {"FINAL": "final", "ADDENDUM": "amended"}
 RADIOLOGY_RESULTS = {"code": "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 
 
+def _conclusion(report: dict) -> str:
+    """What the clinician reads: OpenMRS shows neither the findings nor the
+    recommendation. The impression ends with the addenda (GET /api/reports of the RIS),
+    which may change the recommendation: they stay last."""
+    text, *addenda = (report.get("impression") or "").split("--- ADDENDUM ", 1)
+    text = text.strip() or (report.get("findings") or "").strip()
+    if (report.get("recommendation") or "").strip():
+        text += f"\n\n--- RECOMMENDATION ---\n{report['recommendation'].strip()}"
+    return "\n\n".join([text, *(f"--- ADDENDUM {a.strip()}" for a in addenda)]).strip()
+
+
 def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> dict:
     """Convert a RIS report (JSON of its GET /api/reports/*) → FHIR DiagnosticReport."""
     status = _RIS_STATUS_TO_FHIR.get(report.get("status"))
@@ -26,7 +37,7 @@ def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> d
         # SQLite UTC timestamp, constant for a given report, addenda included.
         # Reports created directly as FINAL may have no finalisation date.
         "issued": (report["finalized_at"] or report["created_at"]).replace(" ", "T") + "Z",
-        "conclusion": report.get("impression"),
+        "conclusion": _conclusion(report),
         "presentedForm": [{"contentType": "text/plain",
                            "data": _b64(report.get("findings") or "")}],
     }

@@ -21,5 +21,14 @@ async def observation(resource: dict) -> str:
     return await _once(resource, await openmrs.find_same_observations(resource))
 
 
+async def after_merge(observation_id: str, patient_id: str) -> str:
+    """Id of an Observation we have filed, in the record of this patient: another one
+    since OpenMRS merged the patient it was about."""
+    for found in await openmrs.find_merged_observations(observation_id, patient_id):
+        if not await report_ids.is_linked(found):
+            return found
+    return observation_id
+
+
 async def lab_report(resource: dict) -> str:
     return await _once(resource, await openmrs.find_same_lab_reports(resource))

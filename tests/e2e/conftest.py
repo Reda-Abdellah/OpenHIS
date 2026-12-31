@@ -525,7 +525,19 @@ def openmrs_patient() -> dict:
     return new_openmrs_patient()
 
 
-def new_openmrs_patient() -> dict:
+def new_openmrs_number() -> str:
+    """OpenMRS's required identifier type uses a LuhnMod30 check digit."""
+    alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"
+    base = f"E2E{uuid.uuid4().int % 10_000_000}"
+    total = 0
+    for i, ch in enumerate(reversed(base)):
+        v = alpha.index(ch)
+        v = v * 2 if i % 2 == 0 else v
+        total += v // 30 + v % 30
+    return base + alpha[(30 - total % 30) % 30]
+
+
+def new_openmrs_patient(mrn: str | None = None) -> dict:
     """A new OpenMRS patient: `uuid`, `mrn` (its OpenMRS ID) and the `headers`
     to call the OpenMRS API with the hub's own machine identity (bearer path
     provisioned by openmrs-init). Skips when its secret is neither in .env nor
@@ -546,19 +558,7 @@ def new_openmrs_patient() -> dict:
         "Content-Type": "application/fhir+json",
     }
 
-    # OpenMRS's required identifier type uses a LuhnMod30 check digit.
-    alpha = "0123456789ACDEFGHJKLMNPRTUVWXY"
-
-    def _mod30(s: str) -> str:
-        total = 0
-        for i, ch in enumerate(reversed(s.upper())):
-            v = alpha.index(ch)
-            v = v * 2 if i % 2 == 0 else v
-            total += v // 30 + v % 30
-        return alpha[(30 - total % 30) % 30]
-
-    base = f"E2E{uuid.uuid4().int % 10_000_000}"
-    mrn = base + _mod30(base)
+    mrn = mrn or new_openmrs_number()
     p_r = httpx.post(
         f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
         json={

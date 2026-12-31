@@ -8,6 +8,7 @@ Every function except health_check() raises when the call failed (adapter
 contract §6): an empty list or None means OpenMRS answered and had nothing.
 """
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Optional
 import httpx
@@ -218,8 +219,8 @@ async def find_same_lab_reports(report: dict) -> list[str]:
     return [r["id"] for r in found if content(r) == content(report)]
 
 
-async def find_patient_uuid(identifier_value: str) -> Optional[str]:
-    """Return the OpenMRS patient UUID matching a given identifier value.
+async def find_patient(identifier_value: str) -> Optional[dict]:
+    """Return the OpenMRS patient who has a given identifier value.
 
     None when no patient carries it. Raises when several do: picking one would
     file a clinical document under the wrong patient.
@@ -232,10 +233,67 @@ async def find_patient_uuid(identifier_value: str) -> Optional[str]:
                         params={"identifier": identifier_value},
                         headers=hdrs)
         r.raise_for_status()
-        uuids = {e["resource"]["id"] for e in r.json().get("entry", [])}
-    if len(uuids) > 1:
-        raise LookupError(f"{len(uuids)} OpenMRS patients share this identifier")
-    return uuids.pop() if uuids else None
+        found = {e["resource"]["id"]: e["resource"] for e in r.json().get("entry", [])}
+    if len(found) > 1:
+        raise LookupError(f"{len(found)} OpenMRS patients share this identifier")
+    return next(iter(found.values()), None)
+
+
+async def find_patient_uuid(identifier_value: str) -> Optional[str]:
+    """find_patient(), its id only."""
+    return (await find_patient(identifier_value) or {}).get("id")
+
+
+async def get_order_patient(order_uuid: str) -> Optional[str]:
+    """Id of the patient of an order, None when OpenMRS no longer has the order."""
+    try:
+        order = await get_resource("ServiceRequest", order_uuid)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (404, 410):
+            return None
+        raise
+    return order["subject"]["reference"].split("/")[-1]
+
+
+async def _void_reason(rtype: str, uuid: str, what: str = "") -> Optional[dict]:
+    """What the REST API still says of a record that the FHIR API calls gone."""
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/{rtype}/{uuid}",
+                        params={"v": f"custom:(voided,auditInfo{what})"}, headers=hdrs)
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        record = r.json()
+    return record if record["voided"] else None
+
+
+async def merged_into(patient_uuid: str) -> Optional[int]:
+    """Internal number of the patient that this one was merged into, None if it was not."""
+    gone = await _void_reason("patient", patient_uuid)
+    said = gone and re.match(r"Merged with patient #(\d+)", gone["auditInfo"].get("voidReason") or "")
+    return int(said[1]) if said else None
+
+
+async def get_internal_number(patient_uuid: str) -> int:
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/patient/{patient_uuid}", params={"v": "custom:(patientId)"}, headers=hdrs)
+        r.raise_for_status()
+        return r.json()["patientId"]
+
+
+async def find_merged_observations(observation_uuid: str, patient_uuid: str) -> list[str]:
+    """Ids that an Observation may have in the record of this patient since OpenMRS merged
+    the one it was about: it makes a copy, and voids the first one."""
+    gone = await _void_reason("obs", observation_uuid, ",concept:(uuid),obsDatetime,value")
+    if not gone or not (gone["auditInfo"].get("voidReason") or "").startswith("Merged from patient"):
+        return []
+    date = datetime.strptime(gone["obsDatetime"], "%Y-%m-%dT%H:%M:%S.%f%z")
+    found = await _search("Observation", patient=patient_uuid, code=gone["concept"]["uuid"],
+                          date=date.isoformat(timespec="seconds"))
+    return [o["id"] for o in found
+            if gone["value"] in (o.get("valueQuantity", {}).get("value"), o.get("valueString"))]
 
 
 async def find_concepts(source: str, code: str) -> list[dict]:

@@ -336,6 +336,20 @@ def test_merge_transfers_crossrefs_to_survivor(client):
     assert pairs == {("openmrs", "omrs-dup"), ("openelis", "oe-dup")}
 
 
+def test_the_old_number_leads_to_the_record_that_was_kept(client):
+    """DEF-122: the card of a merged patient looked like the one of a new patient."""
+    first, second, kept = (_create(client, mrn=f"CARD-{n}", firstname="Awa", lastname="Sow") for n in "ABC")
+    for old, new in ((first, second), (second, kept)):
+        r = client.post(f"/api/patients/{new['id']}/merge", json={"merge_id": old["id"]})
+        assert r.status_code == 200, r.text
+    for card in ("CARD-A", "CARD-B", "CARD-C"):
+        assert client.get("/api/patients/lookup", params={"mrn": card}).json()["id"] == kept["id"]
+        assert [p["id"] for p in client.get("/api/patients", params={"q": card}).json()] == [kept["id"]]
+        found = client.get("/fhir/Patient", params={"identifier": card}).json()
+        assert [e["resource"]["id"] for e in found["entry"]] == [kept["id"]]
+    assert client.get("/api/patients/lookup", params={"mrn": "CARD-Z"}).status_code == 404
+
+
 def test_merge_drops_conflicting_xrefs(client):
     """If both records hold (system, system_id), survivor's wins; duplicate's drops."""
     survivor = _create(client, mrn="CONF-SURV")

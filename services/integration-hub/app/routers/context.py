@@ -137,7 +137,20 @@ async def _imaging_orders(openmrs_id: str) -> list[dict]:
     # The RIS files a patient under one of the OpenMRS identifiers, not always
     # the one used to sign in, or under the OpenMRS id when there is none.
     mrns = await openmrs.get_patient_identifiers(openmrs_id) or [openmrs_id]
-    return [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
+    orders = [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
+    return [o for o in orders if await _is_about(o, openmrs_id)]
+
+
+async def _is_about(order: dict, openmrs_id: str) -> bool:
+    """The RIS keeps the number of the day of the order. Someone else may have it now."""
+    order_id = order.get("openmrs_order_id")
+    if order_id and (ordered_for := await openmrs.get_order_patient(order_id)):
+        about = ordered_for == openmrs_id
+    else:
+        about = ris.is_about(order, await openmrs.get_resource("Patient", openmrs_id))
+    if not about:
+        log.warning("RIS order %s left out: it is not about Patient/%s", order["id"], openmrs_id)
+    return about
 
 
 _ORDER_FIELDS  = ("id", "modality", "body_part", "status", "accession_number",

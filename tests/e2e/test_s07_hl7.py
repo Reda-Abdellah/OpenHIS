@@ -13,7 +13,8 @@ Covers:
   ✅ S7.7 — outbound message history captures patient_id / patient_name
             (DEF-008 fixed — outbound store path now uses the shared PID parser)
   ✅ S7.8 — /hl7/api/* refuses a request without a token (DEF-020)
-  ✅ S7.9 — results of an inbound ORU^R01 reach OpenMRS through the hub (DEF-044)
+  ✅ S7.9 — results of an inbound ORU^R01 reach the right patient in OpenMRS through the
+            hub (DEF-044, DEF-117), and the sender knows what is left out (DEF-119)
   ✅ S7.10 — inbound ADT registers, admits, updates and discharges in OpenMRS (DEF-050)
   ✅ S7.11 — an inbound A40 merges nobody: the pair waits for a person in the MPI (DEF-021)
 """
@@ -23,6 +24,8 @@ from contextlib import closing
 
 import httpx
 import pytest
+
+from .conftest import new_openmrs_patient
 
 
 pytestmark = pytest.mark.e2e
@@ -137,37 +140,44 @@ class TestS7_HL7_Results:
 
     def test_s7_9_inbound_oru_reaches_openmrs(self, hl7_api, hub_api, openmrs_patient):
         """The codes are LOINC codes of the CIEL dictionary shipped with
-        OpenMRS, with its units; GLU^L is a local code it does not know."""
+        OpenMRS, with its units; GLU^L is a local code it does not know. The number of
+        the visit comes first, and is the hospital number of somebody else."""
+        other = new_openmrs_patient()
         stamp = time.strftime("%Y%m%d%H%M%S+0000", time.gmtime())
         r = hl7_api.post("/messages/inbound", json={"raw": "\r".join([
             rf"MSH|^~\&|E2ELAB|LAB|OPENHIS|HOSP|{stamp}||ORU^R01|E2E-{time.time_ns()}|P|2.5",
-            f"PID|1||{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850305|F",
+            f"PID|1||{other['mrn']}^^^HOSP^VN~{openmrs_patient['mrn']}^^^HOSP^MR||E2EProbe^E2E||19850305|F",
             f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
             f"OBX|1|NM|718-7^Haemoglobin^LN||7.9|g/dL|12.0-16.0|LL|||F|||{stamp}",
             f"OBX|2|NM|GLU^Glucose^L||92|mg/dL|70-110|N|||F|||{stamp}",
             f"OBX|3|NM|14682-9^Creatinine^LN||71|umol/L|45-84|N|||P|||{stamp}",
+            "NTE|1|L|To be confirmed on a new sample",
         ])})
         assert r.status_code == 202, r.text
         assert r.json()["status"] == "accepted", r.json()["ack"]
+        assert "Not in OpenMRS: 1 comment(s) (NTE)" in r.json()["ack"]
         message = f"{r.json()['msg_id']}-"
 
         # The hub sends the results at its next poll cycle: ask for one now.
-        deadline = time.monotonic() + 90
-        results = {}
-        while time.monotonic() < deadline and len(results) < 2:
-            hub_api.post("/atomfeed/trigger")
-            time.sleep(5)
+        def results_of(patient: dict) -> set[tuple]:
             found = httpx.get(
                 f"{PORTAL}/openmrs/ws/fhir2/R4/Observation",
-                params={"patient": openmrs_patient["uuid"]},
-                headers=openmrs_patient["headers"], timeout=30,
+                params={"patient": patient["uuid"]}, headers=patient["headers"], timeout=30,
             )
             assert found.status_code == 200, found.text[:200]
-            results = {
+            return {
                 (o["valueQuantity"]["value"], o["valueQuantity"]["unit"], o["status"])
                 for o in (e["resource"] for e in found.json().get("entry", []))
             }
+
+        deadline = time.monotonic() + 90
+        results = set()
+        while time.monotonic() < deadline and len(results) < 2:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(5)
+            results = results_of(openmrs_patient)
         assert results == {(7.9, "g/dL", "final"), (71, "umol/L", "preliminary")}
+        assert results_of(other) == set()
 
         # The unknown code is a visible failure, and only that one.
         events = hub_api.get("/audit", params={
@@ -224,13 +234,20 @@ class TestS7_HL7_Admissions:
         assert patient()[1:] == ("E2EBEFORE", "1980-05-17", "female")
         assert visits() == []
 
+        ack = send("A01", "E2ESOMEONE^Paul", "19500101", "M")      # DEF-117
+        assert "MSA|AR|" in ack and "another patient" in ack, ack
+        assert visits() == []
+
         for _ in range(2):      # the second one must not open another visit
             ack = send("A01", "E2EBEFORE^Adele", "19800517", "F")
             assert "MSA|AA|" in ack, ack
         assert [v["stopDatetime"] for v in visits()] == [None]
 
-        ack = send("A08", "E2EAFTER^Adele", "19810618")
-        assert "MSA|AA|" in ack, ack
+        ack = send("A08", "E2EAFTER^Paul", "19810618")      # all at once: somebody else
+        assert "MSA|AR|" in ack and "another patient" in ack, ack
+        for birth in ("19800517", "19810618"):
+            ack = send("A08", "E2EAFTER^Adele", birth)
+            assert "MSA|AA|" in ack, ack
         assert patient()[1:] == ("E2EAFTER", "1981-06-18", "female")
 
         ack = send("A03", "E2EAFTER^Adele", "19810618")
