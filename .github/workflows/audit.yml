@@ -1,0 +1,25 @@
+name: Known vulnerabilities
+
+# Every Monday: a library that was safe when it was chosen may no longer be.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  pull_request:
+    paths: ["**/constraints.txt", "**/requirements.txt", ".github/workflows/audit.yml"]
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Python libraries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pip-audit
+      - name: Services, tools and tests
+        run: pip-audit --disable-pip --no-deps -r libs/openhis_sdk/constraints.txt
+      - name: Demonstration pipelines
+        if: always()
+        run: pip-audit -r pipelines/poc-ct/requirements.txt -r pipelines/poc-xray/requirements.txt

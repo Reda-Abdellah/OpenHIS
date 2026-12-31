@@ -28,7 +28,6 @@
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
 | ST-05 | Full backup and restore on an empty machine, every profile | EP-06 | P1 | ST-03 |
-| ST-06 | Fixed versions of the Python libraries, without known vulnerability | EP-06 | P1 | — |
 | ST-07 | Close what is left of the remediation plan | EP-06 | P2 | — |
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile | EP-06 | P1 | ST-02…ST-07 |
 | ST-09 | Run of several hours, every profile | EP-06 | P1 | ST-02…ST-07 |
@@ -71,6 +70,7 @@
 | ST-02 | The logs of each container are limited to 50 MB | EP-06 | 2026-12-31 | `fix/container-logs` |
 | ST-03 | Keycloak keeps the accounts in PostgreSQL; existing sites are moved at the first start | EP-06 | 2026-12-31 | `feat/keycloak-postgres` |
 | ST-04 | Power cut with work in progress: nothing accepted is lost (DEF-092 to DEF-095) | EP-06 | 2026-12-31 | `fix/power-cut` |
+| ST-06 | Fixed versions of the Python libraries, without known vulnerability; python-jose replaced; weekly check | EP-06 | 2026-12-31 | `fix/python-versions` |
 
 ---
 

@@ -53,7 +53,7 @@ from typing import Callable, Iterator, Optional
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwt as jose_jwt
+import jwt
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVICES_ROOT = REPO_ROOT / "services"
@@ -127,7 +127,7 @@ def make_token(
         "exp": int((now + timedelta(seconds=expires_in_s)).timestamp()),
     }
     claims.update(extra_claims)
-    return jose_jwt.encode(
+    return jwt.encode(
         claims,
         _pem or _SIGNING_PEM,
         algorithm="RS256",
