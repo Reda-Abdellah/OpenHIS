@@ -62,7 +62,7 @@ All services communicate over the **`openhis-net`** Docker bridge network. nginx
 | mpi | FastAPI / SQLite | 8007 | Master Patient Index |
 | integration-hub | FastAPI / SQLite | 8012 | Polling sync + event publisher |
 | hl7 | FastAPI / SQLite | 8009 | HL7 v2 MLLP gateway |
-| keycloak | Keycloak 24 | 8080 | SSO / JWKS identity provider |
+| keycloak | Keycloak 26 | 8080 | SSO / JWKS identity provider |
 | redis | Redis 7 | 6379 | Event bus (Streams) |
 | postgres | PostgreSQL 15 | 5432 | Shared relational DB |
 

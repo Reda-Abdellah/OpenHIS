@@ -71,6 +71,7 @@
 | ST-03 | Keycloak keeps the accounts in PostgreSQL; existing sites are moved at the first start | EP-06 | 2026-12-31 | `feat/keycloak-postgres` |
 | ST-04 | Power cut with work in progress: nothing accepted is lost (DEF-092 to DEF-095) | EP-06 | 2026-12-31 | `fix/power-cut` |
 | ST-06 | Fixed versions of the Python libraries, without known vulnerability; python-jose replaced; weekly check | EP-06 | 2026-12-31 | `fix/python-versions` |
+| ST-11 | Keycloak 26 instead of 24, which gets no security fix any more | EP-06 | 2026-12-31 | `feat/keycloak-26` |
 
 ---
 

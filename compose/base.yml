@@ -270,7 +270,7 @@ services:
   # OIDC discovery: http://keycloak:8080/realms/openhis/.well-known/openid-configuration
   # Console login: KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD (.env), read at first boot only
   keycloak:
-    image: quay.io/keycloak/keycloak:24.0
+    image: quay.io/keycloak/keycloak:26.8.4
     entrypoint: ["bash", "/opt/keycloak/start.sh"]
     command: ["start", "--import-realm"]
     depends_on:
@@ -284,13 +284,13 @@ services:
       KC_DB_PASSWORD: *keycloak-db-password
       # Its default, 100, is all that PostgreSQL accepts for every service together.
       KC_DB_POOL_MAX_SIZE: "20"
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
       KC_HTTP_RELATIVE_PATH: /keycloak
-      KC_HOSTNAME_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
-      KC_HOSTNAME_STRICT: "false"
-      KC_HOSTNAME_STRICT_BACKCHANNEL: "false"
-      KC_PROXY: edge
+      KC_HOSTNAME: ${OPENHIS_PUBLIC_URL:-http://localhost}/keycloak
+      # The services are sent to http://keycloak:8080, the browsers to KC_HOSTNAME.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
       # nginx and the services reach Keycloak over http inside the Docker network.
       KC_HTTP_ENABLED: "true"
       # There is one Keycloak: do not look for others.
