@@ -18,6 +18,11 @@ x-logs: &logs
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   LOG_FORMAT: ${LOG_FORMAT:-json}
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -55,6 +60,7 @@ services:
       - analytics-data:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8008/api/health"]
       interval: 30s
@@ -83,6 +89,7 @@ services:
       - portal-sessions:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8010/api/health"]
       interval: 20s

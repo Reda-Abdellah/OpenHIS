@@ -20,6 +20,11 @@ x-openhis:
     - { path: /web,           upstream: "odoo:8069" }
     - { path: /longpolling/,  upstream: "odoo:8069" }
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -45,6 +50,7 @@ services:
       - odoo-pg:/var/lib/postgresql/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U odoo"]
       interval: 10s
@@ -75,6 +81,7 @@ services:
       - "8069:8069"
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8069/web/health"]
       interval: 30s
@@ -106,3 +113,4 @@ services:
       KEYCLOAK_REALM: openhis
     networks: [openhis-net]
     restart: "no"
+    logging: *logging

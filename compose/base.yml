@@ -11,6 +11,11 @@ x-logs: &logs
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   LOG_FORMAT: ${LOG_FORMAT:-json}
 
+# Docker keeps every log line for ever by default: at most 50 MB for each container.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "5"}
+
 networks:
   openhis-net:
     driver: bridge
@@ -45,6 +50,7 @@ services:
       - redis-data:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       # Expands inside the container ($$): adds -a only when a password is set.
       test: ["CMD-SHELL", "redis-cli $${REDIS_PASSWORD:+-a $$REDIS_PASSWORD --no-auth-warning} ping | grep -q PONG"]
@@ -67,6 +73,7 @@ services:
       - ../infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc} -d orthanc"]
       interval: 10s
@@ -98,6 +105,7 @@ services:
       - admin-data:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8011/api/health"]
       interval: 20s
@@ -129,6 +137,7 @@ services:
         condition: service_healthy
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8007/api/health"]
       interval: 20s
@@ -180,6 +189,7 @@ services:
       - ../services/ai-controller/openhis.service.json:/app/manifests/ai-controller.json:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8012/api/health"]
       interval: 20s
@@ -224,6 +234,7 @@ services:
       - hl7-data:/data
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8009/api/health"]
       interval: 20s
@@ -257,6 +268,7 @@ services:
       - ../infra/keycloak/openhis-realm.json:/opt/keycloak/data/import/openhis-realm.json:ro
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       # The image has no curl. Asking for the realm also tells that it was imported.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /keycloak/realms/openhis HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^HTTP/1.[01] 200' <&3"]
@@ -305,3 +317,4 @@ services:
         # http://localhost/oe-fhir-store here (compose/profiles/laboratory.yml).
         ipv4_address: 172.28.255.80
     restart: unless-stopped
+    logging: *logging
