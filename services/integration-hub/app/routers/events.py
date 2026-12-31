@@ -24,8 +24,7 @@ import json
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends
 from openhis_sdk.auth import require_roles
-from openhis_sdk.identity import same_person
-from app.services import demographics, openmrs
+from app.services import openmrs, ris
 from app.token import get_service_token
 from app.translators.diagnostic_report import (
     shorten_conclusion, to_fhir_conclusion_text, to_fhir_diagnostic_report_radiology)
@@ -89,18 +88,16 @@ async def _handle_report_final(payload: dict, entry: int | None = None) -> None:
 async def _patient_of_report(report: dict) -> str:
     """The patient of the OpenMRS order. The MRN is the one of the day of the order: it may
     have been corrected since, and given to someone else."""
-    if report.get("openmrs_order_id"):
-        ordered_for = await openmrs.get_order_patient(report["openmrs_order_id"])
-        if not ordered_for:
-            raise LookupError("the order of this report is no longer in OpenMRS")
+    order_id = report.get("openmrs_order_id")
+    if order_id and (ordered_for := await openmrs.get_order_patient(order_id)):
         return ordered_for
     patient = await openmrs.find_patient(report.get("mrn") or "")
     if not patient:
         raise LookupError("no patient in OpenMRS has the MRN of this report")
-    if same_person({"lastname": report.get("patient_name"), "birthdate": report.get("birth_date")},
-                   demographics(patient)) is False:
-        raise LookupError("in OpenMRS, the MRN of this report is the one of another patient: "
-                          "neither the name nor the birth date is the same")
+    if not ris.is_about(report, patient):
+        raise LookupError(
+            "in OpenMRS, the MRN of this report is the one of another patient: check the name and "
+            "the birth date" + ("; its order was deleted" if order_id else ""))
     return patient["id"]
 
 
@@ -139,9 +136,10 @@ async def _file_conclusion_text(ris_id: str, dr: dict) -> str:
     """File a conclusion too long for an OpenMRS report as an Observation, in
     place of the one of a previous version. Returns its OpenMRS id."""
     key = f"{ris_id}/text"
-    previous = await report_ids.get(key)
+    if previous := await report_ids.get(key):
+        previous = await filing.after_merge(previous, dr["subject"]["reference"].split("/")[1])
     text_id = await filing.observation(to_fhir_conclusion_text(dr))
-    if previous:
+    if previous and previous != text_id:
         await openmrs.delete_resource("Observation", previous)
     await report_ids.put(key, text_id)
     return text_id

@@ -27,14 +27,13 @@ from typing import Annotated, Awaitable
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
-from openhis_sdk.identity import same_person
 
 from app import lab_results
 from app.concepts import Refused
 from app.config import is_deployed
 from app.db import audit
 from app.delivery import NotSupported, describe
-from app.services import demographics, openelis, openmrs, ris
+from app.services import openelis, openmrs, ris
 
 log = logging.getLogger("hub.context")
 
@@ -144,12 +143,11 @@ async def _imaging_orders(openmrs_id: str) -> list[dict]:
 
 async def _is_about(order: dict, openmrs_id: str) -> bool:
     """The RIS keeps the number of the day of the order. Someone else may have it now."""
-    if order.get("openmrs_order_id"):
-        about = await openmrs.get_order_patient(order["openmrs_order_id"]) == openmrs_id
+    order_id = order.get("openmrs_order_id")
+    if order_id and (ordered_for := await openmrs.get_order_patient(order_id)):
+        about = ordered_for == openmrs_id
     else:
-        about = same_person(
-            {"lastname": order.get("patient_name"), "birthdate": order.get("birth_date")},
-            demographics(await openmrs.get_resource("Patient", openmrs_id))) is not False
+        about = ris.is_about(order, await openmrs.get_resource("Patient", openmrs_id))
     if not about:
         log.warning("RIS order %s left out: it is not about Patient/%s", order["id"], openmrs_id)
     return about

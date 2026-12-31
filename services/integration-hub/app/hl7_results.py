@@ -52,7 +52,7 @@ async def _push(result: dict) -> str:
         raise LookupError("no patient in OpenMRS has the MRN of this result")
     if same_person(result.get("patient", {}), demographics(patient)) is False:
         raise LookupError("in OpenMRS, the MRN of this result is the one of another patient: "
-                          "neither the name nor the birth date is the same")
+                          "check the name and the birth date")
     observation = to_fhir_observation_from_hl7(obx, result["observed_at"], patient["id"])
     code = f"{obx['code']} ({obx['system'] or 'no coding system'})"
     concept = await find_concept(

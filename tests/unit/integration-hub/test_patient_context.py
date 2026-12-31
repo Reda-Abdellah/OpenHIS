@@ -267,7 +267,8 @@ def test_an_order_of_somebody_else_is_never_returned(client, up):
 
 
 def test_an_exam_of_the_former_holder_of_the_number_is_not_shown(client, up, keycloak):
-    """DEF-116: the RIS keeps the number of the day of the order. Someone else had it then."""
+    """DEF-116: the RIS keeps the number of the day of the order. Someone else had it then.
+    When the order was deleted in OpenMRS, the exam must be hers for certain."""
     keycloak.get(url__regex=rf"{OMRS}/ServiceRequest/.*").mock(side_effect=lambda req: {
         "ORDER-1": httpx.Response(200, json={"subject": {"reference": "Patient/omrs-1"}}),
         "ORDER-2": httpx.Response(200, json={"subject": {"reference": "Patient/omrs-2"}}),
@@ -279,8 +280,10 @@ def test_an_exam_of_the_former_holder_of_the_number_is_not_shown(client, up, key
         order(n, report_status=None, **fields) for n, fields in enumerate([
             {"openmrs_order_id": "ORDER-1"}, {"openmrs_order_id": "ORDER-2"},
             {"openmrs_order_id": "ORDER-DELETED"}, {"birth_date": "1985-05-05"},
-            {"patient_name": "Durand, Paul", "birth_date": "1950-01-01"}])])
-    assert [o["id"] for o in client.get(IMAGING).json()] == [0, 3]
+            {"patient_name": "Durand, Paul", "birth_date": "1950-01-01"},
+            {"patient_name": "Durand, Paul"},
+            {"openmrs_order_id": "ORDER-DELETED", "patient_name": "Roe, Jane"}])])
+    assert [o["id"] for o in client.get(IMAGING).json()] == [0, 2, 3]
 
 
 def test_a_report_of_somebody_else_is_never_returned(client, up):

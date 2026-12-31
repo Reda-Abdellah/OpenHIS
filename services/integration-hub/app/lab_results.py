@@ -28,21 +28,37 @@ def version_key(observation: dict) -> str:
     return f"{observation['id']}/{observation['meta']['versionId']}"
 
 
-async def _openmrs_patient(dr: dict) -> dict:
-    """The OpenMRS patient of a report. When OpenMRS has merged this record into another
-    one, the other one has its hospital number."""
+async def _openmrs_patient(dr: dict) -> tuple[dict, bool]:
+    """The OpenMRS patient of a report, and whether OpenMRS has merged into this record the
+    one that OpenELIS knows. The record that is kept has its hospital number."""
     openmrs_id = await openelis.get_openmrs_id(dr)
     try:
-        return await openmrs.get_resource("Patient", openmrs_id)
+        return await openmrs.get_resource("Patient", openmrs_id), False
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code not in (404, 410):
             raise
+        if not await openmrs.was_merged(openmrs_id):
+            raise LookupError("OpenMRS no longer has the patient of this result") from exc
         known = await openelis.get_patient_of(dr)
         kept = await openmrs.find_patient(openelis.patient_number(known))
-        if not kept or not same_person(demographics(known), demographics(kept)):
-            raise LookupError("OpenMRS no longer has the patient of this result, and no other "
-                              "one has the same hospital number and identity") from exc
-        return kept
+        if not kept or same_person(demographics(known), demographics(kept)) is False:
+            raise LookupError("OpenMRS has merged the patient of this result into another record, "
+                              "and none has the same hospital number and identity") from exc
+        return kept, True
+
+
+async def _values_after_merge(dr: dict, patient_id: str) -> list[str]:
+    """Ids, in the record that was kept, of every value filed for this report: they are new,
+    and the report no longer has them."""
+    values = []
+    for ref in dr.get("result", []):
+        prefix = f"oe/{ref['reference'].split('/')[-1]}/"
+        for key, filed in (await report_ids.with_prefix(prefix)).items():
+            now = await filing.after_merge(filed, patient_id)
+            if now != filed:
+                await report_ids.put(key, now)
+            values.append(now)
+    return values
 
 
 async def _send(dr: dict) -> tuple[str, Exception | None]:
@@ -53,12 +69,15 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
         raise NotSupported(_CORRECTING)
     # Read, because OpenMRS accepts a report about a patient it does not have, and
     # files it under nobody.
-    subject = {"reference": f"Patient/{(await _openmrs_patient(dr))['id']}"}
+    patient, merged = await _openmrs_patient(dr)
+    subject = {"reference": f"Patient/{patient['id']}"}
 
     key = f"oe/{dr['id']}"
     known = await report_ids.get(key)
     filed = await openmrs.get_resource("DiagnosticReport", known) if known else {"status": "final"}
     previous = [ref["reference"].split("/")[-1] for ref in filed.get("result", [])]
+    if merged:
+        previous = await _values_after_merge(dr, patient["id"])
 
     values, missing = [], None
     try:
@@ -83,7 +102,7 @@ async def _send(dr: dict) -> tuple[str, Exception | None]:
             raise RuntimeError("; ".join(filter(None, (
                 str(missing or ""), delivery.describe(exc))))) from exc
         await report_ids.put(key, known)
-    elif values != previous and not await openmrs.update_resource({**report, "id": known}):
+    elif (merged or values != previous) and not await openmrs.update_resource({**report, "id": known}):
         raise LookupError("this report is no longer in OpenMRS")
     return known, missing
 
@@ -124,7 +143,7 @@ async def read_report(report_id: str) -> dict | None:
 
     [report], [patient] = found["DiagnosticReport"], found["Patient"]
     if openelis.is_linked(patient) and is_deployed("emr"):
-        patient = await _openmrs_patient(report)
+        patient, _ = await _openmrs_patient(report)
         mrn = patient_mrn(patient)
     else:
         mrn = openelis.patient_number(patient)
