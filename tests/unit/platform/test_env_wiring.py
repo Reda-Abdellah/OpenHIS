@@ -201,10 +201,37 @@ def test_nginx_starts_without_its_upstreams(tmp_path):
     assert tuple(int(n) for n in image.split("-")[0].split(".")) >= (1, 28)
 
 
-def test_openelis_reaches_nginx_without_leaving_the_docker_network():
-    """Through the host gateway, a host firewall (ufw) blocks OIDC discovery."""
-    nginx_ip = _base_service("nginx")["networks"]["openhis-net"]["ipv4_address"]
-    assert _profile_service("laboratory", "openelis")["extra_hosts"] == [f"localhost:{nginx_ip}"]
+def test_openelis_finds_its_neighbours_whatever_starts_first():
+    """Its Java reads a list of addresses, written when the container starts. DEF-092: the
+    database that started later was never in it. nginx goes by the name of localhost: through
+    the host gateway, a host firewall (ufw) blocks OIDC discovery."""
+    def address(service: dict) -> str:
+        return service["networks"]["openhis-net"]["ipv4_address"]
+
+    assert _profile_service("laboratory", "openelis")["extra_hosts"] == [
+        f"localhost:{address(_base_service('nginx'))}",
+        f"keycloak:{address(_base_service('keycloak'))}",
+        f"openelis-db:{address(_profile_service('laboratory', 'openelis-db'))}"]
+
+
+@pytest.mark.parametrize("answer, healthy, ended", [
+    ('{"status":"UP"} 200', True, False),
+    ('{"status":"DOWN"} 503', False, False),
+    (" 000", False, False),          # still starting
+    (" 302", False, True),           # its application stopped, Tomcat goes on
+])
+def test_a_dead_openelis_is_started_again(tmp_path, answer, healthy, ended):
+    (tmp_path / "curl").write_text(f"#!/bin/sh\nprintf '%s' '{answer}'\n")
+    (tmp_path / "curl").chmod(0o755)
+    script = (REPO_ROOT / "infra/openelis/healthcheck.sh").read_text()
+    done = subprocess.run(
+        ["bash", "-c", f"kill() {{ echo $* > {tmp_path}/killed; }}\n" + script],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, timeout=10)
+    assert (done.returncode == 0) is healthy
+    assert (tmp_path / "killed").exists() is ended
+    service = _profile_service("laboratory", "openelis")
+    assert service["healthcheck"]["test"] == ["CMD", "bash", "/healthcheck.sh"]
+    assert service["restart"] == "unless-stopped"
 
 
 def test_openmrs_starts_without_fictitious_patients():

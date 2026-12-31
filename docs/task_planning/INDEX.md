@@ -27,7 +27,6 @@
 |---|---|---|---|---|
 | R-03 | Publish `openhis-opm` to PyPI — the job is ready and the GitHub environment exists. Left, on pypi.org: declare the publisher (project `openhis-opm`, workflow `release.yml`, environment `pypi`), then run the job of the last release again | EP-03 | P1 | account on pypi.org |
 | R-04 | Record quickstart demo (human: film `opm init` → `make up` → portal tour, docs/quickstart.md as script) | EP-03 | P2 | — |
-| ST-04 | Power cut with work in progress | EP-06 | P1 | ST-03 |
 | ST-05 | Full backup and restore on an empty machine, every profile | EP-06 | P1 | ST-03 |
 | ST-06 | Fixed versions of the Python libraries, without known vulnerability | EP-06 | P1 | — |
 | ST-07 | Close what is left of the remediation plan | EP-06 | P2 | — |
@@ -71,6 +70,7 @@
 | ST-01 | DEF-091: settings and switches of the dashboard without effect | EP-06 | 2026-12-31 | `fix/dashboard-settings` |
 | ST-02 | The logs of each container are limited to 50 MB | EP-06 | 2026-12-31 | `fix/container-logs` |
 | ST-03 | Keycloak keeps the accounts in PostgreSQL; existing sites are moved at the first start | EP-06 | 2026-12-31 | `feat/keycloak-postgres` |
+| ST-04 | Power cut with work in progress: nothing accepted is lost (DEF-092 to DEF-095) | EP-06 | 2026-12-31 | `fix/power-cut` |
 
 ---
 
@@ -167,6 +167,11 @@
 | DEF-089 | Settings of `.env` and advice of the security checklist that change nothing; one stops the platform | `FIXED 2026-12-27 — validated on a local stack` | `fix/settings-that-exist` |
 | DEF-090 | A cold backup leaves the Keycloak export out | `FIXED 2026-12-27 — validated on a real Keycloak 24` | `release/0.7.0-alpha` |
 | DEF-091 | The settings and the profile switches of the dashboard change nothing | `FIXED 2026-12-31 — validated on a local stack` | `fix/dashboard-settings` |
+| DEF-092 | After a power cut, OpenELIS stays dead when its database starts later than itself | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
+| DEF-093 | An application that is down for more than a few minutes misses the patients, the orders and the results of that time | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
+| DEF-094 | An analysis of the AI controller that a restart interrupts stays "running" for ever | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
+| DEF-095 | An image that arrives while the hub or the AI controller is down is never announced | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
+| DEF-096 | A series of several images is analysed as soon as its first image arrives | `OPEN` | — |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

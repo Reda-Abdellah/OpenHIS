@@ -300,7 +300,9 @@ services:
       - keycloak-data:/opt/keycloak/data
       - ../infra/keycloak/start.sh:/opt/keycloak/start.sh:ro
       - ../infra/keycloak/openhis-realm.json:/opt/keycloak/data/import/openhis-realm.json:ro
-    networks: [openhis-net]
+    networks:
+      openhis-net:
+        ipv4_address: 172.28.255.81     # fixed for OpenELIS (compose/profiles/laboratory.yml)
     restart: unless-stopped
     logging: *logging
     healthcheck:

@@ -1,4 +1,5 @@
 """What leaves the AI controller for the integration-hub, and what it reads there (DEF-041)."""
+import asyncio
 import json
 import os
 from unittest.mock import AsyncMock
@@ -176,6 +177,7 @@ async def test_a_pipeline_does_not_run_without_the_result(neighbours, client, mo
     import runner
     run = AsyncMock()
     monkeypatch.setattr(runner, "_run_container_sync", run)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())      # between two tries
     neighbours.get(f"{HUB}/api/context/lab-results/LAB-1").mock(return_value=answer)
     add_job(pipeline="site-risk", source="lab_result", event_source_id="LAB-1", event_payload="{}")
     await runner.run_job("job-1")

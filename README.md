@@ -409,7 +409,7 @@ The platform event bus is a Redis Stream (`openhis:events`). Services publish ev
 Consumers (via `openhis_sdk.bus.BusConsumer`) ack an entry **only after the
 handler succeeds**. Failed entries stay in the consumer group's pending list
 and are retried via `XAUTOCLAIM` once they have been idle for `idle_ms`
-(default 30 s). After `max_delivery` (default 5) failed deliveries the entry
+(default 30 s). After `max_delivery` (default 120, about an hour) failed deliveries the entry
 is parked on the bounded dead-letter stream **`openhis:events:dlq`** with
 `origin_id`, `type`, `payload`, `error` and `group` fields, and the original
 is acked so the group keeps moving. Handlers must be idempotent

@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.15 · **Last updated:** 2026-12-31
+**Version:** 2.16 · **Last updated:** 2026-12-31
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -245,11 +245,13 @@ announcements and the topology graph.
 ## SCENARIO 6 — Resilience & recovery *(requires docker)*
 
 **Purpose:** Verify the event bus and persistent stores survive service
-restarts.
+restarts, and that a power cut loses nothing of what was accepted before it.
 
-**Covers:** Redis AOF · integration-hub restart · MPI restart
+**Covers:** Redis AOF · integration-hub restart · MPI restart · power cut with
+patients, orders, results and images coming in
 
-**Automated by:** [`tests/e2e/test_s06_resilience.py`](../../tests/e2e/test_s06_resilience.py)
+**Automated by:** [`tests/e2e/test_s06_resilience.py`](../../tests/e2e/test_s06_resilience.py),
+[`tests/e2e/test_s06b_power_cut.py`](../../tests/e2e/test_s06b_power_cut.py)
 
 > Skipped automatically when the running user cannot `docker ps` without
 > sudo. Add yourself to the `docker` group or run the suite as root to
@@ -260,6 +262,7 @@ restarts.
 | S6.1 | `docker exec redis redis-cli CONFIG GET appendonly` | `yes` | `no` — events not durable (**OBJ 3.3**) |
 | S6.2 | `docker restart integration-hub`; poll `/api/health`; audit count preserved | `count_after ≥ count_before` | Shrank |
 | S6.3 | Create a master patient, `docker restart mpi`, poll `/api/health`, refetch by id | 200 + same `mrn` | 404 — DB not persisted |
+| S6.4 | For 15 s, create patients in OpenMRS with an order and an HL7 result, patients in the MPI, and images. Kill every container at once, then start them all at once, in no order. Self-skips without `POWER_CUT=1` in the environment (CI sets it), or without the `emr`, `laboratory` or `imaging` profile | Every service is healthy again without help. Each patient, order, result and image that was accepted before the cut is in every system it is meant for, once; each image has one completed analysis | OpenELIS stays dead (DEF-092). A patient, an order or a result is missing (DEF-093) or there twice (**critical**). An analysis stays `RUNNING` (DEF-094), or an image has none (DEF-095) |
 
 ---
 
@@ -400,7 +403,8 @@ pytest tests/e2e/test_s03_dicom_imaging.py::TestS3_DICOMImaging::test_s3_5_hub_a
 pytest tests/e2e --e2e -v --tb=long
 ```
 
-The entire suite (excluding Scenario 6, which docker-gates) runs in
-under 15 seconds against a healthy local stack. It is safe to run
+The entire suite runs in about 3 minutes against a healthy local stack, and
+in about 7 with S6.4 (`POWER_CUT=1`). Never run it on a site in service: it
+creates patients and restarts services. It is safe to run
 repeatedly — every fixture is idempotent and every test uses unique
 UUID-scoped test data.

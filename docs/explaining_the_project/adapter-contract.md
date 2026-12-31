@@ -87,7 +87,7 @@ Add new event types by publishing from `worker.py` after the adapter call succee
 
 Adapters must raise exceptions on failure. `delivery.py` catches these, logs the audit event, and places the item on the retry queue. Adapters must **not** swallow errors silently. "No result" is not a failure: a read that finds nothing returns an empty list or `None`.
 
-The retry queue is stored in the hub's SQLite database and survives a restart. An item is retried 5 times over about 8 minutes, then audited as `retry_exhausted` and kept until an admin calls `POST /api/atomfeed/trigger`. A write can therefore be sent twice: look the item up before creating it when the target allows it.
+The retry queue is stored in the hub's SQLite database and survives a restart. An item is retried for a week, after 15 seconds, then twice as long each time, up to one hour. The audit log has the first failures, then `retry_continues`; `retry_exhausted` means that the week is over: the item is kept until an admin calls `POST /api/atomfeed/trigger`, which also retries at once the ones that wait. A write can therefore be sent twice: look the item up before creating it when the target allows it.
 
 ```python
 async def upsert_patient(patient: dict) -> str:
