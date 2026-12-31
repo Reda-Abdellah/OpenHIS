@@ -10,13 +10,13 @@ RADIOLOGY_RESULTS = {"code": "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 
 def _conclusion(report: dict) -> str:
     """What the clinician reads: OpenMRS shows neither the findings nor the
-    recommendation. The impression ends with the addenda (GET /api/reports of the RIS)."""
-    text = report.get("impression") or ""
-    if not text.split("--- ADDENDUM ")[0].strip():
-        text = (report.get("findings") or "") + text
+    recommendation. The impression ends with the addenda (GET /api/reports of the RIS),
+    which may change the recommendation: they stay last."""
+    text, *addenda = (report.get("impression") or "").split("--- ADDENDUM ", 1)
+    text = text.strip() or (report.get("findings") or "").strip()
     if (report.get("recommendation") or "").strip():
-        text += f"\n\n--- RECOMMENDATION ---\n{report['recommendation']}"
-    return text.strip()
+        text += f"\n\n--- RECOMMENDATION ---\n{report['recommendation'].strip()}"
+    return "\n\n".join([text, *(f"--- ADDENDUM {a.strip()}" for a in addenda)]).strip()
 
 
 def to_fhir_diagnostic_report_radiology(report: dict, patient_fhir_id: str) -> dict:

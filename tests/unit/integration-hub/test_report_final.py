@@ -25,6 +25,7 @@ class Openmrs:
         self.orders = {"ORDER-1": "pat-uuid-1"}     # and who they are for
         self.reports: dict[str, dict] = {}
         self.texts: dict[str, dict] = {}
+        self.gone: dict[str, dict] = {}     # what the REST API still says of a voided text
         self.refuse: int | None = None
         self.lose_answer = False
         self.posts = 0
@@ -35,6 +36,9 @@ class Openmrs:
         if req.method == "GET" and last == "Patient":
             found = self.patients.get(req.url.params["identifier"], [])
             return self._bundle({"resourceType": "Patient", "id": i, **self.identity} for i in found)
+        if req.method == "GET" and parts[-2] == "obs":
+            return httpx.Response(200, json=self.gone[last]) if last in self.gone \
+                else httpx.Response(200 if last in self.texts else 404, json={"voided": False, "auditInfo": {}})
         if req.method == "GET" and parts[-2] == "ServiceRequest":
             if last not in self.orders:
                 return httpx.Response(410)
@@ -304,6 +308,26 @@ def test_addendum_to_a_long_report_leaves_one_text(hub, openmrs, ris, start):
     assert text["status"] == "amended"
 
 
+def test_addendum_to_a_long_report_after_a_merge_leaves_one_text(hub, openmrs, ris):
+    """OpenMRS copies the text into the record that is kept, under another id."""
+    ris.report.update(impression=LONG, openmrs_order_id="ORDER-1")
+    send(hub)
+    ((old, text),) = openmrs.texts.items()
+    openmrs.gone[old] = {
+        "voided": True, "auditInfo": {"voidReason": "Merged from patient #1"}, "value": LONG,
+        "concept": {"uuid": RADIOLOGY_RESULTS},
+        "obsDatetime": text["effectiveDateTime"].replace("Z", ".000+0000")}
+    openmrs.orders["ORDER-1"] = "pat-uuid-2"
+    openmrs.texts = {"copy": {**text, "status": "amended", "subject": {"reference": "Patient/pat-uuid-2"},
+                              "effectiveDateTime": text["effectiveDateTime"].replace("Z", "+00:00")}}
+    ris.report.update(status="ADDENDUM", impression=LONG + "\n\n--- ADDENDUM ---\nLeft.")
+    send(hub)
+    (report,) = openmrs.reports.values()
+    (text,) = openmrs.texts.values()
+    assert text == linked_text(openmrs, report) and text["valueString"].endswith("Left.")
+    assert report["subject"] == text["subject"] == {"reference": "Patient/pat-uuid-2"}
+
+
 def test_text_removed_from_openmrs_does_not_block_the_addendum(hub, openmrs, ris):
     ris.report["impression"] = LONG
     send(hub)
@@ -340,16 +364,19 @@ def test_a_report_whose_number_leads_to_nobody_any_more(hub, openmrs, ris):
     assert len(openmrs.reports) == 1
 
 
-def test_a_report_whose_order_was_deleted_is_not_guessed(hub, openmrs, ris):
-    ris.report["openmrs_order_id"] = "ORDER-GONE"
+@pytest.mark.parametrize("name,sent", [("DIALLO^AWA", 1), ("SOW^AWA", 0)])
+def test_a_report_whose_order_was_deleted_goes_to_the_same_person_only(hub, openmrs, ris, name, sent):
+    ris.report.update(openmrs_order_id="ORDER-GONE", patient_name=name)
+    openmrs.identity = {"name": [{"family": "Diallo", "given": ["Awa"]}], "birthDate": "1985-03-05"}
     send(hub)
-    assert openmrs.reports == {}
-    (row,) = hub.rows(event_type="fhir_push_failed", resource_id="42")
-    assert "order" in row["detail"]
+    assert len(openmrs.reports) == sent
+    assert ["order was deleted" in r["detail"] for r in hub.rows(
+        event_type="fhir_push_failed", resource_id="42")] == [True] * (1 - sent)
 
 
-def test_a_report_without_an_order_whose_number_is_another_patient_s(hub, openmrs, ris):
-    ris.report.update(patient_name="DIALLO^AWA", birth_date="1985-03-05")
+@pytest.mark.parametrize("birth_date", ["1985-03-05", None])
+def test_a_report_without_an_order_whose_number_is_another_patient_s(hub, openmrs, ris, birth_date):
+    ris.report.update(patient_name="DIALLO^AWA", birth_date=birth_date)
     openmrs.identity = {"name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": "1950-01-01"}
     send(hub)
     assert openmrs.reports == {}
@@ -361,7 +388,10 @@ def test_a_report_without_an_order_whose_number_is_another_patient_s(hub, openmr
     ({"recommendation": "Biopsy within 7 days."},
      "Pulmonary nodule.\n\n--- RECOMMENDATION ---\nBiopsy within 7 days."),
     ({"impression": None}, "8 mm nodule."),
-    ({"impression": "  ", "recommendation": "Biopsy."}, "8 mm nodule.  \n\n--- RECOMMENDATION ---\nBiopsy."),
+    ({"impression": "  ", "recommendation": "Biopsy."}, "8 mm nodule.\n\n--- RECOMMENDATION ---\nBiopsy."),
+    # The addendum comes last: it may change the recommendation.
+    ({"recommendation": "Biopsy.", "impression": "Nodule.\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nNo biopsy."},
+     "Nodule.\n\n--- RECOMMENDATION ---\nBiopsy.\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nNo biopsy."),
     ({"impression": "\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nLeft lung."},
      "8 mm nodule.\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nLeft lung."),
     ({"recommendation": " "}, "Pulmonary nodule."),

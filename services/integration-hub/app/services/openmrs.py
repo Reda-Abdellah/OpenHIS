@@ -254,6 +254,38 @@ async def get_order_patient(order_uuid: str) -> Optional[str]:
     return order["subject"]["reference"].split("/")[-1]
 
 
+async def _void_reason(rtype: str, uuid: str, what: str = "") -> Optional[dict]:
+    """What the REST API still says of a record that the FHIR API calls gone."""
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/{rtype}/{uuid}",
+                        params={"v": f"custom:(voided,auditInfo{what})"}, headers=hdrs)
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        record = r.json()
+    return record if record["voided"] else None
+
+
+async def was_merged(patient_uuid: str) -> bool:
+    """True when OpenMRS has merged this patient into another one."""
+    gone = await _void_reason("patient", patient_uuid)
+    return bool(gone) and (gone["auditInfo"].get("voidReason") or "").startswith("Merged with patient")
+
+
+async def find_merged_observations(observation_uuid: str, patient_uuid: str) -> list[str]:
+    """Ids that an Observation may have in the record of this patient since OpenMRS merged
+    the one it was about: it makes a copy, and voids the first one."""
+    gone = await _void_reason("obs", observation_uuid, ",concept:(uuid),obsDatetime,value")
+    if not gone or not (gone["auditInfo"].get("voidReason") or "").startswith("Merged from patient"):
+        return []
+    date = datetime.strptime(gone["obsDatetime"], "%Y-%m-%dT%H:%M:%S.%f%z")
+    found = await _search("Observation", patient=patient_uuid, code=gone["concept"]["uuid"],
+                          date=date.isoformat(timespec="seconds"))
+    return [o["id"] for o in found
+            if gone["value"] in (o.get("valueQuantity", {}).get("value"), o.get("valueString"))]
+
+
 async def find_concepts(source: str, code: str) -> list[dict]:
     """Return the concepts mapped to a code of an OpenMRS concept source:
     [{"uuid", "units", "datatype", "mappings"}]. The FHIR API does not give them.

@@ -27,7 +27,7 @@ from typing import Awaitable, Callable
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
-from app.services import demographics, full_name, odoo, openelis, openmrs, patient_mrn
+from app.services import demographics, full_name, odoo, openelis, openmrs, patient_mrn, ris
 from app.db import audit, retry_queue
 from app import bus, bus_consumer, delivery, lab_results
 from app.delivery import Route
@@ -248,6 +248,19 @@ async def _stop_imaging_order(order: dict) -> str | None:
     return await bus.publish("imaging_order.stopped", {"omrs_id": order["id"]})
 
 
+async def _send_reports_again(merged: dict) -> str:
+    """OpenMRS leaves the imaging reports of a patient that it merges in the record that is
+    gone. Sent again, each one goes to the patient who has its order now."""
+    for order in await ris.get_completed_orders(merged["mrn"]):
+        if order["report"]:
+            await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
+    return "sent"
+
+
+async def _reports_sent_again(pid: str, _merged: dict, _result: str) -> None:
+    await _mark_delivered("merged-patients", pid)
+
+
 # The keys double as names of the "hub:dedup:*" delivered sets.
 delivery.ROUTES.update({
     "patients": Route(
@@ -262,6 +275,9 @@ delivery.ROUTES.update({
     "corrections-odoo": Route(
         "Patient", "omrs→odoo", None, "patient_correction_failed", _correct_in_odoo,
         partial(_corrected, direction="omrs→odoo")),
+    "merged-patients": Route(
+        "Patient", "omrs→hub", "patient_merged", "merge_not_followed",
+        _send_reports_again, _reports_sent_again),
     "orders": Route(
         "ServiceRequest", "omrs→hub", None, "order_not_routed", _read_order, _route_order),
     "lab-orders": Route(
@@ -305,6 +321,8 @@ async def _take_in(p: dict) -> bool:
     if changed and await bus.publish("patient.corrected", {
             "omrs_id": pid, "at": time.time(), **_identity(p), "mrn": await _own_number(p)}):
         await _get_redis().hset(_SENT, pid, version)
+    if is_deployed("imaging"):
+        await _follow_merges(p)
     return sent
 
 
@@ -369,6 +387,18 @@ async def _own_number(p: dict) -> str:
             await r.hset(_NUMBERS, mapping={x["first_mrn"]: x["system_id"] for x in known})
     await r.hsetnx(_NUMBERS, mrn, p["id"])
     return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
+
+
+async def _follow_merges(p: dict) -> None:
+    """The record that is kept in a merge has the hospital numbers of the others too."""
+    numbers = [i["value"] for i in p.get("identifier", []) if i.get("value")]
+    r = _get_redis()
+    if r is None or len(numbers) < 2:
+        return
+    for mrn, first in zip(numbers, await r.hmget(_NUMBERS, numbers)):
+        if first and first != p["id"] and not await _is_delivered("merged-patients", first) \
+                and await openmrs.was_merged(first):
+            await _deliver_new("merged-patients", {"id": first, "mrn": mrn})
 
 
 async def _sync_patients() -> int:
