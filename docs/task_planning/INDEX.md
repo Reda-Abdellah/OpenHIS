@@ -171,7 +171,7 @@
 | DEF-093 | An application that is down for more than a few minutes misses the patients, the orders and the results of that time | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
 | DEF-094 | An analysis of the AI controller that a restart interrupts stays "running" for ever | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
 | DEF-095 | An image that arrives while the hub or the AI controller is down is never announced | `FIXED 2026-12-31 — validated on a local stack` | `fix/power-cut` |
-| DEF-096 | A series of several images is analysed as soon as its first image arrives | `OPEN` | — |
+| DEF-096 | A series of several images is analysed as soon as its first image arrives | `FIXED 2026-12-31 — validated on a local stack` | `fix/whole-series` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

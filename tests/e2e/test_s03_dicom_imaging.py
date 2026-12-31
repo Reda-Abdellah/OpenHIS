@@ -144,11 +144,12 @@ class TestS3_DICOMImaging:
         pytest.fail("ai-controller did not auto-create a poc-xray job within 12s")
 
     def test_s3_7_ai_job_completes(self, ai_api, request):
-        """The poc-xray job reaches COMPLETED with a non-empty result_summary."""
+        """The poc-xray job reaches COMPLETED with a non-empty result_summary. It first
+        waits for a minute without a new image in the series."""
         job_id = request.config.cache.get("s3/job_id", None)
         assert job_id
 
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             r = ai_api.get(f"/jobs/{job_id}")
             assert r.status_code == 200
@@ -159,7 +160,7 @@ class TestS3_DICOMImaging:
             if job["status"] in ("FAILED", "ERROR"):
                 pytest.fail(f"poc-xray job ended in {job['status']}: {job.get('error')}")
             time.sleep(0.5)
-        pytest.fail(f"AI job {job_id} did not complete within 15s")
+        pytest.fail(f"AI job {job_id} did not complete within 90s")
 
     def test_s3_8_openmrs_imaging_order_reaches_the_worklist(
             self, hub_api, ris_api, openmrs_patient, place_openmrs_order):
@@ -238,7 +239,7 @@ class TestS3_DICOMImaging:
         def run() -> str:
             started = ai_api.post("/jobs", json={"pipeline_id": "e2e-ai", "orthanc_series_id": series})
             assert started.status_code == 202, started.text
-            job_id, deadline = started.json()["job_id"], time.monotonic() + 30
+            job_id, deadline = started.json()["job_id"], time.monotonic() + 90
             while (job := ai_api.get(f"/jobs/{job_id}").json())["status"] != "COMPLETED":
                 assert job["status"] != "FAILED" and time.monotonic() < deadline, job["error"]
                 time.sleep(0.5)
@@ -269,6 +270,26 @@ class TestS3_DICOMImaging:
         assert filed["valueString"].startswith("AI RESULT - NOT REVIEWED BY A RADIOLOGIST\n")
         assert "E2E chest 2.1" in filed["valueString"]
         assert filed["valueString"].endswith("\nNothing to report.\n- E2E finding (left)")
+
+    def test_s3_13_a_ct_is_analysed_whole(self, ai_api, simulator_api, orthanc):
+        """DEF-096: the analysis started with the first image, without the next ones."""
+        made = simulator_api.post("/generate", timeout=60, json={
+            "modality": "CT", "patient": {},
+            "params": {"body_part": "CHEST", "slice_count": 40, "rows": 64, "cols": 64}})
+        assert made.status_code == 200, made.text
+        series = orthanc.get(f"/instances/{made.json()['instance_ids'][-1]}").json()["ParentSeries"]
+        assert len(orthanc.get(f"/series/{series}").json()["Instances"]) == 40
+
+        def analyses() -> list[dict]:
+            return [j for j in ai_api.get("/jobs", params={"limit": 50}).json()
+                    if j["orthanc_series_id"] == series]
+
+        deadline = time.monotonic() + 100
+        while [j["status"] for j in analyses()] != ["COMPLETED"]:
+            assert time.monotonic() < deadline, analyses()
+            time.sleep(1)
+        files = ai_api.get(f"/artifacts/job/{analyses()[0]['id']}").json()
+        assert len([f for f in files if f["direction"] == "input"]) == 40
 
 
 REAL_PIPELINE = r"""

@@ -42,6 +42,7 @@ JOBS_DATA_DIR    = os.environ.get("JOBS_DATA_DIR", "/data/jobs")
 JOBS_VOLUME      = os.environ.get("JOBS_VOLUME_NAME", "openhis_ai-jobs")
 DOCKER_NETWORK   = os.environ.get("DOCKER_NETWORK", "openhis_openhis-net")
 CONTAINER_TIMEOUT = int(os.environ.get("CONTAINER_TIMEOUT_S", "300"))
+SERIES_POLL_S    = 5
 
 # Container hardening (T-02). Only images on the allowlist may be spawned,
 # and every pipeline container runs with hard resource limits.
@@ -117,6 +118,7 @@ async def resume(job_ids: list[str]) -> None:
 @with_retry(attempts=7, backoff=5.0, exceptions=(httpx.HTTPError,))
 async def _prepare(job_id: str, source_type: str) -> None:
     with get_db() as db:
+        db.execute("UPDATE jobs SET status='PENDING' WHERE id=?", (job_id,))
         db.execute("DELETE FROM artifacts WHERE job_id=?", (job_id,))
     if source_type == "imaging":
         await _prepare_input(job_id)
@@ -170,6 +172,15 @@ async def run_job(job_id: str):
         _set_job_status(job_id, "FAILED", finished_at=_now_iso(), error=str(exc)[:1000])
 
 
+async def _whole_series(series_id: str) -> list[str]:
+    """The images of a series, once none has arrived for a minute (StableAge of Orthanc)."""
+    while True:
+        series = await oc.get_series_metadata(series_id)
+        if series.get("IsStable", True):
+            return series.get("Instances", [])
+        await asyncio.sleep(SERIES_POLL_S)
+
+
 async def _prepare_input(job_id: str):
     """Imaging pipeline: download DICOM instances from Orthanc."""
     _validate_job_id(job_id)
@@ -186,21 +197,22 @@ async def _prepare_input(job_id: str):
     if not orthanc_series_id:
         raise RuntimeError("No orthanc_series_id on job – cannot fetch DICOM files")
 
-    series_meta  = await oc.get_series_metadata(orthanc_series_id)
-    instance_ids = series_meta.get("Instances", [])
+    instance_ids: list[str] = []
+    # Again after the download: other images may have arrived meanwhile.
+    while new := [i for i in await _whole_series(orthanc_series_id) if i not in instance_ids]:
+        log.info("Downloading %d instances for job %s", len(new), job_id)
+        for iid in new:
+            instance_ids.append(iid)
+            dcm_bytes = await oc.get_instance_file(iid)
+            out_path  = input_dir / f"{len(instance_ids):04d}_{iid[:8]}.dcm"
+            out_path.write_bytes(dcm_bytes)
+            _register_artifact(
+                job_id, "input", "dicom",
+                out_path.name, f"{job_id}/input/{out_path.name}",
+                size_bytes=len(dcm_bytes),
+            )
     if not instance_ids:
         raise RuntimeError(f"Series {orthanc_series_id} has no instances in Orthanc")
-
-    log.info("Downloading %d instances for job %s", len(instance_ids), job_id)
-    for idx, iid in enumerate(instance_ids):
-        dcm_bytes = await oc.get_instance_file(iid)
-        out_path  = input_dir / f"{idx+1:04d}_{iid[:8]}.dcm"
-        out_path.write_bytes(dcm_bytes)
-        _register_artifact(
-            job_id, "input", "dicom",
-            out_path.name, f"{job_id}/input/{out_path.name}",
-            size_bytes=len(dcm_bytes),
-        )
 
     with get_db() as db:
         pipeline = dict(
