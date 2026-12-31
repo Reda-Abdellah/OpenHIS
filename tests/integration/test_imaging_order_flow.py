@@ -15,7 +15,6 @@ These tests verify:
   3. STAT orders precede ROUTINE orders in worklist
 """
 import respx
-import httpx
 
 
 # ── Hub: radiology event routing ──────────────────────────────────────────────

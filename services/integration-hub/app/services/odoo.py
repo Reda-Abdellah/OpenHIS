@@ -89,38 +89,3 @@ def _upsert_patient_sync(patient: dict) -> str:
 async def upsert_patient(patient: dict) -> str:
     """Async wrapper — find or create a res.partner in Odoo for this FHIR Patient."""
     return await asyncio.to_thread(_upsert_patient_sync, patient)
-
-
-def _create_pharmacy_order_sync(patient_name: str, drug_name: str,
-                                quantity: float, notes: str) -> int:
-    uid = _authenticate()
-    models = _models()
-
-    partners = models.execute_kw(ODOO_DB, uid, ODOO_ADMIN_PASS,
-        "res.partner", "search", [[["name", "=", patient_name]]])
-    partner_id = partners[0] if partners else models.execute_kw(
-        ODOO_DB, uid, ODOO_ADMIN_PASS, "res.partner", "create",
-        [{"name": patient_name, "is_company": False}])
-
-    products = models.execute_kw(ODOO_DB, uid, ODOO_ADMIN_PASS,
-        "product.product", "search", [[["name", "ilike", drug_name]]])
-
-    order_vals: dict = {"partner_id": partner_id, "note": notes}
-    if products:
-        order_vals["order_line"] = [(0, 0, {
-            "product_id": products[0],
-            "product_uom_qty": quantity,
-        })]
-
-    order_id = models.execute_kw(ODOO_DB, uid, ODOO_ADMIN_PASS,
-        "sale.order", "create", [order_vals])
-    log.info(f"Odoo sale.order/{order_id} — {patient_name} / {drug_name}")
-    return order_id
-
-
-async def create_pharmacy_order(patient_name: str, drug_name: str,
-                                quantity: float = 1.0,
-                                notes: str = "") -> int:
-    """Async wrapper — create a sale.order in Odoo for a pharmacy dispensing request."""
-    return await asyncio.to_thread(
-        _create_pharmacy_order_sync, patient_name, drug_name, quantity, notes)

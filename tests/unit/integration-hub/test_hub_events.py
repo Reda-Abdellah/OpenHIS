@@ -1,6 +1,4 @@
 """Integration Hub — event handler endpoint tests."""
-import respx
-import httpx
 
 
 OMRS = "http://openmrs-hub-test:9998"

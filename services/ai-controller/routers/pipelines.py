@@ -1,7 +1,7 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, Union, List
+from typing import Union, List
 from database import get_db, is_demonstration, rows_to_list
 from jwt_auth import require_roles
 

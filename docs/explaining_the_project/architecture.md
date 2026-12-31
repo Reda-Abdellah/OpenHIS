@@ -86,8 +86,7 @@ All inter-service communication uses Redis Streams with consumer groups.
 
 Every native service must implement:
 
-- `GET /api/health` — returns `{"status": "ok"|"degraded"|"offline"}`
-- `GET /api/version` — returns `{"service": "...", "version": "..."}`
+- `GET /api/health` — returns `{"status": "ok"|"degraded"|"offline", "service": "...", "version": "..."}`
 - `openhis.service.json` manifest in the service root
 
 See [adding-a-module.md](adding-a-module.md) for the full contract.

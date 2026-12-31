@@ -1,139 +1,85 @@
 # Adding a Module to OpenHIS
 
-This guide explains how to integrate a new clinical application or service
-into the OpenHIS platform. It covers both **third-party app adapters** and
-**new native FastAPI services**.
+Two ways: an **adapter** connects an existing application; a **native service** is new code of
+this repository. Clinical logic belongs to the application, never here:
+see [concepts.md](concepts.md).
 
 ---
 
-## Option A — Adapter for a Third-Party App
+## Option A — Adapter for a third-party application
 
-Use this when you want to integrate an existing open-source application
-(e.g., a pharmacy system, a scheduling app) without writing a new service.
+Use this to connect an existing open-source application (pharmacy, scheduling…). The rules are in
+[adapter-contract.md](adapter-contract.md); this is the order of the work.
 
-### 1. Create the adapter file
-
-```
-services/integration-hub/adapters/<appname>.py
-```
-
-The adapter must implement three functions:
-
-```python
-async def upsert_patient(patient: FHIRPatient) -> str:
-    """Create or update a patient. Return the app's internal patient ID."""
-
-async def get_patient(internal_id: str) -> FHIRPatient:
-    """Fetch a patient by the app's internal ID, return as FHIR Patient."""
-
-async def health_check() -> bool:
-    """Return True if the app is reachable and healthy."""
-```
-
-All HTTP calls must go through the `withretry` decorator from `openhis_sdk.retry`.
-
-### 2. Register the adapter
-
-Add the adapter to `services/integration-hub/adapters/__init__.py` and
-register it in the adapter registry in `services/integration-hub/registry.py`.
-
-### 3. Add env vars
-
-Declare required env vars in `services/integration-hub/openhis.service.json`
-under `env_required` and add them to `.env.example` with comments.
-
-### 4. Write tests
-
-Add `tests/unit/integration-hub/test_<appname>_adapter.py`.
-Mock all HTTP calls with `respx`. Do not test against a live instance.
+1. **The adapter**: `services/integration-hub/app/services/<app>.py`. Async functions that call
+   the application, and raise when it refuses: `health_check()`, then what the flow needs, such as
+   `upsert_patient(patient)`.
+2. **Its address and its account**: in `services/integration-hub/app/config.py`, in the `env` block
+   of `services/integration-hub/openhis.service.json`, in `compose/`, and in `.env.example`.
+3. **The flow**: in `services/integration-hub/app/worker.py`. Send through `app/delivery.py`, which
+   writes the audit log and tries again for a week. Publish an event when others need the news.
+4. **The containers**: a file in `compose/profiles/`, see [profile-contract.md](profile-contract.md).
+5. **The tests**: in `tests/unit/integration-hub/`, with the application replaced by `respx`. Then a
+   scenario in `tests/e2e/`, with the real one.
 
 ---
 
-## Option B — New Native Service
+## Option B — New native service
 
-Use this when you need a new backend service (e.g., a notification service,
-a custom analytics worker).
-
-### 1. Scaffold the service
+### 1. Create it
 
 ```bash
-opm add-service <name> --profile <profile> --port <port>
+opm add-service my-service --profile analytics --port 8099
 ```
 
-This creates:
+This creates `services/my-service/` with `main.py`, `Dockerfile`, `requirements.txt` and
+`openhis.service.json`, and prints what to add to the compose file. The service already checks the
+token and the role of the user, writes structured logs, has `/metrics` and `/api/health`, and
+refuses to start when a setting is missing. The full rules are in
+[service-contract.md](service-contract.md).
 
-```
-services/<name>/
-├── main.py                  # FastAPI app with lifespan context
-├── routers/
-│   └── health.py            # GET /api/health — pre-wired
-├── openhis.service.json     # Service manifest
-├── Dockerfile
-└── tests/
-    └── test_<name>.py
-```
-
-### 2. Service Manifest (`openhis.service.json`)
-
-Fill in all fields:
-
-```json
-{
-  "name": "my-service",
-  "version": "0.1.0",
-  "profile": "analytics",
-  "port": 8099,
-  "nginx_path": "my-service",
-  "health_path": "/api/health",
-  "bus": {
-    "publishes": ["my.event.name"],
-    "subscribes": ["patient.synced"]
-  },
-  "depends_on": ["mpi"],
-  "env_required": ["MY_SERVICE_SECRET"],
-  "env_optional": ["MY_POLL_INTERVAL_S"]
-}
-```
-
-### 3. Use the shared SDK
+### 2. Use the shared SDK
 
 ```python
-from openhis_sdk.auth import require_token
+from openhis_sdk.auth import JWTMiddleware, require_roles
+from openhis_sdk.bus import BusConsumer, publish_event
 from openhis_sdk.logging import configure
-from openhis_sdk.bus import publish, consume
-from openhis_sdk.retry import withretry
-
-configure("my-service")  # Call before app = FastAPI()
+from openhis_sdk.retry import with_retry
 ```
 
-**Do not copy** `jwtauth.py`, `logconfig.py`, or `busconsumer.py` from another
-service. Always import from `openhis_sdk`.
+Never copy this code into a service: CI refuses it.
 
-### 4. Implement the bus consumer (if subscribing)
+**Every route has its roles**, with `Depends(require_roles(...))`: a patient also has a valid token.
+
+### 3. Receive events
 
 ```python
-# In your lifespan context manager:
-async with consume("patient.synced", group="my-service") as stream:
-    async for event in stream:
-        await dispatch(event)
-        await stream.ack(event)
+async def on_patient(payload: dict) -> None:
+    ...                       # may run twice for the same event: it must give the same result
+
+consumer = BusConsumer(
+    redis_url=REDIS_URL, group="my-service", consumer="my-service-1",
+    handlers={"patient.synced": on_patient},
+)
+# in lifespan(), before `yield`:
+task = asyncio.create_task(consumer.run())
 ```
 
-### 5. Add the service to a Compose profile
+An event is done when the function returns. When it raises, it comes back later, for an hour, then
+goes to `openhis:events:dlq` ([ADR 0005](../adr/0005-bus-dead-letter-semantics.md)). Write the names
+of the events in `bus` in the manifest.
 
-Add the service to `compose/profiles/<your-profile>.yml` and to
-`platform/profileengine.py`.
+### 4. Tests
 
----
+- `tests/unit/my-service/`: every route and every event.
+- `tests/auth/harness.py`: add the service to `SERVICES`. The suite then calls each of its routes
+  without a token and with the account of a patient.
 
-## Service Contract Requirements
+### 5. Start it
 
-Every native service MUST:
+Add what `opm add-service` printed to the compose file, then:
 
-- [ ] Implement `GET /api/health` returning `{"status": "ok"}`
-- [ ] Implement `GET /api/version` returning `{"service": "...", "version": "..."}`
-- [ ] Call `configure(service_name)` from `openhis_sdk.logging` at startup
-- [ ] Import auth from `openhis_sdk.auth`, not a local copy
-- [ ] Validate all required env vars at startup — `sys.exit(1)` if missing
-- [ ] Have an `openhis.service.json` manifest with all fields populated
-- [ ] Have unit tests with > 60% coverage on router handlers
+```bash
+opm nginx
+make up-build
+```

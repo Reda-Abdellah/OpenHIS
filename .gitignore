@@ -5,7 +5,6 @@ scripts/*
 !scripts/backup.sh
 !scripts/restore.sh
 !scripts/README.md
-#tests
 repomix*
 **/__pycache__/
 **/*.pyc

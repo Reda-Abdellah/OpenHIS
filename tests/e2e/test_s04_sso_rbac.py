@@ -507,3 +507,17 @@ def test_s4_25_a_patient_account_reads_no_staff_data(patient_token, admin_token,
     def status(token: str) -> int:
         return httpx.get(f"{PORTAL}{route}", headers={"Authorization": f"Bearer {token}"}, timeout=10).status_code
     assert (status(patient_token), status(admin_token)) == (403, 200)
+
+
+# ── Headers that nginx adds ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("page", ["/", "/admin/", "/patient-portal/", "/openmrs/spa/", "/ohif/",
+                                  "/keycloak/realms/openhis/account/", "/no-such-page"])
+def test_s4_26_no_other_site_can_show_a_page_inside_its_own(page):
+    r = httpx.get(f"{PORTAL}{page}", timeout=10)
+    if r.status_code == 502:
+        pytest.skip("this module is not deployed")
+    # Once each: Keycloak and Odoo send their own.
+    assert r.headers.get_list("x-frame-options") == ["SAMEORIGIN"]
+    assert r.headers.get_list("x-content-type-options") == ["nosniff"]
+    assert r.headers.get_list("referrer-policy") in (["same-origin"], ["no-referrer"])

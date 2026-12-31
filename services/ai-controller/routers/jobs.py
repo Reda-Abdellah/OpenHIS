@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone
-from database import get_db, rows_to_list, row_to_dict
+from database import get_db, rows_to_list
 from jwt_auth import require_roles
 from runner import run_job
 import orthanc_client as oc

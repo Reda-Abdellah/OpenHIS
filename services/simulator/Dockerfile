@@ -1,8 +1,6 @@
 # Build context is the REPO ROOT (not this directory) so the shared SDK can
 # be copied in — same pattern as services/ai-controller/Dockerfile:
 #   docker build -f services/simulator/Dockerfile .
-# compose/profiles/imaging.yml must use:
-#   build: { context: ${PWD}, dockerfile: services/simulator/Dockerfile }
 FROM python:3.11-slim
 
 RUN apt-get update \

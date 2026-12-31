@@ -95,7 +95,7 @@ services:
   #   docker compose -f compose/base.yml -f compose/profiles/erp.yml run --rm odoo-init
   odoo-init:
     build:
-      context: ${PWD}/infra/odoo
+      context: ../infra/odoo
       dockerfile: Dockerfile.init
     depends_on:
       odoo:

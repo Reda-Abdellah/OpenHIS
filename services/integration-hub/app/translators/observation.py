@@ -131,8 +131,9 @@ def _fhir_datetime(hl7_timestamp: str) -> str:
     parts = _TIMESTAMP.fullmatch(hl7_timestamp.split("^")[0])
     try:
         date, time, offset = parts.groups()
-        moment = datetime.datetime.strptime(date + (time or "").ljust(6, "0") + (offset or ""),
-                                            "%Y%m%d%H%M%S" + ("%z" if offset else ""))
+        moment = datetime.datetime.strptime(  # noqa: DTZ007 — see the last line
+            date + (time or "").ljust(6, "0") + (offset or ""),
+            "%Y%m%d%H%M%S" + ("%z" if offset else ""))
     except (AttributeError, ValueError):
         raise ValueError("no valid observation date in OBX-14 or OBR-7") from None
     if not time:

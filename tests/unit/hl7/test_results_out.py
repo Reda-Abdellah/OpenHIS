@@ -61,7 +61,7 @@ class Site:
     def send(self):
         """One round of the loop."""
         async def scenario():
-            from mllp import start_server, wrap
+            from mllp import start_server
 
             async def silent(reader, writer):
                 await reader.readuntil(b"\x1c")

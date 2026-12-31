@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pytest
 
-fakeredis = pytest.importorskip("fakeredis", reason="fakeredis not installed")
-import fakeredis.aioredis  # noqa: E402
+import fakeredis.aioredis
 
 HUB_PATH = str(
     Path(__file__).parent.parent.parent.parent / "services" / "integration-hub"

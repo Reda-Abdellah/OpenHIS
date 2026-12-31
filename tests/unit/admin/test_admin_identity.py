@@ -6,7 +6,6 @@ tests stub the Keycloak client module so the admin service logic (routing,
 role guards, request validation, event publishing) is exercised without a
 live Keycloak instance.
 """
-import sys
 import pytest
 from unittest.mock import AsyncMock
 
