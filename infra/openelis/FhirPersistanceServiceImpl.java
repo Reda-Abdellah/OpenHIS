@@ -206,9 +206,13 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
      * down. It then has no link to this order, which OpenMRS does not need.
      */
     private <T> Optional<T> ifStoreAnswers(Supplier<Optional<T>> search) {
+        if (System.currentTimeMillis() - down < 5000) {
+            return Optional.empty();
+        }
         try {
             return search.get();
         } catch (BaseServerResponseException e) {
+            down = System.currentTimeMillis();
             LogEvent.logWarn(this.getClass().getSimpleName(), "ifStoreAnswers", e.getMessage());
             return Optional.empty();
         }

@@ -217,7 +217,8 @@ def test_openelis_keeps_what_its_fhir_store_has_not_received():
     assert b"clinlims.fhir_waiting" in code
     assert b"ifStoreAnswers" in code, "a result of an OpenMRS order is kept too"
     nginx = (REPO_ROOT / "infra/nginx/nginx.conf.j2").read_text()
-    assert "client_max_body_size 50m" in nginx.split("location /oe-fhir-store/ {")[1].split("}")[0]
+    route = nginx.split("location /oe-fhir-store/ {")[1].split("}")[0]
+    assert "client_max_body_size 50m;" in route and "proxy_connect_timeout 5s;" in route
 
 
 # ── opm init / opm set-address ───────────────────────────────────────────────

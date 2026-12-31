@@ -87,6 +87,11 @@ Run every command in the folder of the platform, with its Python environment act
   - The RIS and Odoo know a patient by the hospital number only. If a number went from one patient to another, the
     audit log has `patient_number_reused`: look at the exams of both in the RIS, and give the second one another number.
   - Results already printed may have the wrong birth date.
+- **Laboratory results that never reached OpenMRS** (DEF-115). Until 0.7, a result validated while a part of OpenELIS
+  was starting again stayed in OpenELIS, without any message. To send those of the past, sign in to OpenELIS as an
+  administrator, then open this address once in the same browser: `<address of the site>/OpenELIS-Global/OEToFhir?checkAll=true`.
+  The answer has `"batchFailure":0`. OpenMRS and the other software of the site get only the missing results. With years
+  of results, do it outside the busy hours.
 - **Exams stopped in OpenMRS before the upgrade** are still in the worklist of the RIS (DEF-108): cancel them there.
 - **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them
   (*Inventory → Products*).
