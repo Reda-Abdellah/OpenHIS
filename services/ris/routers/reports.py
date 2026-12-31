@@ -22,7 +22,7 @@ LOCKED_STATUSES = {"FINAL", "ADDENDUM"}
 
 _LIST_SQL = """SELECT r.id, r.order_id, r.status AS report_status, r.radiologist,
        r.updated_at AS report_updated, o.accession_number, o.modality,
-       p.patient_name
+       p.patient_name, p.mrn
 FROM reports r
 JOIN orders   o ON o.id = r.order_id
 JOIN patients p ON p.id = o.patient_id
@@ -80,7 +80,7 @@ def _full_report(db, where: str, value: int) -> Optional[dict]:
         for a in report["addenda"]:
             report["impression"] = (
                 f"{report['impression'] or ''}\n\n"
-                f"--- ADDENDUM {a['created_at'][:10]} - {a['author']} ---\n{a['text']}"
+                f"--- ADDENDUM {a['created_at'][:16]} UTC - {a['author']} ---\n{a['text']}"
             )
     return report
 

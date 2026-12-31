@@ -210,7 +210,13 @@ let _tab   = 'dashboard';
 
 function esc(s){const d=document.createElement('div');d.textContent=s??'—';return d.innerHTML;}
 function fmt(v){return v??'—';}
-function fmtDate(s){return s?s.replace('T',' ').slice(0,16):'';}
+// The server gives the time in UTC, the page shows it in the time zone of the computer.
+function fmtDate(s){
+  if(!s||s.length<11)return s||'';
+  const t=s.replace(' ','T').replace(/([+-]\d\d):?(\d\d)?$/,(_,h,m)=>h+':'+(m||'00'));
+  const d=new Date(/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'Z');
+  return isNaN(d)?s:d.toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});  // 2026-12-31 23:30
+}
 function fmtCur(v){return v!=null?'$'+Number(v).toFixed(2):'—';}
 function toast(msg,type='ok'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
 
