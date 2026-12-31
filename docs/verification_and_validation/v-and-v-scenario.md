@@ -286,7 +286,7 @@ and admissions reach OpenMRS.
 |---|---|---|---|
 | S7.1 | `POST /hl7/api/send/adt` with `{mrn, first_name, last_name, gender, birth_date, event_code:"A04"}` | 200 + `msg_type="ADT^A04"` + `raw` starts with `MSH|` | Non-200 |
 | S7.2 | `POST /hl7/api/send/oru` with `{mrn, order_id, test_code, value, unit, abnormal_flag}` | 200 + `msg_type="ORU^R01"` | Non-200 |
-| S7.3 | `GET /hl7/api/messages` | Both messages present; `direction=outbound`, `status=sent` | Missing |
+| S7.3 | `GET /hl7/api/messages` | Both messages present; `direction=outbound`, `status=logged`: they are built, and sent to nobody (DEF-106) | Missing |
 | S7.4 | `GET /hl7/api/messages/stats` | `total ≥ 2`, `outbound ≥ 2`, by-type includes ADT^A04 + ORU^R01 | Wrong counts |
 | S7.5 | `GET /hl7/` | 200 + SPA title | SPA broken |
 | S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `.env` sets `OPENHIS_MLLP_PORT=2575`** — on a default stack the port is closed (T-08) and the test self-skips | Socket accepts on a default stack |

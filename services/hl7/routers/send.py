@@ -1,7 +1,8 @@
 """
 Outbound HL7 message builder + logger.
-Called by FHIR bridge (and any internal service) to generate + record
-outbound HL7 messages for downstream external systems.
+
+ADT and ORU messages are built and stored as `logged`: nobody receives them.
+The laboratory results that a receiver gets are sent by results_out.py.
 """
 import logging
 import os
@@ -59,7 +60,7 @@ def _log_outbound(raw: str, msg_type: str, patient_id: str = None,
         cur = db.execute(
             "INSERT INTO messages"
             "(direction,msg_type,control_id,sending_app,patient_id,patient_name,raw,status) "
-            "VALUES('outbound',?,?,?,?,?,?,'sent')",
+            "VALUES('outbound',?,?,?,?,?,?,'logged')",
             (msg_type,
              parsed.get("control_id"),
              parsed.get("sending_app", "HL7-SVC"),
@@ -68,6 +69,11 @@ def _log_outbound(raw: str, msg_type: str, patient_id: str = None,
              raw)
         )
         return cur.lastrowid
+
+
+def _record_answer(msg_id: int, status: str, error: str | None = None) -> None:
+    with get_db() as db:
+        db.execute("UPDATE messages SET status=?, error_msg=? WHERE id=?", (status, error, msg_id))
 
 
 @router.post("/adt")
@@ -167,11 +173,17 @@ async def send_orm(body: dict):
         except Exception as exc:
             log.warning("ORM MLLP send to %s:%s failed: %s",
                           ORM_MLLP_HOST, ORM_MLLP_PORT, exc)
+            _record_answer(msg_id, "error", str(exc)[:200])
             return {
                 "status": "logged_only", "msg_type": "ORM^O01",
                 "msg_id": msg_id, "raw": raw,
                 "mllp_error": str(exc)[:200],
             }
+        answer = hl7_parse(ack)
+        if answer["ack_code"] in ("AA", "CA"):
+            _record_answer(msg_id, "sent")
+        else:
+            _record_answer(msg_id, "error", f"{answer['ack_code']}: {answer['ack_text']}")
     return {
         "status": "sent" if transmit else "logged",
         "msg_type": "ORM^O01", "msg_id": msg_id,
