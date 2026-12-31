@@ -25,6 +25,7 @@ from database import get_db
 from parser import parse as hl7_parse
 
 from openhis_sdk.bus import publish_event
+from openhis_sdk.identity import name_words, same_person
 
 log = logging.getLogger("hl7.handlers")
 
@@ -123,6 +124,28 @@ async def _find_patient(mrn: str) -> dict | None:
     return next(iter(found.values()), None)
 
 
+def _who(parsed: dict) -> dict:
+    return {"firstname": _value(parsed, "firstname"), "lastname": _value(parsed, "lastname"),
+            "birthdate": _iso_date(_value(parsed, "birthdate"))}
+
+
+async def _find_same_patient(parsed: dict) -> dict | None:
+    """The patient of a message, None when OpenMRS has nobody with this number. Refuses
+    the message when it is about someone else than the patient who has it."""
+    patient = await _find_patient(parsed["mrn"])
+    if patient:
+        who, name = _who(parsed), (patient.get("name") or [{}])[0]
+        known = {"firstname": " ".join(name.get("given", [])), "lastname": name.get("family"),
+                 "birthdate": patient.get("birthDate")}
+        # An update may correct them, but not all of the name and the birth date at once.
+        correcting = parsed["msg_type"] == "ADT^A08" and (
+            not name_words(who) or name_words(who) & name_words(known))
+        if same_person(who, known) is False and not correcting:
+            raise UnusableMessage(
+                "PID-3 is another patient's number in OpenMRS: other name, other birth date")
+    return patient
+
+
 async def _open_visits(patient_uuid: str) -> list[dict]:
     answer = await _request("OpenMRS", "GET", f"{_REST}/visit",
                             params={"patient": patient_uuid, "includeInactive": "false"})
@@ -177,7 +200,7 @@ async def _register_patient(parsed: dict) -> str:
 
 async def _ensure_patient(parsed: dict) -> str:
     """Look up patient in OpenMRS by MRN; register if not found. Returns UUID."""
-    existing = await _find_patient(parsed["mrn"])
+    existing = await _find_same_patient(parsed)
     return existing["id"] if existing else await _register_patient(parsed)
 
 
@@ -223,7 +246,7 @@ async def handle_a03_discharge(parsed: dict) -> None:
         if (await _request("OpenMRS", "GET", f"{_REST}/visit/{visit}")).get("stopDatetime"):
             return
     else:
-        patient = await _find_patient(parsed["mrn"])
+        patient = await _find_same_patient(parsed)
         visits = await _open_visits(patient["id"]) if patient else []
         if not visits:
             raise UnusableMessage("No open visit in OpenMRS for this patient: nothing closed")
@@ -246,7 +269,7 @@ async def handle_a08_update(parsed: dict) -> str | None:
     An empty field means "no change". REST rather than FHIR: only the fields
     sent are touched, while FHIR writes the whole patient again.
     """
-    patient = await _find_patient(parsed["mrn"])
+    patient = await _find_same_patient(parsed)
     if not patient:
         await _register_patient(parsed)
         return None
@@ -303,12 +326,18 @@ async def handle_a40_merge(parsed: dict) -> str:
     return "Sent for review, not merged yet: an administrator decides in the MPI"
 
 
-async def handle_oru_r01(parsed: dict):
+async def handle_oru_r01(parsed: dict) -> str | None:
     """ORU^R01 — Observation Result: publish every observation on the bus.
 
     Writing them to a clinical system is the integration hub's job (adapter
     rule). ``message_id`` stays the same when the event is published again.
+    OpenMRS shows neither a comment nor a test without a result: the sender is told.
     """
+    comments = parsed["_segments"].count("NTE")
+    empty = sum(not order["observations"] for order in parsed["orders"])
+    left_out = ", ".join(filter(None, (
+        comments and f"{comments} comment(s) (NTE)",
+        empty and f"{empty} test(s) without a result (OBR)")))
     await _bus_publish("observation.received", {
         "message_id":  parsed["_msg_id"],
         "control_id":  parsed["control_id"],
@@ -319,7 +348,9 @@ async def handle_oru_r01(parsed: dict):
         "birthdate":   _iso_date(parsed["birthdate"]),
         "sex":         _SEX_MAP.get(parsed["sex"].upper(), "unknown"),
         "orders":      parsed["orders"],
+        "left_out":    left_out,
     })
+    return f"Not in OpenMRS: {left_out}" if left_out else None
 
 
 _HANDLERS = {
@@ -395,7 +426,7 @@ async def _handle(parsed: dict, unreadable: str | None) -> tuple[str, str | None
         if segments.count("MSH") > 1 or segments.count("PID") > 1:
             raise UnusableMessage("Several messages or patients in one: send them one by one")
         if not _value(parsed, "mrn"):
-            raise UnusableMessage("No patient identifier (PID-3)")
+            raise UnusableMessage("PID-3 must give one patient number: of type MR, or alone")
         return "AA", await handler(parsed)
     except UnusableMessage as e:
         return "AR", str(e)

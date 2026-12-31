@@ -39,6 +39,7 @@ from fastapi.responses import JSONResponse
 from database import get_db, rows_to_list
 from matcher import search_key
 from openhis_sdk.auth import require_roles
+from routers.patients import active_id
 
 router = APIRouter(prefix="/fhir", tags=["fhir"], dependencies=[Depends(require_roles(
     "clinician", "radiologist", "lab-tech", "admin", "internal-sync"))])
@@ -133,13 +134,12 @@ def _resolve_master(
 ) -> Optional[dict[str, Any]]:
     """Resolve an identifier token to a master_patients row, or None.
 
-    system None or MPI_SYSTEM → active master MRN lookup; anything else →
+    system None or MPI_SYSTEM → active master MRN lookup, merges followed; anything else →
     cross_references lookup (``urn:openhis:`` prefix stripped if present).
     """
     if system in (None, MPI_SYSTEM):
         row = db.execute(
-            "SELECT * FROM master_patients WHERE mrn=? AND status='active'",
-            (value,),
+            "SELECT * FROM master_patients WHERE id=?", (active_id(db, value),),
         ).fetchone()
         return dict(row) if row else None
     xref = db.execute(

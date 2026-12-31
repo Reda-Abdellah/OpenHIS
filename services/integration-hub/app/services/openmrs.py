@@ -218,8 +218,8 @@ async def find_same_lab_reports(report: dict) -> list[str]:
     return [r["id"] for r in found if content(r) == content(report)]
 
 
-async def find_patient_uuid(identifier_value: str) -> Optional[str]:
-    """Return the OpenMRS patient UUID matching a given identifier value.
+async def find_patient(identifier_value: str) -> Optional[dict]:
+    """Return the OpenMRS patient who has a given identifier value.
 
     None when no patient carries it. Raises when several do: picking one would
     file a clinical document under the wrong patient.
@@ -232,10 +232,26 @@ async def find_patient_uuid(identifier_value: str) -> Optional[str]:
                         params={"identifier": identifier_value},
                         headers=hdrs)
         r.raise_for_status()
-        uuids = {e["resource"]["id"] for e in r.json().get("entry", [])}
-    if len(uuids) > 1:
-        raise LookupError(f"{len(uuids)} OpenMRS patients share this identifier")
-    return uuids.pop() if uuids else None
+        found = {e["resource"]["id"]: e["resource"] for e in r.json().get("entry", [])}
+    if len(found) > 1:
+        raise LookupError(f"{len(found)} OpenMRS patients share this identifier")
+    return next(iter(found.values()), None)
+
+
+async def find_patient_uuid(identifier_value: str) -> Optional[str]:
+    """find_patient(), its id only."""
+    return (await find_patient(identifier_value) or {}).get("id")
+
+
+async def get_order_patient(order_uuid: str) -> Optional[str]:
+    """Id of the patient of an order, None when OpenMRS no longer has the order."""
+    try:
+        order = await get_resource("ServiceRequest", order_uuid)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (404, 410):
+            return None
+        raise
+    return order["subject"]["reference"].split("/")[-1]
 
 
 async def find_concepts(source: str, code: str) -> list[dict]:

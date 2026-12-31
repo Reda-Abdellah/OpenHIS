@@ -149,3 +149,11 @@ def test_a_patient_corrected_in_openmrs(client, bus):
     (row,) = client.get("/api/worklist").json()
     assert (row["patient_name"], row["birth_date"], row["sex"]) == (
         "Awa Marie Diallo", "1985-03-05", "M")
+
+
+def test_a_report_says_which_openmrs_order_it_answers(client, bus):
+    """DEF-116: the hub files it under the patient of this order."""
+    bus(("imaging_order.routed", ORDER))
+    (order,) = client.get("/api/orders").json()
+    client.post("/api/reports", json={"order_id": order["id"], "impression": "Normal.", "status": "FINAL"})
+    assert client.get(f"/api/reports/order/{order['id']}").json()["openmrs_order_id"] == ORDER["omrs_id"]

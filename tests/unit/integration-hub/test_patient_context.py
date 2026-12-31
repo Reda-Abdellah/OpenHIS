@@ -266,6 +266,23 @@ def test_an_order_of_somebody_else_is_never_returned(client, up):
     assert "ACC-" not in r.text
 
 
+def test_an_exam_of_the_former_holder_of_the_number_is_not_shown(client, up, keycloak):
+    """DEF-116: the RIS keeps the number of the day of the order. Someone else had it then."""
+    keycloak.get(url__regex=rf"{OMRS}/ServiceRequest/.*").mock(side_effect=lambda req: {
+        "ORDER-1": httpx.Response(200, json={"subject": {"reference": "Patient/omrs-1"}}),
+        "ORDER-2": httpx.Response(200, json={"subject": {"reference": "Patient/omrs-2"}}),
+    }.get(req.url.path.split("/")[-1], httpx.Response(410)))
+    up["openmrs"].respond(json={"resourceType": "Patient", "id": "omrs-1", "birthDate": "1985-05-05",
+                                "name": [{"family": "Doe", "given": ["Jane"]}],
+                                "identifier": [{"value": "100GEJ"}]})
+    up["ris_orders"].respond(json=[
+        order(n, report_status=None, **fields) for n, fields in enumerate([
+            {"openmrs_order_id": "ORDER-1"}, {"openmrs_order_id": "ORDER-2"},
+            {"openmrs_order_id": "ORDER-DELETED"}, {"birth_date": "1985-05-05"},
+            {"patient_name": "Durand, Paul", "birth_date": "1950-01-01"}])])
+    assert [o["id"] for o in client.get(IMAGING).json()] == [0, 3]
+
+
 def test_a_report_of_somebody_else_is_never_returned(client, up):
     up["ris_orders"].respond(json=[order(1)])
     up["ris_report"].respond(json=report(mrn="100ZZZ"))

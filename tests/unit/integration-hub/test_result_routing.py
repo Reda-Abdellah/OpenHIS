@@ -58,6 +58,42 @@ def test_a_result_without_a_certain_patient_is_a_failure(world, start, patients)
     assert row["detail"]
 
 
+def merged(world, **kept):
+    """OpenMRS has merged PAT-9, Awa Sow, into another record."""
+    world.oe_patients = [oe_patient(
+        "oe-9", "PAT-9", name=[{"family": "Sow", "given": ["Awa"]}], birthDate="1990-02-01")]
+    world.oe_patients[0]["identifier"].append(
+        {"system": "http://openelis-global.org/pat_subjectNumber", "value": "MRN-9"})
+    world.kept = {"resourceType": "Patient", "id": "PAT-KEPT", "birthDate": "1990-02-01",
+                  "name": [{"family": "Sow", "given": ["Awa"]}],
+                  "identifier": [{"value": "MRN-8"}, {"value": "MRN-9"}], **kept}
+
+
+def test_a_result_follows_a_patient_merged_in_openmrs(world, start):
+    """DEF-121"""
+    merged(world)
+    hub = start()
+    hub.poll()
+    (report,) = world.reports
+    assert report["subject"] == {"reference": "Patient/PAT-KEPT"}
+    assert [v["subject"] for v in world.values.values()] == [{"reference": "Patient/PAT-KEPT"}]
+    assert not hub.rows(resource_id="LAB-1", status="failed")
+
+
+@pytest.mark.parametrize("kept", [
+    {"identifier": [{"value": "MRN-8"}]},                                                   # deleted
+    {"name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": "1950-01-01"},         # given again
+    {"name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": None},                 # uncertain
+])
+def test_a_result_does_not_follow_a_number_alone(world, start, kept):
+    merged(world, **kept)
+    hub = start()
+    hub.poll()
+    assert world.reports == [] and world.values == {}
+    (row,) = hub.rows(resource_id="LAB-1")
+    assert row["event_type"] == "result_route_failed" and "same hospital number" in row["detail"]
+
+
 def test_a_result_is_filed_once_its_patient_is_linked(world, start):
     world.oe_patients = [oe_patient("oe-9")]
     hub = start()

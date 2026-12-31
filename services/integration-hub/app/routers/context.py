@@ -27,13 +27,14 @@ from typing import Annotated, Awaitable
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
+from openhis_sdk.identity import same_person
 
 from app import lab_results
 from app.concepts import Refused
 from app.config import is_deployed
 from app.db import audit
 from app.delivery import NotSupported, describe
-from app.services import openelis, openmrs, ris
+from app.services import demographics, openelis, openmrs, ris
 
 log = logging.getLogger("hub.context")
 
@@ -137,7 +138,21 @@ async def _imaging_orders(openmrs_id: str) -> list[dict]:
     # The RIS files a patient under one of the OpenMRS identifiers, not always
     # the one used to sign in, or under the OpenMRS id when there is none.
     mrns = await openmrs.get_patient_identifiers(openmrs_id) or [openmrs_id]
-    return [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
+    orders = [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
+    return [o for o in orders if await _is_about(o, openmrs_id)]
+
+
+async def _is_about(order: dict, openmrs_id: str) -> bool:
+    """The RIS keeps the number of the day of the order. Someone else may have it now."""
+    if order.get("openmrs_order_id"):
+        about = await openmrs.get_order_patient(order["openmrs_order_id"]) == openmrs_id
+    else:
+        about = same_person(
+            {"lastname": order.get("patient_name"), "birthdate": order.get("birth_date")},
+            demographics(await openmrs.get_resource("Patient", openmrs_id))) is not False
+    if not about:
+        log.warning("RIS order %s left out: it is not about Patient/%s", order["id"], openmrs_id)
+    return about
 
 
 _ORDER_FIELDS  = ("id", "modality", "body_part", "status", "accession_number",

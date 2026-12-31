@@ -125,11 +125,11 @@ class TestUpdate:
         return send(adt("A08", f"PID|1||MRN1||{name}||{birth}|{sex}"))[0], patient
 
     def test_name_birth_date_and_sex(self, omrs):
-        ack, patient = self.update(omrs, "MARTIN^Paule", "19810618", "M")
+        ack, patient = self.update(omrs, "MARTIN^Jane", "19810618", "M")
         assert ack == "MSA|AA|A08|ADT^A08 accepted"
         # The middle name and the other name are not in the message: kept.
         assert patient["name"] == [
-            {"id": "name-1", "family": "MARTIN", "given": ["Paule", "Ellen"]},
+            {"id": "name-1", "family": "MARTIN", "given": ["Jane", "Ellen"]},
             {"id": "alias-1", "family": "ROE", "given": ["Jane"]}]
         assert (patient["birthDate"], patient["gender"]) == ("1981-06-18", "male")
 
@@ -183,3 +183,35 @@ def test_transfer_says_that_the_ward_is_not_recorded(omrs):
     ack = send(adt("A02"))[0]
     assert ack.startswith("MSA|AA|A02|") and "not recorded" in ack
     assert omrs.writes == []
+
+
+class TestWhoIsIt:
+    """DEF-117: only the first number of PID-3 was read, and nothing else compared."""
+
+    @pytest.mark.parametrize("numbers,mrn", [
+        ("1001^^^SITE^VN~MRN1^^^SITE^MR", "MRN1"),
+        ("123456^^^STATE^SS~MRN1^^^SITE^mr~MRN1^^^OTHER^MR", "MRN1"),
+        ("MRN1^^^SITE^PI", "MRN1"),
+        ('""~MRN1', "MRN1"),
+        ("1001^^^SITE^VN~MRN1", None),
+        ("MRN1^^^SITE^MR~1001^^^OTHER^MR", None),
+    ])
+    def test_the_hospital_number_is_the_one_of_type_mr_or_the_only_one(self, omrs, numbers, mrn):
+        visitor, patient = omrs.add_patient("1001"), omrs.add_patient("MRN1")
+        ack = send(adt("A08", f"PID|1||{numbers}||MARTIN^Jane||19800517|F"))[0]
+        assert ack.split("|")[1] == ("AA" if mrn else "AR"), ack
+        assert (visitor["name"][0]["family"], patient["name"][0]["family"]) == (
+            "DOE", "MARTIN" if mrn else "DOE")
+
+    @pytest.mark.parametrize("event", ["A01", "A02", "A03", "A04", "A08"])
+    def test_the_number_of_someone_else_is_refused(self, omrs, event):
+        """Jane Doe, born in 1980, has it."""
+        omrs.add_patient("MRN1")
+        ack = send(adt(event, "PID|1||MRN1||DURAND^Paul||19500101|M"))[0]
+        assert "|AR|" in ack and "another patient" in ack
+        assert omrs.writes == []
+
+    def test_an_error_in_the_birth_date_does_not_stop_an_admission(self, omrs):
+        omrs.add_patient("MRN1")
+        assert "|AA|" in send(adt("A01", "PID|1||MRN1||DOE^Jane||19801705|F"))[0]
+        assert len(omrs.open_visits()) == 1
