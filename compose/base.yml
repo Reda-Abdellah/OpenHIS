@@ -249,6 +249,8 @@ services:
       # Software of the site that receives the laboratory results. Empty: none.
       ORU_MLLP_HOST: ${ORU_MLLP_HOST:-}
       ORU_MLLP_PORT: ${ORU_MLLP_PORT:-2575}
+      ORM_MLLP_HOST: ${ORM_MLLP_HOST:-}
+      ORM_MLLP_PORT: ${ORM_MLLP_PORT:-6661}
     ports:
       # Without OPENHIS_MLLP_PORT: a free port of this computer, that nothing uses.
       - "${OPENHIS_MLLP_PORT:-127.0.0.1:}:2575"

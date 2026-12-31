@@ -97,6 +97,42 @@ def test_an_outage_of_a_night_needs_nobody(world, start):
     assert sorted(world.writes) == ALL_WRITES
 
 
+def test_a_long_queue_does_not_hold_up_new_orders(world, start, monkeypatch):
+    """DEF-105: a cycle tried the whole queue, 34 s for 115 items, before it looked at new orders."""
+    hub = start()
+    world.up.update(openelis=False, openmrs_write=False, odoo=False)
+    hub.poll()
+    world.now += 20
+    deliver, tried = hub.worker.delivery.deliver, []
+
+    async def slow(*item, **kwargs):
+        tried.append(item[1])
+        world.now += 15
+        return await deliver(*item, **kwargs)
+    monkeypatch.setattr(hub.worker.delivery, "deliver", slow)
+    assert hub.poll()["waiting"] == 2
+    assert len(tried) == 2
+    hub.poll()
+    assert sorted(tried[:4]) == ["LAB-1", "ORDER-1", "PAT-1", "PAT-1"], "the next cycle goes on with the oldest"
+
+
+@pytest.mark.parametrize("waiting, pause", [(0, 60), (3, 1)])
+def test_the_next_cycle_comes_at_once_when_the_queue_is_long(start, monkeypatch, waiting, pause):
+    worker = start().worker
+    monkeypatch.setattr(worker, "POLL_INTERVAL_S", 60)
+
+    async def cycle():
+        return {"patients": 0, "orders": 0, "results": 0, "waiting": waiting}
+
+    async def sleep(seconds):
+        assert seconds == pause
+        raise asyncio.CancelledError
+    monkeypatch.setattr(worker, "poll_once", cycle)
+    monkeypatch.setattr(worker.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(worker.poll_loop())
+
+
 def test_rejected_item_is_recorded_as_failed_and_can_be_sent_again(world, start):
     hub = start()
     world.up["openmrs_write"] = False

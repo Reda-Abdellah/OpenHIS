@@ -182,6 +182,9 @@
 | DEF-102 | A laboratory result is in the record twice after a lost answer | `FIXED 2026-12-31` | `fix/long-run` |
 | DEF-103 | The database of Odoo is open to the whole network | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
 | DEF-104 | Odoo has the accounts and the data of its demonstration | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
+| DEF-105 | A long queue of deliveries holds up the new patients, orders and results | `FIXED 2026-12-31` | `fix/hub-backlog` |
+| DEF-106 | HL7 messages that nobody received are shown as sent | `FIXED 2026-12-31` | `fix/hub-backlog` |
+| DEF-107 | A result that is not saved to the PACS makes its analysis fail | `FIXED 2026-12-31` | `fix/hub-backlog` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

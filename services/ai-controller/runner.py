@@ -445,15 +445,18 @@ async def _maybe_auto_saveback(job_id: str):
         rule = db.execute("SELECT * FROM rules WHERE id=?", (rule_id,)).fetchone()
     if not rule or not rule["auto_saveback"]:
         return
-    saveback_types = json.loads(rule["saveback_types"] or "[]")
+    types = {"structured_report" if t == "report" else t for t in json.loads(rule["saveback_types"] or "[]")}
     with get_db() as db:
         artifacts = rows_to_list(db.execute(
             "SELECT * FROM artifacts WHERE job_id=? AND direction='output'", (job_id,)
         ).fetchall())
 
     for art in artifacts:
-        if art["artifact_type"] in saveback_types or "all" in saveback_types:
-            await saveback_artifact(job_id, art["id"], trigger_type="AUTO")
+        if art["filename"].endswith(".dcm") and types & {art["artifact_type"], "all"}:
+            try:
+                await saveback_artifact(job_id, art["id"], trigger_type="AUTO")
+            except Exception as exc:      # the result is good, and can be sent from its page
+                log.error("Job %s: %s is not in the PACS: %s", job_id, art["filename"], exc)
 
 
 async def saveback_artifact(job_id: str, artifact_id: int, trigger_type: str = "MANUAL"):

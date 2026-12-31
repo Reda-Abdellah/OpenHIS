@@ -391,7 +391,25 @@ class TestSendAPI:
                     json={"event": "A04", "patient": PATIENT})
         msgs = client.get("/api/messages?direction=outbound").json()
         assert len(msgs) >= 1
-        assert msgs[0]["status"] == "sent"
+        assert msgs[0]["status"] == "logged"      # built, and sent to nobody (DEF-106)
+
+    @pytest.mark.parametrize("ack, stored", [
+        ("MSA|AA|1", ("sent", None)), ("MSA|AE|1|no such patient", ("error", "AE: no such patient")),
+        (OSError("connection refused"), ("error", "connection refused")),
+        (None, ("logged", None)),                 # no receiver is set
+    ])
+    def test_an_order_is_sent_only_when_the_receiver_has_it(self, client, monkeypatch, ack, stored):
+        import routers.send as send
+        monkeypatch.setattr(send, "ORM_MLLP_HOST", "lis" if ack else "")
+
+        async def receiver(host, port, raw):
+            if isinstance(ack, Exception):
+                raise ack
+            return f"MSH|^~\\&|LIS|LAB|OPENHIS||20261231||ACK|1|P|2.5\r{ack}\r"
+        monkeypatch.setattr(send, "send_mllp", receiver)
+        client.post("/api/send/orm", json={"patient": PATIENT, "order_id": "O1", "tests": [{"loinc": "2345-7"}]})
+        [msg] = client.get("/api/messages?direction=outbound").json()
+        assert (msg["status"], msg["error_msg"]) == stored
 
 
 # ─────────────────────────────────────────────────────────────────────────────
