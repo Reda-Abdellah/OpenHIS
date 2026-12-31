@@ -111,6 +111,8 @@ async def trigger_instance(body: InstanceTrigger, bg: BackgroundTasks):
     series_id = instance_meta.get("ParentSeries", "")
     if not series_id:
         return {"skipped": True, "reason": "no parent series"}
+    if _is_our_output(instance_meta.get("MainDicomTags", {}).get("SOPInstanceUID")):
+        return {"skipped": True, "reason": "made by a pipeline"}
 
     try:
         series_meta = await oc.get_series_metadata(series_id)
@@ -134,7 +136,7 @@ async def trigger_instance(body: InstanceTrigger, bg: BackgroundTasks):
     for rule in rules_rows:
         if not _matches_rule(rule, modality, body_part):
             continue
-        if _check_existing_job(series_id, rule["pipeline_id"]):
+        if _check_existing_job(series_id, rule["pipeline_id"], len(series_meta.get("Instances", []))):
             continue
         from routers.jobs import trigger_job, TriggerRequest
         req = TriggerRequest(
@@ -164,13 +166,23 @@ def _matches_rule(rule: dict, modality: str, body_part: str) -> bool:
     return True
 
 
-def _check_existing_job(orthanc_series_id: str, pipeline_id: str) -> bool:
+def _is_our_output(sop_instance_uid: str | None) -> bool:
+    with get_db() as db:
+        return db.execute("SELECT 1 FROM artifacts WHERE direction='output' AND dicom_instance_uid=?",
+                          (sop_instance_uid,)).fetchone() is not None
+
+
+def _check_existing_job(orthanc_series_id: str, pipeline_id: str, images: int) -> bool:
+    """True if a job has analysed this number of images, or will: it is PENDING until
+    it has them all. One that had fewer does not count: the rest of the series came
+    late, after a power cut for instance."""
     with get_db() as db:
         row = db.execute("""
             SELECT 1 FROM jobs
             WHERE orthanc_series_id=? AND pipeline_id=?
-            AND status IN ('PENDING','RUNNING','COMPLETED')
-        """, (orthanc_series_id, pipeline_id)).fetchone()
+            AND (status='PENDING' OR status IN ('RUNNING','COMPLETED') AND ? <= (
+                SELECT count(*) FROM artifacts WHERE job_id=jobs.id AND direction='input'))
+        """, (orthanc_series_id, pipeline_id, images)).fetchone()
     return row is not None
 
 

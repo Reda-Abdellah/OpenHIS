@@ -2342,13 +2342,20 @@ the log of Orthanc.
 
 ---
 
-### DEF-096 — A series of several images is analysed as soon as its first image arrives  *(OPEN)*
+### DEF-096 — A series of several images is analysed as soon as its first image arrives  *(FIXED 2026-12-31 — validated on a local stack)*
 
-**Affected:** `services/ai-controller/main.py` (`trigger_instance`), `infra/orthanc/plugin.py`
-**Symptom (read in the code, not reproduced yet):** the pipeline gets the images that are there when it
-starts. For a CT, a few of some hundreds. The next ones do not start it again: the series "has a job".
-Radiographs of one image are not concerned.
-**Way out:** Orthanc says when a series no longer changes (`StableSeries`): start the analysis then.
+**Affected:** `services/ai-controller/main.py` (`trigger_instance`), `runner.py`
+**Symptom:** the pipeline gets the images that are there when it starts: 11 of the 40 of a CT that the
+simulator sends in less than a second, fewer with a real scanner. The result says "normal" about a
+part of the scan, and nothing shows it. Radiographs of one image are not concerned.
+**Fix:** the job is there at once, but starts when Orthanc says that the series is stable: no new image
+for a minute (`StableAge`). When other images come after the analysis, because a power cut stopped the
+transfer for instance, the series is analysed again, whole. The images that a pipeline makes and sends
+to Orthanc start nothing.
+**To know:** the result of a radiograph comes a minute later than before. A series analysed twice has two
+results in OpenMRS if the site sends them there; the last one is about the whole series. On an existing
+site, the CT and MR series analysed before this version were probably analysed in part.
+**Tests:** `tests/unit/ai-controller/test_whole_series.py`; e2e S3.13.
 
 ---
 

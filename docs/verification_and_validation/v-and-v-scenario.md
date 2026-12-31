@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.16 · **Last updated:** 2026-12-31
+**Version:** 2.17 · **Last updated:** 2026-12-31
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -165,12 +165,13 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.4 | Orthanc `/statistics` increments by 1 within ~3 s; instance fetchable | `CountInstances` ↑ 1 | No store |
 | S3.5 | Hub `/api/audit` within 8 s: `orthanc→hub ImagingStudy webhook_received` **and** `hub→omrs ImagingStudy` with status `ok`, or `not_supported` (the OpenMRS of the `emr` profile has no ImagingStudy resource; the study stays in Orthanc) | Both rows present | Webhook / FHIR push broken |
 | S3.6 | AI Controller `/api/jobs` gains a `poc-xray` CR job within 12 s | 1 job appears | Not auto-triggered |
-| S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 15 s | `status=COMPLETED` | `FAILED` or stuck |
+| S3.7 | Job reaches `COMPLETED` with non-empty `result_summary` within 90 s: it first waits for a minute without a new image in the series | `status=COMPLETED` | `FAILED` or stuck |
 | S3.8 | Create a STAT chest X-ray order in OpenMRS, wait for the hub, then `GET /ris/api/orders?mrn=<MRN>` | One order with the exam, the priority and the clinician's notes; modality and accession number empty | No order in the worklist (DEF-051) |
 | S3.9 | `GET /ohif/`, then every script and style that the page names | All 200, none of them HTML | 404, or the portal page instead of a script: the viewer is blank (DEF-062) |
 | S3.10 | `GET /app-config.js`, `/orthanc/app/explorer.html`, `/session.js` and `/orthanc-errors.js` | The first two name the scripts, which are served | The viewer or Orthanc Explorer shows an empty list of studies, without an error, when the session is over (DEF-068) |
 | S3.11 | Hub `/api/audit` for the job of S3.7 | One row, `not_supported`: the findings are random | No row: the hub is not told of the completed jobs (on an existing site: client `ai-controller-sa` missing, DEF-041). `fhir_pushed`: invented findings in the record of a patient (**critical**) |
 | S3.12 | With `openhis-e2e/ai:latest` in `POC_ALLOWED_IMAGES`: register a pipeline with a fixed result, generate a CR study for a new OpenMRS patient, run the pipeline, switch on "To OpenMRS", run it again, read the observations of that patient | The switch is refused (422) for `poc-xray`. One observation: `preliminary`, starts with "AI RESULT - NOT REVIEWED BY A RADIOLOGIST", names the pipeline and has its finding; self-skips without the image in `.env` | Nothing (DEF-041), two observations (the first run was sent without the switch — **critical**), or a random finding (**critical**) |
+| S3.13 | Generate a chest CT of 40 images, then read the files of its analysis | One analysis, with 40 images | Fewer images: the result is about a part of the scan (**critical**, DEF-096) |
 
 ---
 

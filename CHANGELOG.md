@@ -18,6 +18,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-096: the AI controller analyses a series of several images (CT, MR) when all of them are there. It started with the first one: a CT of 40 images was analysed on 11. The result of any analysis comes a minute later
 - DEF-092: OpenELIS starts after a power cut, even before its database, and Docker restarts it when its application is dead. It redirected every request without end until someone restarted it
 - DEF-093: the patients, orders and results of an outage of OpenMRS or OpenELIS longer than a few minutes reach them afterwards. Patients of the MPI were given up after 3 minutes, for ever
 - DEF-094: an analysis that a restart of the AI controller interrupts runs again. It stayed "running" for ever, and its image could not be analysed again
