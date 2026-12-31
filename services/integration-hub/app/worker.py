@@ -29,7 +29,7 @@ import redis.asyncio as aioredis
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
 from app.services import demographics, full_name, odoo, openelis, openmrs, patient_mrn
 from app.db import audit, retry_queue
-from app import bus, delivery, lab_results
+from app import bus, bus_consumer, delivery, lab_results
 from app.delivery import Route
 from app.translators.imaging_order import to_imaging_order_event
 import app.state as state
@@ -347,7 +347,8 @@ async def _compare(p: dict) -> tuple[str, bool]:
     elif patient_mrn(p) and not await _own_number(p):
         problem = ("patient_number_reused",
                    "another patient had this hospital number before: the RIS and Odoo cannot "
-                   "tell them apart, and are not corrected")
+                   "tell them apart, and show the name of the other one. Give this patient a "
+                   "number of their own")
     if problem:
         await audit.log_event(problem[0], "Patient", p["id"], "omrs→hub", "failed", problem[1])
     return version, True
@@ -359,6 +360,13 @@ async def _own_number(p: dict) -> str:
     r, mrn = _get_redis(), patient_mrn(p)
     if r is None or not mrn:
         return mrn
+    if not await r.exists(_NUMBERS):
+        # Version 0.7 did not note it: the MPI knows, the oldest patient comes last.
+        known = await bus_consumer._mpi_get("/api/crossref?system=openmrs")
+        if known is None:
+            raise RuntimeError("the MPI does not say who had each hospital number")
+        if known:
+            await r.hset(_NUMBERS, mapping={x["first_mrn"]: x["system_id"] for x in known})
     await r.hsetnx(_NUMBERS, mrn, p["id"])
     return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
 

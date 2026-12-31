@@ -77,8 +77,7 @@ def up(client, keycloak):
             "identifier": [{"value": "100GEJ"}]}),
         "openmrs_search": keycloak.get(f"{OMRS}/Patient").mock(side_effect=by_identifier),
         "store_patient": keycloak.get(f"{STORE}/Patient").mock(return_value=bundle(oe_patient())),
-        "oe_pages": keycloak.get(f"{OE}/rest/patient-search-results").respond(
-            json={"patientSearchResults": []}),
+        "oe_pages": keycloak.get(f"{OE}/rest/patient-search").respond(json=[]),
         "store_reports": keycloak.get(f"{STORE}/DiagnosticReport").mock(return_value=bundle()),
         "ris_orders": keycloak.get(f"{RIS}/orders").respond(json=[]),
         "book": keycloak.post(BOOK).respond(json=[]),

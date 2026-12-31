@@ -2594,7 +2594,8 @@ OpenMRS does not know erases nothing. A patient changed in the MPI, and unknown 
 **On an existing site:** after the upgrade, the hub compares every patient once, and corrects the four applications.
 **To know:**
 - The RIS and Odoo know a patient by the hospital number only. When this number changes, or goes to another patient,
-  they are not corrected: the audit log of the hub says `patient_number_changed` or `patient_number_reused`.
+  they are not corrected, and show the name of the first one: the audit log of the hub says `patient_number_changed` or
+  `patient_number_reused`. For the numbers that moved before 0.8, the hub asks the MPI who had each number first.
 - A field that the patient page of OpenELIS refuses (a telephone number with a comma) stops the correction: the audit
   log says to save the patient there once.
 
@@ -2645,15 +2646,20 @@ now born on 5 March.
 of OpenELIS, for good. The laboratory gets no order for such a patient. A validated result is lost in the same way: it is
 on the pages of OpenELIS, it never reaches OpenMRS, and nobody is told.
 **Cause:** OpenELIS answers, then writes in its FHIR store, once, in another thread. When the store, or nginx on the way
-to it, is starting again at that moment, the error is one line in its log. The hub took the answer for a success.
+to it, is starting again at that moment, the error is one line in its log. For a result, it also reads the order in the
+store before it writes. The hub took the answer for a success.
 **Fix:** in OpenELIS, what the store has to receive waits in the table `clinlims.fhir_waiting`, in order, until the store
 has it. The hub counts a patient as sent when the store has the record. When it tries again, it looks for the patient on
 the pages of OpenELIS first: it could create a second record.
 **On an existing site:** the hub repairs the patients when it compares them. For the results lost in the past, see the
 [upgrade guide](../upgrading-to-0.8.md).
-**To know:** a result validated in the very second of a power cut can still be missing in the store. What the store
-refuses stays in the table, with the reason in the column `refused`.
-**Tests:** `test_openelis_patient_link.py`, `test_order_routing.py`, `test_public_address.py`; e2e S6.4 and S6.5.
+**To know:**
+- A result validated in the very second of a power cut can still be missing in the store.
+- If the store is down when the laboratory merges two patients, the merged record stays active in it: merge them when
+  the store is up again.
+- What the store refuses stays in the table, with the reason in the column `refused`.
+
+**Tests:** `test_openelis_patient_link.py`, `test_order_routing.py`, `test_public_address.py`; e2e S2.7, S6.4 and S6.5.
 
 ---
 

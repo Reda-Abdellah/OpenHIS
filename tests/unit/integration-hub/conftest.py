@@ -86,6 +86,7 @@ class World:
         self.recent = [PATIENT["id"]]          # patients the next poll lists
         self.registry: list[dict] = []         # all of them, read a page at a time
         self.page_size = 100
+        self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
         self.partners: dict[int, dict] = {}    # of Odoo
         self.laboratory: dict[str, dict] = {}  # what only the pages of OpenELIS know
         self.locale = "fr-FR"
@@ -131,6 +132,9 @@ class World:
         router.route(host="openmrs-hub-test").mock(side_effect=self._openmrs)
         router.route(host="openelis-hub-test").mock(side_effect=self._openelis)
         router.route(host="oe-fhir-store").mock(side_effect=self._store)
+        router.get(url__regex=r"/api/crossref\?system=openmrs$").mock(
+            side_effect=lambda _: httpx.Response(503) if self.mpi_links is None
+            else httpx.Response(200, json=self.mpi_links))
 
     def _bundle(self, *resources):
         return httpx.Response(200, json={"entry": [{"resource": r} for r in resources]})
@@ -341,7 +345,9 @@ class World:
             return self._page(req, kind)
         if req.method == "GET":
             one = [p for p in self.oe_patients if p["id"] == kind]
-            return httpx.Response(200, json=one[0]) if one else self._bundle()
+            # Its store alone says that a record was merged into another one.
+            return httpx.Response(200, json={k: v for k, v in one[0].items() if k != "active"}) \
+                if one else self._bundle()
         if req.method == "PUT":
             self.writes.append("openelis:put")
             body = json.loads(req.content)
@@ -367,7 +373,7 @@ class World:
         order = "%m/%d/%Y" if self.locale == "en-US" else "%d/%m/%Y"
         if name == "configuration-properties":
             return httpx.Response(200, json={"DEFAULT_DATE_LOCALE": self.locale})
-        if name == "patient-search-results":
+        if name in ("patient-search", "patient-search-results"):
             [(field, wanted)] = req.url.params.items()
             field = {"STNumber": "stNumber"}.get(field, field)
             rows = [{"patientID": p["id"], "lastName": p.get("name", [{}])[0].get("family"),
@@ -375,8 +381,10 @@ class World:
                      **{f: next((i["value"] for i in p["identifier"] if i.get("system") == system), None)
                         for f, system in (("guid", GUID), ("stNumber", LINK), ("subjectNumber", NUMBER))}}
                     for p in self.oe_patients]
-            return httpx.Response(200, json={"patientSearchResults": [
-                r for r in rows if wanted in (r[field] or "")]})
+            found = sorted((r for r in rows if wanted in (r[field] or "")),
+                           key=lambda r: r["lastName"] or "")
+            return httpx.Response(200, json=[{k: v for k, v in r.items() if v} for r in found]
+                                  if name == "patient-search" else {"patientSearchResults": found[:100]})
         form = json.loads(req.content) if req.method == "POST" else {}
         [patient] = [p for p in self.oe_patients
                      if p["id"] == (form.get("patientPK") or req.url.params["patientID"])]

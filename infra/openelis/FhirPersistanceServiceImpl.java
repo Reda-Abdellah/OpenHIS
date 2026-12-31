@@ -11,6 +11,7 @@ package org.openelisglobal.dataexchange.fhir.service;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
+import ca.uhn.fhir.rest.server.exceptions.BaseServerResponseException;
 import jakarta.annotation.PostConstruct;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -25,7 +26,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import org.apache.commons.lang3.StringUtils;
 import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.r4.model.Bundle;
@@ -91,12 +94,20 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
 
     // ── OpenHIS, from here ──────────────────────────────────────────────────────
     private static final int TRIES = 3;
+    private static final String LATER = "Kept in clinlims.fhir_waiting, for the FHIR store to receive later: ";
     private final ReentrantLock sending = new ReentrantLock(true);
     private volatile boolean tableReady;
     private volatile long down;
 
-    /** Keep it, then send what waits, up to this one. */
+    /** Keep it, then send what waits, up to this one. If the store does not answer, the
+     *  caller goes on: this is sent later. */
     private Bundle send(Bundle bundle) throws Exception {
+        // The import of orders starts again every two minutes. What it copied would replace
+        // what others have written since, such as an order that the clinician has stopped.
+        if (StackWalker.getInstance().walk(calls -> calls
+                .anyMatch(call -> call.getClassName().equals(FhirApiWorkFlowServiceImpl.class.getName())))) {
+            return localFhirClient.transaction().withBundle(bundle).execute();
+        }
         long id;
         try (Connection c = connect();
                 PreparedStatement s = c.prepareStatement(
@@ -110,7 +121,12 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
             LogEvent.logError(e);
             return localFhirClient.transaction().withBundle(bundle).execute(); // as before
         }
-        return sendUpTo(id);
+        try {
+            return sendUpTo(id);
+        } catch (TimeoutException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "send", e.getMessage());
+            return new Bundle();
+        }
     }
 
     @Scheduled(initialDelay = 60 * 1000, fixedDelay = 30 * 1000)
@@ -124,12 +140,13 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
 
     /**
      * In order: an older version of a result must not replace a newer one. Returns the
-     * answer to the last one, and throws if it is not sent.
+     * answer to the last one. Throws TimeoutException if it is kept for later, and
+     * another exception if the store refuses it.
      */
     private Bundle sendUpTo(long last) throws Exception {
         // The caller holds one of the 20 connections of OpenELIS: it must not wait for long.
         if (System.currentTimeMillis() - down < 5000 || !sending.tryLock(10, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("The FHIR store does not answer: this will be sent again");
+            throw new TimeoutException(LATER + "it is busy or does not answer");
         }
         try (Connection c = connect()) {
             Bundle answer = new Bundle();
@@ -157,7 +174,7 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
                     } catch (Exception e) {
                         if (!storeAnswers()) {
                             down = System.currentTimeMillis();
-                            throw e;
+                            throw new TimeoutException(LATER + e.getMessage());
                         }
                         refusal = e;
                         Thread.sleep(500);
@@ -181,6 +198,19 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
             }
         } finally {
             sending.unlock();
+        }
+    }
+
+    /**
+     * The order that a result answers, for a result that must be kept while the store is
+     * down. It then has no link to this order, which OpenMRS does not need.
+     */
+    private <T> Optional<T> ifStoreAnswers(Supplier<Optional<T>> search) {
+        try {
+            return search.get();
+        } catch (BaseServerResponseException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "ifStoreAnswers", e.getMessage());
+            return Optional.empty();
         }
     }
 
@@ -453,6 +483,10 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
 
     @Override
     public Optional<Task> getTaskBasedOnServiceRequest(String referringId) {
+        return ifStoreAnswers(() -> findTaskBasedOnServiceRequest(referringId)); // OpenHIS
+    }
+
+    private Optional<Task> findTaskBasedOnServiceRequest(String referringId) {
 
         Bundle bundle = localFhirClient.search() //
                 .forResource(Task.class) //
@@ -515,6 +549,10 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
 
     @Override
     public Optional<ServiceRequest> getServiceRequestByReferingId(String referringId) {
+        return ifStoreAnswers(() -> findServiceRequestByReferingId(referringId)); // OpenHIS
+    }
+
+    private Optional<ServiceRequest> findServiceRequestByReferingId(String referringId) {
         ServiceRequest serviceRequest = null;
         Bundle bundle = localFhirClient.search() //
                 .forResource(ServiceRequest.class) //

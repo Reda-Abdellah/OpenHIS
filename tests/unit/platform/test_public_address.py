@@ -213,7 +213,11 @@ def test_openelis_keeps_what_its_fhir_store_has_not_received():
     _replaces_a_class_of_openelis("FhirPersistanceServiceImpl")
     source = REPO_ROOT / "infra/openelis/FhirPersistanceServiceImpl.java"
     assert source.read_text().count("send(transactionBundle)") == 4, "every write waits its turn"
-    assert b"clinlims.fhir_waiting" in source.with_suffix(".class").read_bytes()
+    code = source.with_suffix(".class").read_bytes()
+    assert b"clinlims.fhir_waiting" in code
+    assert b"ifStoreAnswers" in code, "a result of an OpenMRS order is kept too"
+    nginx = (REPO_ROOT / "infra/nginx/nginx.conf.j2").read_text()
+    assert "client_max_body_size 50m" in nginx.split("location /oe-fhir-store/ {")[1].split("}")[0]
 
 
 # ── opm init / opm set-address ───────────────────────────────────────────────

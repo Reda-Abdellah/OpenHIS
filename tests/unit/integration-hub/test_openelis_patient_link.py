@@ -64,11 +64,15 @@ class OpenELIS:
         return httpx.Response(201, json={"resourceType": "Patient", "id": "oe-new"})
 
     def _page(self, req, name):
-        if name == "patient-search-results":
+        if name in ("patient-search", "patient-search-results"):
             [(field, value)] = req.url.params.items()
             field = {"STNumber": "stNumber"}.get(field, field)
-            return httpx.Response(200, json={"patientSearchResults": [
-                p for p in self.in_pages if value in (p[field] or "")]})
+            found = sorted((p for p in self.in_pages if value in (p[field] or "")),
+                           key=lambda p: p["lastName"])
+            if name == "patient-search":
+                return httpx.Response(200, json=[
+                    {k: v for k, v in p.items() if v is not None} for p in found])
+            return httpx.Response(200, json={"patientSearchResults": found[:100]})
         if name == "patient-details":
             return httpx.Response(200, json={"patientPK": req.url.params["patientID"],
                                              "birthDateForDisplay": "xx/xx/1985"})
@@ -223,6 +227,15 @@ def test_a_patient_that_the_store_never_got_is_a_failure(oe, patient):
 def test_the_next_try_does_not_create_the_patient_twice(oe, patient):
     oe.in_pages = [in_pages("7"), in_pages("8", "omrs-11", "M-11")]
     assert upsert(patient) == "oe-7"
+    assert oe.methods == ["page"]
+
+
+def test_a_short_number_that_many_others_contain(oe):
+    """OpenELIS shows such a search by pages of 100."""
+    others = [in_pages(str(n), None, f"17{n}", "Aba") for n in range(1000, 1150)]
+    oe.in_pages = [*others, in_pages("7", number="17")]
+    assert upsert({**FROM_THE_MPI, "identifier": [
+        {"system": "urn:openhis:mrn", "value": "17"}]}) == "oe-7"
     assert oe.methods == ["page"]
 
 

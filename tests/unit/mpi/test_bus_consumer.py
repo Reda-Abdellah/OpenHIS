@@ -486,12 +486,12 @@ async def test_a_correction_before_its_patient_comes_back_later():
     await bus_consumer._handle_patient_corrected({**CORRECTED, "mrn": ""})     # known to nobody
 
 
-def _link(pid: str, *omrs_ids: str) -> None:
+def _link(pid: str, *omrs_ids: str, mrn: str = "MRN-C") -> None:
     from database import get_db
     with get_db() as db:
         for omrs_id in omrs_ids:
-            db.execute("INSERT INTO cross_references (master_id, system, system_id)"
-                       " VALUES (?, 'openmrs', ?)", (pid, omrs_id))
+            db.execute("INSERT INTO cross_references (master_id, system, system_id, mrn)"
+                       " VALUES (?, 'openmrs', ?, ?)", (pid, omrs_id, mrn))
 
 
 @pytest.mark.asyncio
@@ -522,11 +522,16 @@ async def test_the_record_that_replaced_another_follows_its_own_patient():
     import bus_consumer
     pid = _seed_master_patient("MRN-C", firstname="Lila", lastname="Unknown")
     _seed_master_patient("MRN-R", status="merged", merged_into=pid)
-    _link(pid, "omrs-1", "omrs-retired")
+    _link(pid, "omrs-1")
+    _link(pid, "omrs-retired", mrn="MRN-R")
     await bus_consumer._handle_patient_corrected(
         {**CORRECTED, "omrs_id": "omrs-retired", "mrn": "MRN-R", "lastname": "Other"})
     assert _record(pid)[0][1] == "Unknown"
     await bus_consumer._handle_patient_corrected(CORRECTED)
+    assert _record(pid)[0][1] == "Benali"
+
+    _link(pid, "omrs-2")        # had MRN-C too, before or after omrs-1
+    await bus_consumer._handle_patient_corrected({**CORRECTED, "lastname": "Third"})
     assert _record(pid)[0][1] == "Benali"
 
 
