@@ -38,6 +38,8 @@ MAX_RETRY_ATTEMPTS = 8 + 7 * 24         # one hour to reach MAX_BACKOFF_S, then 
 # Head start of the task that handles an accepted event over drain(). Longer
 # than a first attempt can take, so that drain() only sees it after a crash.
 ACCEPT_LEASE_S     = 120
+# Then the new patients, orders and results come first.
+DRAIN_S            = 20
 
 
 class NotSupported(Exception):
@@ -131,8 +133,11 @@ async def _record_failure(kind: str, resource_id: str, payload: dict,
 
 
 async def drain() -> int:
-    """Try every queued item whose back-off has elapsed."""
-    delivered = 0
-    for item in await retry_queue.due(time.time()):
-        delivered += await deliver(*item)
-    return delivered
+    """Try the queued items whose back-off has elapsed, for DRAIN_S. Returns how
+    many are left for the next cycle."""
+    items, end = await retry_queue.due(time.time()), time.time() + DRAIN_S
+    for n, item in enumerate(items):
+        if time.time() > end:
+            return len(items) - n
+        await deliver(*item)
+    return 0

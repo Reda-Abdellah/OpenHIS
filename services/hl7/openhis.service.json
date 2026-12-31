@@ -24,7 +24,9 @@
       "REDIS_URL",
       "INTEGRATION_HUB_URL",
       "ORU_MLLP_HOST",
-      "ORU_MLLP_PORT"
+      "ORU_MLLP_PORT",
+      "ORM_MLLP_HOST",
+      "ORM_MLLP_PORT"
     ]
   },
   "depends_on": [],

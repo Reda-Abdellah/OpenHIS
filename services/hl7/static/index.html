@@ -86,7 +86,7 @@ td{padding:7px 10px;vertical-align:middle;max-width:180px;
     <div class="nav-item" data-view="messages"  onclick="nav('messages')"><span>📨</span> All Messages</div>
     <div class="nav-item" data-view="inbound"   onclick="nav('inbound')"><span>⬇</span> Inbound ADT</div>
     <div class="nav-item" data-view="outbound"  onclick="nav('outbound')"><span>⬆</span> Outbound ADT</div>
-    <div class="nav-item" data-view="test"      onclick="nav('test')"><span>🧪</span> Test Send</div>
+    <div class="nav-item" data-view="test"      onclick="nav('test')"><span>🧪</span> Test message</div>
   </nav>
   <div class="main">
     <div class="topbar">
@@ -296,17 +296,17 @@ async function sendTest(){
     });
     document.getElementById('test-result').innerHTML=`
       <div style="margin-bottom:6px;color:var(--green);font-size:.78rem">
-        ✓ Sent ${r.msg_type} — msg_id #${r.msg_id}
+        ✓ Built ${r.msg_type} — message #${r.msg_id}. It is not sent to another system.
       </div>
       <div class="raw-panel">${highlightHL7(r.raw)}</div>`;
-    toast(`ADT^A${evt} queued as msg #${r.msg_id}`);
+    toast(`ADT^A${evt} stored as message #${r.msg_id}`);
   }catch(e){toast(e.message,'err');}
 }
 
 function nav(view){
   _view=view;
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
-  const titles={dashboard:'Dashboard',messages:'All Messages',inbound:'Inbound ADT',outbound:'Outbound ADT',test:'Test Send'};
+  const titles={dashboard:'Dashboard',messages:'All Messages',inbound:'Inbound ADT',outbound:'Outbound ADT',test:'Test message'};
   document.getElementById('page-title').textContent=titles[view]||view;
   document.getElementById('msg-detail')?.remove();
   renderCurrent();

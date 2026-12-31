@@ -352,7 +352,7 @@ async def poll_once(requeue_failed: bool = False) -> dict:
                 summary["rejected"] = await _stage("Task", _report_rejected_orders)
         if is_deployed("laboratory"):
             summary["results"] = await _stage("DiagnosticReport", _sync_results)
-        summary["retried"] = await _stage("", _retry)
+        summary["waiting"] = await _stage("", _retry)
     log.info("Poll cycle done — %s", summary)
     return summary
 
@@ -361,8 +361,11 @@ async def poll_loop() -> None:
     """Main background task — runs forever, sleeps between cycles."""
     log.info("Worker started (interval=%ds)", POLL_INTERVAL_S)
     while True:
+        pause = POLL_INTERVAL_S
         try:
             summary = await poll_once()
+            if summary["waiting"]:      # a long queue, after an outage for example
+                pause = 1
             state.patients_synced += summary["patients"]
             state.reports_synced  += summary["results"]
             state.last_poll_at     = datetime.now(timezone.utc).isoformat()
@@ -370,4 +373,4 @@ async def poll_loop() -> None:
             state.errors += 1
             log.error("Poll cycle error: %s", e)
             await audit.log_event("poll_error", status="failed", detail=str(e))
-        await asyncio.sleep(POLL_INTERVAL_S)
+        await asyncio.sleep(pause)
