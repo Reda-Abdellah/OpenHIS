@@ -8,14 +8,9 @@ Covers:
   ✅ S5.2  — /api/services returns live health (online/offline) for each
   ✅ S5.3  — /api/audit is reachable and returns a list
   ✅ S5.4  — /api/events/recent is reachable and returns a list
-  ✅ S5.5  — /api/profiles/active shape
-  ✅ S5.6  — /api/config list shape
   ✅ S5.7  — /api/announcements list shape
   ✅ S5.8  — /api/platform/topology nodes ⊇ core services
   ✅ S5.9  — admin SPA loads
-  ✅ S5.10 — /api/config GET single key (200 + 404)
-  ✅ S5.11 — /api/config PUT round-trip (write → re-read same value)
-  ✅ S5.12 — /api/config PUT validation (missing value → 400)
   ✅ S5.13 — /api/announcements POST → GET → PATCH → DELETE
   ✅ S5.14 — /api/announcements POST validation (title/body/severity)
   ✅ S5.15 — /api/platform/profiles lists every known profile with shape
@@ -25,11 +20,12 @@ import uuid
 
 import pytest
 
+from .conftest import env_secret
+
 
 pytestmark = pytest.mark.e2e
 
 
-E2E_CONFIG_PREFIX       = "e2e."
 E2E_ANNOUNCEMENT_PREFIX = "[E2E] "
 KNOWN_PROFILES = {"emr", "laboratory", "erp", "imaging", "analytics"}
 
@@ -76,23 +72,6 @@ class TestS5_AdminRegistry:
             for key in ("id", "type", "source", "payload", "ts"):
                 assert key in ev, f"event missing key {key}: {ev}"
 
-    def test_s5_5_profiles_active(self, admin_api):
-        r = admin_api.get("/profiles/active")
-        assert r.status_code == 200
-        body = r.json()
-        assert "profiles" in body
-        assert isinstance(body["profiles"], list)
-
-    def test_s5_6_config_kv_store(self, admin_api):
-        r = admin_api.get("/config")
-        assert r.status_code == 200
-        rows = r.json()
-        assert isinstance(rows, list)
-        # Each row has the documented shape if non-empty.
-        for row in rows:
-            assert "key" in row
-            assert "value" in row
-
     def test_s5_7_announcements_reachable(self, admin_api):
         r = admin_api.get("/announcements")
         assert r.status_code == 200
@@ -116,51 +95,6 @@ class TestS5_AdminDashboardSPA:
         r = http.get("/admin/")
         assert r.status_code == 200
         assert "Admin Dashboard" in r.text or "admin" in r.text.lower()
-
-
-class TestS5_ConfigKeyValueWrite:
-    """
-    The /api/config router has been at zero coverage — every operator action
-    that tunes the platform (feature flags, retention windows, banner text,
-    …) goes through PUT /api/config/{key}. Walk the full read/write loop so
-    a regression in the SQLite upsert path or the audit hook trips a test
-    instead of a silent prod surprise.
-    """
-
-    def test_s5_10_config_get_single_key(self, admin_api):
-        r = admin_api.get(f"/config/{uuid.uuid4().hex}")
-        assert r.status_code == 404, r.text
-
-        rows = admin_api.get("/config").json()
-        if rows:
-            existing_key = rows[0]["key"]
-            r2 = admin_api.get(f"/config/{existing_key}")
-            assert r2.status_code == 200
-            assert r2.json()["key"] == existing_key
-
-    def test_s5_11_config_put_round_trip(self, admin_api, request):
-        key = f"{E2E_CONFIG_PREFIX}{uuid.uuid4().hex[:8]}"
-        value = f"e2e-{uuid.uuid4().hex[:6]}"
-        r = admin_api.put(f"/config/{key}", json={"value": value})
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["key"]   == key
-        assert body["value"] == value
-        assert body.get("updated_at")
-        assert body.get("updated_by")
-
-        # Re-read both via list and via single-key GET — both must agree.
-        r2 = admin_api.get(f"/config/{key}")
-        assert r2.status_code == 200
-        assert r2.json()["value"] == value
-
-        all_rows = admin_api.get("/config").json()
-        assert any(row["key"] == key and row["value"] == value for row in all_rows)
-        request.config.cache.set("s5/config_key", key)
-
-    def test_s5_12_config_put_requires_value(self, admin_api):
-        r = admin_api.put(f"/config/{E2E_CONFIG_PREFIX}_no_value", json={})
-        assert r.status_code == 400, r.text
 
 
 class TestS5_AnnouncementsLifecycle:
@@ -249,7 +183,9 @@ class TestS5_PlatformProfilesAndRam:
             assert isinstance(row["ram_mb"], int) and row["ram_mb"] > 0
             assert isinstance(row.get("requires", []),    list)
             assert isinstance(row.get("integrates", []),  list)
-            assert isinstance(row.get("nginx_routes", []),list)
+            assert row["nginx_routes"], f"no description of {row['name']}"
+        if site := env_secret("OPENHIS_PROFILES", ""):
+            assert {row["name"] for row in rows if row["active"]} == set(site.split(","))
 
     def test_s5_16_platform_ram_estimate(self, admin_api):
         r = admin_api.get("/platform/ram")

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
 from database import init_db, get_db, delete_audit_before
-from routers import services, config, audit as audit_router, announcements, registry, platform, profiles, events as events_router, identity
+from routers import services, audit as audit_router, announcements, registry, platform, events as events_router, identity
 import log_config
 from openhis_sdk.retention import audit_retention_days, prune_audit_log
 
@@ -53,12 +53,10 @@ app.add_middleware(MetricsMiddleware, service="admin")
 app.include_router(metrics_router)
 
 app.include_router(services.router)
-app.include_router(config.router)
 app.include_router(audit_router.router)
 app.include_router(announcements.router)
 app.include_router(registry.router)
 app.include_router(platform.router)
-app.include_router(profiles.router)
 app.include_router(events_router.router)
 app.include_router(identity.router)
 

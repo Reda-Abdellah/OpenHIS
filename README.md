@@ -258,10 +258,6 @@ python platform/opm.py nginx --reload
 
 # Scaffold a new native FastAPI service
 python platform/opm.py add-service my-service --port 8020 --profile base
-
-# Settings of the admin dashboard. No service reads them yet (DEF-091)
-python platform/opm.py config list
-python platform/opm.py config set radiology_sla_hours 12
 ```
 
 ---
@@ -343,13 +339,8 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 | GET | `/registry` | Service registry (live health) |
 | GET | `/platform/topology` | Service dependency graph |
 | GET | `/platform/profiles` | All profiles with RAM estimate |
-| GET | `/profiles/active` | Currently active profiles |
-| POST | `/profiles/enable` | Enable profiles |
-| POST | `/profiles/disable` | Disable profiles |
 | GET | `/events/stream` | SSE live event feed (EventSource) |
 | GET | `/events/recent` | Last 100 events as JSON |
-| GET | `/config` | System configuration |
-| PUT | `/config/{key}` | Update configuration |
 | GET | `/announcements` | Active announcements |
 
 ### MPI — `/mpi/api`

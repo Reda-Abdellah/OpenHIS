@@ -116,60 +116,24 @@ def test_registry_mutations_require_the_admin_role(admin_real_auth):
     assert gone.status_code == 200
 
 
-def test_config_audit_announcements_require_the_admin_role(admin_real_auth):
+def test_audit_announcements_require_the_admin_role(admin_real_auth):
     _, client = admin_real_auth
 
     assert client.get("/api/audit").status_code == 401
-    assert client.put("/api/config/maintenance_mode",
-                      json={"value": "true"}).status_code == 401
     assert client.post("/api/announcements",
                        json={"title": "t", "body": "b"}).status_code == 401
 
     clinician = harness.auth_header(["clinician"])
     assert client.get("/api/audit", headers=clinician).status_code == 403
-    assert client.put("/api/config/maintenance_mode",
-                      json={"value": "true"}, headers=clinician).status_code == 403
     assert client.post("/api/announcements",
                        json={"title": "t", "body": "b"}, headers=clinician).status_code == 403
     assert client.get("/api/announcements", headers=clinician).status_code == 200
 
     headers = harness.auth_header(["admin"])
     assert client.get("/api/audit", headers=headers).status_code == 200
-    assert client.put("/api/config/maintenance_mode",
-                      json={"value": "false"}, headers=headers).status_code == 200
     assert client.post("/api/announcements",
                        json={"title": "t", "body": "b"},
                        headers=headers).status_code == 201
-
-
-def test_profiles_require_the_admin_role(admin_real_auth, monkeypatch, tmp_path):
-    app, client = admin_real_auth
-
-    assert client.get("/api/profiles/active").status_code == 401
-    assert client.post("/api/profiles/enable",
-                       json={"profiles": ["emr"]}).status_code == 401
-    assert client.post("/api/profiles/disable",
-                       json={"profiles": ["emr"]}).status_code == 401
-    assert client.post("/api/profiles/disable", json={"profiles": ["emr"]},
-                       headers=harness.auth_header(["clinician"])).status_code == 403
-
-    # Redirect the .env write + nginx regen before the authorized call so the
-    # test never touches the real repo .env.
-    profiles_mod = sys.modules["routers.profiles"]
-    env_file = str(tmp_path / "profiles.env")
-    with open(env_file, "w") as f:
-        f.write("OPENHIS_PROFILES=\n")
-    monkeypatch.setattr(profiles_mod, "_ENV_FILE", env_file)
-    monkeypatch.setattr(profiles_mod, "_regen_nginx", lambda active: None)
-
-    ok = client.post("/api/profiles/enable", json={"profiles": ["laboratory"]},
-                     headers=harness.auth_header(["admin"]))
-    assert ok.status_code == 200
-
-    active = client.get("/api/profiles/active",
-                        headers=harness.auth_header(["admin"]))
-    assert active.status_code == 200
-    assert "laboratory" in active.json()["profiles"]
 
 
 # ── Public surface stays open ────────────────────────────────────────────────

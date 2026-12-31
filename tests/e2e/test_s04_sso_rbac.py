@@ -501,7 +501,7 @@ def test_s4_24_a_deactivated_user_is_out(browser, staff, admin_api, needs, start
 
 @pytest.mark.parametrize("route", [
     "/hl7/api/messages", "/mpi/api/crossref", "/mpi/fhir/Patient?identifier=any",
-    "/integration-hub/api/audit", "/admin/api/audit", "/admin/api/config",
+    "/integration-hub/api/audit", "/admin/api/audit", "/admin/api/platform/profiles",
 ])
 def test_s4_25_a_patient_account_reads_no_staff_data(patient_token, admin_token, route):
     def status(token: str) -> int:

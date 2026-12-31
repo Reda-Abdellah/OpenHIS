@@ -46,15 +46,7 @@ def _load_profile_meta(profile: str) -> dict:
 
 
 def _active_profiles() -> list[str]:
-    env_file = os.path.normpath(os.path.join(_HERE, "..", "..", "..", ".env"))
-    if not os.path.exists(env_file):
-        return []
-    for line in open(env_file).read().splitlines():
-        line = line.strip()
-        if line.startswith("OPENHIS_PROFILES="):
-            raw = line.split("=", 1)[1].strip()
-            return [p.strip() for p in raw.split(",") if p.strip()]
-    return []
+    return [p.strip() for p in os.environ.get("OPENHIS_PROFILES", "").split(",") if p.strip()]
 
 
 @router.get("/topology")

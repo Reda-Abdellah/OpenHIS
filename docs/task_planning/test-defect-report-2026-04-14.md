@@ -2259,7 +2259,7 @@ one with `--keycloak-export` only, as [upgrading-to-0.7.md](../upgrading-to-0.7.
 
 ---
 
-### DEF-091 — The settings and the profile switches of the dashboard change nothing  *(OPEN)*
+### DEF-091 — The settings and the profile switches of the dashboard change nothing  *(FIXED 2026-12-31 — validated on a local stack)*
 
 **Affected:** `services/admin/routers/` (`config.py`, `profiles.py`, `platform.py`), `services/admin/database.py`
 **Symptom:** an administrator believes that a setting is applied.
@@ -2270,8 +2270,13 @@ one with `--keycloak-export` only, as [upgrading-to-0.7.md](../upgrading-to-0.7.
 - `GET /admin/api/platform/profiles` says that no profile is active, and `/ram` always answers 512 MB.
 
 **Root cause:** the container has neither the `.env` of the site nor the folder `platform/`.
-**Proposed fix:** give `OPENHIS_PROFILES` to the container, so that the readings are right; remove the
-two switches (`opm enable` does the work); remove each setting, or make its service read it.
+**Fix:** the page, its API, `opm config` and the two switches are gone. The container gets
+`OPENHIS_PROFILES` and the description of the profiles, so the readings are right.
+**Why not make the services read them:** each of these settings already lives elsewhere.
+`OPENHIS_MLLP_PORT` opens the HL7 port, each AI pipeline has its own trigger, the patient portal
+blocks after five wrong answers. `critical_alert_email` announced alerts that nothing sends.
+**To know:** the old table stays in the database of an existing site. Nothing reads it.
+**Tests:** `tests/unit/admin/test_admin_platform.py`; e2e S5.15.
 
 ---
 
