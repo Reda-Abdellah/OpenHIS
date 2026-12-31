@@ -145,8 +145,9 @@ services:
       - ../infra/openelis/odoo-test-product-mapping.csv:/var/lib/openelis-global/odoo/odoo-test-product-mapping.csv:ro
       - ../infra/openelis/CustomFormAuthenticationSuccessHandler.class:/opt/patches/CustomFormAuthenticationSuccessHandler.class:ro
       - ../infra/openelis/CustomSSOAuthenticationSuccessHandler.class:/opt/patches/CustomSSOAuthenticationSuccessHandler.class:ro
-      # Replaces one Spring class of the pinned image: check it when moving the image.
+      # Each replaces one class of the pinned image: check them when moving the image.
       - ../infra/openelis/ClientRegistrations.class:/opt/patches/ClientRegistrations.class:ro
+      - ../infra/openelis/DateUtil.class:/opt/patches/DateUtil.class:ro
       - ../infra/openelis/close-sessions.jsp:/opt/patches/close-sessions.jsp:ro
       - ../infra/openelis/web.xml:/opt/patches/web.xml:ro
       - ../infra/openelis/Catalina/localhost/OpenELIS-Global.xml:/usr/local/tomcat/conf/Catalina/localhost/OpenELIS-Global.xml:ro
@@ -167,13 +168,14 @@ services:
   # One-shot: the image always creates admin/adminADMIN!. Gives that account
   # OPENELIS_PASSWORD, the one the integration-hub signs in with (base.yml).
   # Does nothing once the password is no longer the image's. Then protects the link
-  # between the patients of OpenELIS and those of OpenMRS.
+  # between the patients of OpenELIS and those of OpenMRS, and keeps each patient
+  # apart from the person to contact.
   openelis-init:
     image: itechuw/openelis-global-2-database:latest@sha256:7258bc09709356e35c67308e65d9cb78a8983a19841565c958bea3e8b4a1bad6
     depends_on:
       openelis:
         condition: service_healthy
-    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "openelis-db", "-U", "postgres", "-d", "clinlims", "-f", "/init/10-admin-password.sql", "-f", "/init/20-openmrs-link.sql"]
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "openelis-db", "-U", "postgres", "-d", "clinlims", "-f", "/init/10-admin-password.sql", "-f", "/init/20-openmrs-link.sql", "-f", "/init/30-patient-contact.sql"]
     environment:
       PGPASSWORD: ${OPENELIS_PG_PASSWORD:-postgres}
       OPENELIS_PASSWORD: ${OPENELIS_PASSWORD:-adminADMIN!}

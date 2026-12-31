@@ -64,7 +64,7 @@ class _Work:
         stamp = time.strftime("%Y%m%d%H%M%S+0000", time.gmtime())
         r = http.post("/hl7/api/messages/inbound", json={"raw": "\r".join([
             rf"MSH|^~\&|E2ELAB|LAB|OPENHIS|HOSP|{stamp}||ORU^R01|E2E-{time.time_ns()}|P|2.5",
-            f"PID|1||{patient['mrn']}^^^HOSP^MR||Probe^Endtoend||19850505|F",
+            f"PID|1||{patient['mrn']}^^^HOSP^MR||Probe^Endtoend||19850305|F",
             f"OBR|1|E2E-ORD|E2E-FIL|58410-2^CBC panel^LN|||{stamp}",
             f"OBX|1|NM|718-7^Haemoglobin^LN||{value}|g/dL|12.0-16.0||||F|||{stamp}"])})
         assert r.status_code == 202 and r.json()["status"] == "accepted", r.text

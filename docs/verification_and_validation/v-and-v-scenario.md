@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.20 · **Last updated:** 2026-12-31
+**Version:** 2.21 · **Last updated:** 2026-12-31
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -118,7 +118,8 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
 | S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
 | S1.9 | Create a patient in OpenMRS, wait for the hub, read its audit | Row `omrs→odoo` with `status=ok`; self-skips without the `erp` profile | `failed` or `retry_scheduled` (DEF-065) |
-| S1.10 | Create a patient without a sex in the MPI, wait for the hub, read its audit, then `GET /OpenELIS-Global/fhir/Patient?family=…` | Row `mpi→oe` with `status=ok`; one patient, `gender=unknown` | `failed` (DEF-069) |
+| S1.10 | Create a patient without a sex in the MPI, wait for the hub, read its audit, then `GET /OpenELIS-Global/fhir/Patient?family=…` | Row `mpi→oe` with `status=ok`; one patient, `gender=unknown`, with the same birth date | `failed` (DEF-069) |
+| S1.11 | Create a patient in OpenMRS with an imaging order, wait for the hub; then change the family name and the birth date in OpenMRS, and wait again | The MPI, the RIS and OpenELIS have the first name and date, then the new ones | An application keeps the old ones (DEF-111), or has the day and the month exchanged (**critical**, DEF-114) |
 
 ---
 
@@ -140,8 +141,9 @@ orders → OpenELIS, OpenELIS results → OpenMRS and → HL7 (ORU^R01)
 | S2.4 | Hub audit row for the queued report | `DiagnosticReport` push row **or** `retry_queue_depth > 0` within 6 s | — (soft xfail) |
 | S2.5 | Create a STAT haemoglobin order, a creatinine order and an ECG order in OpenMRS, wait for the hub, read the FHIR store of OpenELIS, then its list of electronic orders (it imports every 2 min) | The first is in the store: active, `stat`, with its LOINC code and for the right patient; then in the list: `Entered`, STAT, with its test. The hub audit has `order_rejected` for the creatinine (`NonConforming` in the list) and `order_not_routed` for the ECG | No order in the store (DEF-052) or in the list (DEF-060), or the ECG sent to the laboratory |
 | S2.6 | Write a final report in the FHIR store of OpenELIS, for the OpenELIS record of an OpenMRS patient, wait for the hub, read the reports and the values of that patient in OpenMRS | One report, final, with its LOINC code, and its value, 13.2 g/dL; hub audit row `oe→omrs` with `status=ok` | No report in the patient's record (DEF-054), or a report without its value (DEF-085) |
-| S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports and the values of that patient in OpenMRS. Then correct the result to 8.4, validate it, and read them again. With `ORU_MLLP_HOST=127.0.0.1` in `.env`, listen on `ORU_MLLP_PORT` in the `hl7` container meanwhile | The entry form has the prescriber, the patient with the hospital number (DEF-086) and the test. One report, final, with its LOINC code, and 7.9 g/dL. After the correction: one report, `amended`, and 8.4 g/dL only. By HL7: 7.9 (`F`), then 8.4 (`C`), with the hospital number and the laboratory number | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084). `value_route_failed`: the reason is in the row (DEF-085). Both values, or the first one only, after the correction (**critical**). No HL7 message (DEF-059) |
+| S2.7 | In OpenELIS, enter the order of S2.5 (laboratory number and site), type the result 7.9 and validate it; wait for the hub, read the reports and the values of that patient in OpenMRS. Then correct the result to 8.4, validate it, and read them again. With `ORU_MLLP_HOST=127.0.0.1` in `.env`, listen on `ORU_MLLP_PORT` in the `hl7` container meanwhile | The entry form has the prescriber, the patient with the hospital number (DEF-086) and the test. The entry leaves the birth date of the patient as it was (DEF-114). One report, final, with its LOINC code, and 7.9 g/dL. After the correction: one report, `amended`, and 8.4 g/dL only. By HL7: 7.9 (`F`), then 8.4 (`C`), with the hospital number and the laboratory number | `result_route_failed` in the hub audit: the link to the OpenMRS patient is lost (DEF-083), or OpenMRS refuses the report (DEF-084). `value_route_failed`: the reason is in the row (DEF-085). Both values, or the first one only, after the correction (**critical**). No HL7 message (DEF-059) |
 | S2.8 | Create a haemoglobin order in OpenMRS, wait for the hub, stop it in OpenMRS, wait again, then read its `Task` in the FHIR store of OpenELIS | `order_stopped` in the hub audit and the `Task` is `cancelled`. If OpenELIS had read it first (it reads every 2 min), `order_not_stopped`: the laboratory must be told | Neither row (DEF-108) |
+| S2.9 | On the patient page of OpenELIS, fill in the person to contact of a patient sent by the hub, born on 5 March, and save; save again with an occupation; then correct the family name | The patient keeps the same name and birth date after each save, and the contact has its own name. The corrected name is on the page and in the FHIR store | The patient has the name of the contact (**critical**, DEF-113), or is born on 3 May (**critical**, DEF-114) |
 
 ---
 

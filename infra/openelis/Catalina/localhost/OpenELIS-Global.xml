@@ -13,11 +13,14 @@
 -->
 <Context altDDName="/opt/patches/web.xml" logEffectiveWebXml="false">
     <Resources cacheMaxSize="102400">
-        <!-- Wins over the class of the WAR (see ClientRegistrations.java). One file, not a
+        <!-- Each wins over the class of the WAR (see its .java here). One file, not a
              directory: a directory becomes the root where Hibernate looks for entities. -->
         <PreResources className="org.apache.catalina.webresources.FileResourceSet"
             base="/opt/patches/ClientRegistrations.class"
             webAppMount="/WEB-INF/classes/org/springframework/security/oauth2/client/registration/ClientRegistrations.class" />
+        <PreResources className="org.apache.catalina.webresources.FileResourceSet"
+            base="/opt/patches/DateUtil.class"
+            webAppMount="/WEB-INF/classes/org/openelisglobal/common/util/DateUtil.class" />
         <PostResources className="org.apache.catalina.webresources.FileResourceSet"
             base="/opt/patches/close-sessions.jsp" webAppMount="/close-sessions.jsp" />
     </Resources>

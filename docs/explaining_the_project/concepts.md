@@ -87,6 +87,7 @@ This replaces direct service-to-service calls for asynchronous flows (lab result
 | Event | Meaning |
 |---|---|
 | `patient.synced` | A patient record has been created or updated across systems |
+| `patient.corrected` | The name, the birth date or the sex of a patient has changed in OpenMRS |
 | `lab.order.routed` | A lab order has been forwarded to OpenELIS |
 | `imaging_order.routed` | An imaging order of OpenMRS has been sent to the RIS |
 | `imaging_order.stopped` | The clinician has stopped this order, or changed it: a new one follows |

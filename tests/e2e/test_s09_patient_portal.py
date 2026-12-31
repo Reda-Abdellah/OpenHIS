@@ -256,7 +256,7 @@ class TestS9_PatientSession:
 
     def test_s9_9_full_session_flow(self, portal_api, openmrs_patient):
         login = portal_api.post("/auth/login", json={
-            "mrn": openmrs_patient["mrn"], "birthdate": "1985-05-05"})
+            "mrn": openmrs_patient["mrn"], "birthdate": "1985-03-05"})
         assert login.status_code == 200, login.text
         token = login.json()["token"]
         hdrs = {"Authorization": f"Bearer {token}"}

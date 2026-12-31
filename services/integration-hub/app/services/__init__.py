@@ -35,6 +35,11 @@ def demographics(patient: dict) -> dict:
     }
 
 
+def full_name(patient: dict) -> str:
+    name = (patient.get("name") or [{}])[0]
+    return " ".join([*name.get("given", []), name.get("family", "")]).strip()
+
+
 def next_page(bundle: dict) -> dict:
     """Parameters that give the next page of a FHIR search, {} after the last.
 

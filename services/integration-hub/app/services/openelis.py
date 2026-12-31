@@ -16,7 +16,7 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 import httpx
 from app.services import created_id, mrn_identifier, next_page, patient_mrn
@@ -26,6 +26,7 @@ log = logging.getLogger("hub.openelis")
 
 _FHIR = f"{OPENELIS_URL}/OpenELIS-Global/fhir"
 _HDR  = {"Accept": "application/fhir+json", "Content-Type": "application/fhir+json"}
+_PAGES = f"{OPENELIS_URL}/OpenELIS-Global/rest"
 _AUTH = httpx.BasicAuth(OPENELIS_USER, OPENELIS_PASSWORD)
 
 
@@ -110,6 +111,63 @@ async def _create_patient(patient: dict) -> str:
                                "with characters it is not set up to accept")
         log.info(f"OpenELIS Patient/{oe_id} created")
         return oe_id
+
+
+async def get_patient(oe_id: str) -> dict:
+    async with httpx.AsyncClient(timeout=15, auth=_AUTH) as c:
+        r = await c.get(f"{_FHIR}/Patient/{oe_id}", headers=await _auth_headers())
+        r.raise_for_status()
+        return r.json()
+
+
+def _identity(patient: dict) -> tuple[str, str, str, str]:
+    """(first names, family name, birth date, sex) of a FHIR Patient, "" for what
+    it does not say."""
+    name = (patient.get("name") or [{}])[0]
+    sex = patient.get("gender")
+    return (" ".join(name.get("given") or []), name.get("family") or "",
+            patient.get("birthDate") or "", sex if sex in ("male", "female") else "")
+
+
+async def correct_patient(oe_id: str, patient: dict) -> bool:
+    """Give an OpenELIS patient the name, birth date and sex of this one, and keep
+    what this one does not say. False if they are already the same.
+
+    Through the requests of the patient page: an update by FHIR erases what only
+    the laboratory knows.
+    """
+    known = await get_patient(oe_id)
+    now, new = _identity(known), _identity(patient)
+    first, last, born, sex = (a or b for a, b in zip(new, now))
+    # OpenMRS may only know the year: less than the date that the laboratory may have.
+    born = now[2] if now[2].startswith(new[2]) else f"{born}-01-01"[:10]
+    wanted = (first, last, born, sex)
+    if wanted == now:
+        return False
+
+    guid = next(i["value"] for i in known["identifier"]
+                if i.get("system") == "http://openelis-global.org/pat_guid")
+    async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
+        async def page(path: str, **params: str) -> dict:
+            r = await c.get(f"{_PAGES}/{path}", params=params)
+            r.raise_for_status()
+            return r.json()
+
+        [found] = (await page("patient-search-results", guid=guid))["patientSearchResults"]
+        form = await page("patient-details", patientID=found["patientID"])
+        form |= {"firstName": first, "lastName": last}
+        if sex:
+            form["gender"] = sex[0].upper()
+        if born:
+            american = (await page("configuration-properties"))["DEFAULT_DATE_LOCALE"] == "en-US"
+            form["birthDateForDisplay"] = date.fromisoformat(born).strftime(
+                "%m/%d/%Y" if american else "%d/%m/%Y")
+        r = await c.post(f"{_PAGES}/PatientManagement", json=form)
+        r.raise_for_status()
+    # The page answers 200 even when it refuses.
+    if _identity(await get_patient(oe_id)) != wanted:
+        raise RuntimeError("OpenELIS did not take the corrected name, birth date or sex")
+    return True
 
 
 # OpenELIS's own FHIR servlet handles only [Observation, Organization,

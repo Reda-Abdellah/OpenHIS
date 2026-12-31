@@ -33,11 +33,12 @@ async def lifespan(app: FastAPI):
     registry.load()
     await init_audit_db()
     await worker.bus.ensure_stream()
-    from app.bus_consumer import consume_loop
+    from app.bus_consumer import check_known_patients, consume_loop
     tasks = [
         asyncio.create_task(prune_audit_log(audit_retention_days(), delete_before)),
         asyncio.create_task(worker.poll_loop()),
         asyncio.create_task(consume_loop()),
+        asyncio.create_task(check_known_patients()),
     ]
     yield
     for task in tasks:

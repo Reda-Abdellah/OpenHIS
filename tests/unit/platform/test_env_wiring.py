@@ -384,7 +384,7 @@ def test_openelis_keeps_the_link_to_openmrs():
     profile = yaml.safe_load((REPO_ROOT / "compose" / "profiles" / "laboratory.yml").read_text())
     scripts = {a for a in profile["services"]["openelis-init"]["entrypoint"] if a.endswith(".sql")}
     assert scripts == {f"/init/{f.name}" for f in (REPO_ROOT / "infra/openelis/init").iterdir()}
-    assert "/init/20-openmrs-link.sql" in scripts
+    assert {"/init/20-openmrs-link.sql", "/init/30-patient-contact.sql"} <= scripts      # DEF-113
 
 
 def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():

@@ -73,6 +73,15 @@ Run every command in the folder of the platform, with its Python environment act
     python -c "import sqlite3; [print(*r, sep=' | ') for r in sqlite3.connect('/data/portal.db').execute('SELECT created_at, patient_mrn, department, preferred_date, reason FROM appointment_requests')]"
   ```
 
+- **Names, birth dates and sex.** Until 0.7, many birth dates are wrong in OpenELIS: the day and the month are exchanged
+  (2 January became 1 February). A patient could also take the name of the person to contact, and a correction made in
+  OpenMRS stayed there (DEF-111 to DEF-114). After the upgrade, the hub compares every patient and gives OpenELIS, the
+  MPI, the RIS and Odoo what OpenMRS has: 100 patients a minute, less when there is much to correct. Its audit log has
+  one row `patient_corrected` for each patient that it changed.
+  - **If your staff corrected a patient in one of these applications only, do it in OpenMRS too**, before the upgrade.
+  - The hub does not know the patients that the laboratory registered itself. Check the birth dates of those born from
+    the 1st to the 12th of a month: each change of the record exchanged the day and the month.
+  - Results already printed may have the wrong birth date.
 - **Exams stopped in OpenMRS before the upgrade** are still in the worklist of the RIS (DEF-108): cancel them there.
 - **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them
   (*Inventory → Products*).
