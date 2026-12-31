@@ -7,6 +7,37 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+---
+
+## [0.8.0-beta] — 2026-12-31
+
+This version adds almost no function: it makes the platform **stable**, and closes two security holes.
+**Every site with Odoo (`erp` profile) should upgrade without waiting:** its database and an account
+with a public password were open to the whole network (DEF-103, DEF-104). Follow the
+[upgrade guide](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/upgrading-to-0.8.md);
+it also says what to do today if you cannot upgrade.
+
+- **Power cuts.** Every service comes back by itself. The patients, orders, results and images that were
+  accepted before the cut arrive everywhere, once.
+- **Backups.** One backup is enough to have the whole site back on an empty machine, passwords and
+  certificate included.
+- **Months without a developer.** Logs, copies of images and memory have a limit, so that the disk and
+  the memory of the server do not fill up.
+- **Upgrades.** From 0.7, by the written guide: every table and file compared, nothing lost, and the way
+  back tried too.
+- **Up-to-date parts.** Keycloak 26 with its accounts in PostgreSQL, and Python libraries of fixed
+  versions without known vulnerability on the day of the release.
+- **No open defect** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md).
+
+"Beta": every point above was proven on trial installations, and no hospital has run it yet. Not certified
+for clinical use: keep it inside a trusted network.
+
+**Known limits**
+- Each site must give LOINC codes to its laboratory tests and complete the OpenMRS dictionary. With
+  the supplied one, haemoglobin is the only value that always reaches OpenMRS.
+- The pages of OpenMRS do not show the AI results yet (off by default).
+- The products of Odoo's demonstration stay on the sites created before this version: archive them.
+
 ### Added
 - T-12: CI refuses unused or unknown names, dates without a time zone and `except:` without a type (`ruff.toml`)
 - T-20: `opm add-service` creates a service that checks the token and the roles, uses the shared SDK and refuses to start without its settings. It created one open to everybody

@@ -85,7 +85,8 @@ Run every command in the folder of the platform, with its Python environment act
 
 ## Going back to 0.7
 
-What was entered since the upgrade is lost. With the backup of step 1:
+What was entered since the upgrade is lost. With Odoo, the two security holes of 0.7 are open again: do what
+the top of this page says for a site that cannot be upgraded. With the backup of step 1:
 
 ```bash
 make down
