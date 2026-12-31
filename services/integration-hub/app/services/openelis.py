@@ -11,6 +11,7 @@ server, not here.
 Every function except health_check() raises when the call failed (adapter
 contract §6): an empty list or None means OpenELIS answered and had nothing.
 """
+import asyncio
 import logging
 import os
 import re
@@ -71,7 +72,10 @@ async def upsert_patient(patient: dict) -> str:
             *(i for i in identifiers if i.get("system")),
             {"system": _LINK, "value": openmrs_id}, *_hospital_number(patient)]})
 
-    patient = {**patient, "identifier": [*identifiers, *_hospital_number(patient)]}
+    number  = _hospital_number(patient)
+    patient = {**patient, "identifier": [*identifiers, *number]}
+    if number and (known := await _write_to_store_again(patient, "subjectNumber", number[0]["value"])):
+        return known
     mrn    = mrn_identifier(patient)
     system = mrn.get("system", "")
     value  = mrn.get("value", "")
@@ -109,6 +113,7 @@ async def _create_patient(patient: dict) -> str:
             # is in its own log only.
             raise RuntimeError("OpenELIS refused the patient, maybe for a name "
                                "with characters it is not set up to accept")
+        await _wait_for_store(_id=oe_id)
         log.info(f"OpenELIS Patient/{oe_id} created")
         return oe_id
 
@@ -129,14 +134,48 @@ def _identity(patient: dict) -> tuple[str, str, str, str]:
             patient.get("birthDate") or "", sex if sex in ("male", "female") else "")
 
 
-async def correct_patient(oe_id: str, patient: dict) -> bool:
-    """Give an OpenELIS patient the name, birth date and sex of this one, and keep
-    what this one does not say. False if they are already the same.
+async def _save(known: dict, identity: tuple[str, str, str, str]) -> None:
+    """Write this name, birth date and sex in OpenELIS, which writes the patient in
+    its FHIR store again.
 
     Through the requests of the patient page: an update by FHIR erases what only
-    the laboratory knows.
+    the laboratory knows. The page wants a sex: without one, the laboratory has never
+    saved this patient, and there is nothing to erase.
     """
+    first, last, born, sex = identity
+    async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
+        async def page(path: str, **params: str) -> dict:
+            r = await c.get(f"{_PAGES}/{path}", params=params)
+            r.raise_for_status()
+            return r.json()
+
+        if not sex:
+            r = await c.put(f"{_FHIR}/Patient/{known['id']}", headers=await _auth_headers(), json={
+                **known, "gender": "unknown", "name": [{"family": last, "given": [first]}],
+                **({"birthDate": born} if born else {})})
+            r.raise_for_status()
+            return
+        guid = next(i["value"] for i in known["identifier"] if i.get("system") == _GUID)
+        [found] = (await page("patient-search-results", guid=guid))["patientSearchResults"]
+        form = await page("patient-details", patientID=found["patientID"])
+        form |= {"firstName": first, "lastName": last, "gender": sex[0].upper()}
+        if born != known.get("birthDate", ""):      # the page may know that it is not exact
+            american = (await page("configuration-properties"))["DEFAULT_DATE_LOCALE"] == "en-US"
+            form["birthDateForDisplay"] = date.fromisoformat(born).strftime(
+                "%m/%d/%Y" if american else "%d/%m/%Y")
+        r = await c.post(f"{_PAGES}/PatientManagement", json=form)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code}: the patient page of OpenELIS refuses this "
+                               "patient. Save it there once: the page shows what is wrong")
+
+
+async def correct_patient(oe_id: str, patient: dict) -> bool:
+    """Give an OpenELIS patient the name, birth date and sex of this one, and keep
+    what this one does not say. False if they are already the same, or if the
+    laboratory merged or deleted this record."""
     known = await get_patient(oe_id)
+    if known.get("active") is False:
+        return False
     now, new = _identity(known), _identity(patient)
     first, last, born, sex = (a or b for a, b in zip(new, now))
     # OpenMRS may only know the year: less than the date that the laboratory may have.
@@ -145,25 +184,7 @@ async def correct_patient(oe_id: str, patient: dict) -> bool:
     if wanted == now:
         return False
 
-    guid = next(i["value"] for i in known["identifier"]
-                if i.get("system") == "http://openelis-global.org/pat_guid")
-    async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
-        async def page(path: str, **params: str) -> dict:
-            r = await c.get(f"{_PAGES}/{path}", params=params)
-            r.raise_for_status()
-            return r.json()
-
-        [found] = (await page("patient-search-results", guid=guid))["patientSearchResults"]
-        form = await page("patient-details", patientID=found["patientID"])
-        form |= {"firstName": first, "lastName": last}
-        if sex:
-            form["gender"] = sex[0].upper()
-        if born:
-            american = (await page("configuration-properties"))["DEFAULT_DATE_LOCALE"] == "en-US"
-            form["birthDateForDisplay"] = date.fromisoformat(born).strftime(
-                "%m/%d/%Y" if american else "%d/%m/%Y")
-        r = await c.post(f"{_PAGES}/PatientManagement", json=form)
-        r.raise_for_status()
+    await _save(known, wanted)
     # The page answers 200 even when it refuses.
     if _identity(await get_patient(oe_id)) != wanted:
         raise RuntimeError("OpenELIS did not take the corrected name, birth date or sex")
@@ -187,6 +208,7 @@ _FRESH = {"Cache-Control": "no-cache"}
 # number", next to the name of the patient.
 _LINK   = "http://openelis-global.org/pat_stNumber"
 _NUMBER = "http://openelis-global.org/pat_subjectNumber"
+_GUID   = "http://openelis-global.org/pat_guid"
 
 
 def _hospital_number(patient: dict) -> list[dict]:
@@ -205,17 +227,54 @@ def _openmrs_id(patient: dict) -> Optional[str]:
     return patient.get("id")
 
 
+async def _in_store(**search: str) -> list[dict]:
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Patient", params=search, headers=_FRESH)
+        r.raise_for_status()
+    return [e["resource"] for e in r.json().get("entry", [])]
+
+
+async def _wait_for_store(**search: str) -> str:
+    """OpenELIS answers before it writes a patient in its FHIR store. Until it has,
+    the laboratory gets no order for this patient: raises, for the hub to try again."""
+    for pause in (0.1, 0.2, 0.4, 0.8, 1.6, 0):
+        if found := await _in_store(**search):
+            return found[0]["id"]
+        await asyncio.sleep(pause)
+    raise RuntimeError("OpenELIS has the patient, but its FHIR store does not yet")
+
+
+async def _write_to_store_again(patient: Optional[dict], field: str, number: str) -> Optional[str]:
+    """A power cut may leave a patient in OpenELIS but not in its FHIR store, where the
+    hub looks (DEF-115): saving it writes it there. Returns its id, None
+    if OpenELIS has no patient with this number (and with the name of `patient`)."""
+    async with httpx.AsyncClient(timeout=30, auth=_AUTH) as c:
+        r = await c.get(f"{_PAGES}/patient-search-results", params={field: number})
+        r.raise_for_status()
+    # The search also gives the numbers that contain this one.
+    found = [p for p in r.json()["patientSearchResults"]
+             if p[field.replace("STN", "stN")] == number
+             and (not patient or (p["firstName"], p["lastName"]) == _identity(patient)[:2])]
+    if len(found) > 1:
+        raise LookupError(f"OpenELIS has {len(found)} times the patient with this number")
+    if not found:
+        return None
+    known = await get_patient(found[0]["guid"])     # what the hub creates has one id only
+    await _save(known, _identity(known))
+    return await _wait_for_store(_id=known["id"])
+
+
 async def _find_linked_patient(openmrs_id: str) -> Optional[dict]:
     """The OpenELIS patient linked to this OpenMRS id. None if there is none.
 
     Raises when there are several: picking one could show a patient the results
     of another.
     """
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/Patient",
-                        params={"identifier": f"{_LINK}|{openmrs_id}"}, headers=_FRESH)
-        r.raise_for_status()
-    found = [p for p in (e["resource"] for e in r.json().get("entry", []))
+    link = f"{_LINK}|{openmrs_id}"
+    found = await _in_store(identifier=link)
+    if not found and await _write_to_store_again(None, "STNumber", openmrs_id):
+        found = await _in_store(identifier=link)
+    found = [p for p in found
              if any(i.get("system") == _LINK and i.get("value") == openmrs_id
                     for i in p.get("identifier", []))]
     if len(found) > 1:

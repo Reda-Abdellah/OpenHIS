@@ -435,7 +435,7 @@ async def test_sdk_consumer_propagates_handler_exceptions():
 
 # ── patient.corrected (DEF-111) ──────────────────────────────────────────────
 
-CORRECTED = {"omrs_id": "omrs-1", "mrn": "MRN-C", "full_name": "Lila Benali", "firstname": "Lila",
+CORRECTED = {"omrs_id": "omrs-1", "at": 1000.0, "mrn": "MRN-C", "full_name": "Lila Benali", "firstname": "Lila",
              "lastname": "Benali", "birthdate": "1990-01-02", "sex": "female"}
 
 
@@ -484,3 +484,56 @@ async def test_a_correction_before_its_patient_comes_back_later():
     with pytest.raises(LookupError):
         await bus_consumer._handle_patient_corrected(CORRECTED)
     await bus_consumer._handle_patient_corrected({**CORRECTED, "mrn": ""})     # known to nobody
+
+
+def _link(pid: str, *omrs_ids: str) -> None:
+    from database import get_db
+    with get_db() as db:
+        for omrs_id in omrs_ids:
+            db.execute("INSERT INTO cross_references (master_id, system, system_id)"
+                       " VALUES (?, 'openmrs', ?)", (pid, omrs_id))
+
+
+@pytest.mark.asyncio
+async def test_a_patient_is_found_by_the_link_before_the_number():
+    """The number moved from this patient to another one."""
+    import bus_consumer
+    mine = _seed_master_patient("MRN-OLD", firstname="Lila", lastname="Unknown")
+    other = _seed_master_patient("MRN-C", firstname="Awa", lastname="Diallo")
+    _link(mine, "omrs-1")
+    _link(other, "omrs-2")
+    await bus_consumer._handle_patient_corrected(CORRECTED)
+    assert _record(mine)[0][1] == "Benali" and _record(other)[0][:2] == ("Awa", "Diallo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("links", [("omrs-2",), ("omrs-1", "omrs-2")])
+async def test_a_record_that_two_patients_share_is_not_corrected(links):
+    """The second one got the hospital number of the first."""
+    import bus_consumer
+    pid = _seed_master_patient("MRN-C", firstname="Awa", lastname="Diallo")
+    _link(pid, *links)
+    await bus_consumer._handle_patient_corrected(CORRECTED)
+    assert _record(pid)[0][:2] == ("Awa", "Diallo")
+
+
+@pytest.mark.asyncio
+async def test_the_record_that_replaced_another_follows_its_own_patient():
+    import bus_consumer
+    pid = _seed_master_patient("MRN-C", firstname="Lila", lastname="Unknown")
+    _seed_master_patient("MRN-R", status="merged", merged_into=pid)
+    _link(pid, "omrs-1", "omrs-retired")
+    await bus_consumer._handle_patient_corrected(
+        {**CORRECTED, "omrs_id": "omrs-retired", "mrn": "MRN-R", "lastname": "Other"})
+    assert _record(pid)[0][1] == "Unknown"
+    await bus_consumer._handle_patient_corrected(CORRECTED)
+    assert _record(pid)[0][1] == "Benali"
+
+
+@pytest.mark.asyncio
+async def test_an_older_correction_that_comes_back_changes_nothing():
+    import bus_consumer
+    pid = _seed_master_patient("MRN-C", firstname="Lila", lastname="Benali")
+    await bus_consumer._handle_patient_corrected(CORRECTED)     # the same name: its time counts
+    await bus_consumer._handle_patient_corrected({**CORRECTED, "at": 990.0, "lastname": "Older"})
+    assert _record(pid)[0][1] == "Benali"

@@ -21,6 +21,9 @@
         <PreResources className="org.apache.catalina.webresources.FileResourceSet"
             base="/opt/patches/DateUtil.class"
             webAppMount="/WEB-INF/classes/org/openelisglobal/common/util/DateUtil.class" />
+        <PreResources className="org.apache.catalina.webresources.FileResourceSet"
+            base="/opt/patches/FhirPersistanceServiceImpl.class"
+            webAppMount="/WEB-INF/classes/org/openelisglobal/dataexchange/fhir/service/FhirPersistanceServiceImpl.class" />
         <PostResources className="org.apache.catalina.webresources.FileResourceSet"
             base="/opt/patches/close-sessions.jsp" webAppMount="/close-sessions.jsp" />
     </Resources>

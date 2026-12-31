@@ -113,6 +113,20 @@ async def _patient_in_odoo(pid: str, p: dict, odoo_id: str) -> None:
     })
 
 
+async def _send_to_openelis(p: dict) -> str:
+    """The patient may be there already, and the hub have forgotten it: after a week
+    without contact, or with a backup."""
+    oe_id = await openelis.upsert_patient(p)
+    await openelis.correct_patient(oe_id, p)
+    return oe_id
+
+
+async def _send_to_odoo(p: dict) -> str:
+    odoo_id = await odoo.upsert_patient(p)
+    await _correct_in_odoo(p)
+    return odoo_id
+
+
 async def _correct_in_openelis(p: dict) -> str:
     try:
         known = await openelis.get_linked_patient(p["id"])
@@ -122,7 +136,7 @@ async def _correct_in_openelis(p: dict) -> str:
 
 
 async def _correct_in_odoo(p: dict) -> str:
-    return "corrected" if await odoo.correct_patient(p) else "the same"
+    return "corrected" if await _own_number(p) and await odoo.correct_patient(p) else "the same"
 
 
 async def _corrected(pid: str, _p: dict, outcome: str, direction: str) -> None:
@@ -238,10 +252,10 @@ async def _stop_imaging_order(order: dict) -> str | None:
 delivery.ROUTES.update({
     "patients": Route(
         "Patient", "omrs→oe", "patient_synced", "patient_sync_failed",
-        lambda p: openelis.upsert_patient(p), _patient_in_openelis),
+        _send_to_openelis, _patient_in_openelis),
     "patients-odoo": Route(
         "Patient", "omrs→odoo", "patient_synced", "patient_sync_failed",
-        lambda p: odoo.upsert_patient(p), _patient_in_odoo),
+        _send_to_odoo, _patient_in_odoo),
     "corrections": Route(
         "Patient", "omrs→oe", None, "patient_correction_failed", _correct_in_openelis,
         partial(_corrected, direction="omrs→oe")),
@@ -278,42 +292,75 @@ async def _deliver_new(kind: str, item: dict) -> bool:
 async def _take_in(p: dict) -> bool:
     """Send a patient to who does not have it, and what changed to the others.
     True if OpenELIS has just got it."""
-    known, sent = await _is_delivered("patients-mpi", p.get("id", "")), False
+    pid, sent = p.get("id", ""), False
+    version, changed = await _compare(p)
     # Independent targets: one being down does not hold back the others.
     if is_deployed("laboratory"):
-        sent = await _deliver_new("patients", p)
-    if not await _is_delivered("patients-mpi", p.get("id", "")):
+        sent = await _send_or_correct("patients", "corrections", p, changed)
+    if not await _is_delivered("patients-mpi", pid):
         # Not announced with its OpenELIS id above — do not make the MPI wait.
         await _register_patient(p, None)
     if is_deployed("erp"):
-        await _deliver_new("patients-odoo", p)
-    await _send_corrections(p, known)
+        await _send_or_correct("patients-odoo", "corrections-odoo", p, changed)
+    if changed and await bus.publish("patient.corrected", {
+            "omrs_id": pid, "at": time.time(), **_identity(p), "mrn": await _own_number(p)}):
+        await _get_redis().hset(_SENT, pid, version)
     return sent
 
 
-# Digest of the name, birth date and sex sent last, by OpenMRS id. OpenMRS does not
-# change the date of a patient when only the name changes: they must be compared.
-_IDENTITY = "hub:patient-identity"
+async def _send_or_correct(new: str, correction: str, p: dict, changed: bool) -> bool:
+    """True if the target did not have this patient, and has just got it."""
+    if not await _is_delivered(new, p.get("id", "")):
+        return await _deliver_new(new, p)       # who is there already is corrected too
+    if changed and not await retry_queue.refresh(correction, p["id"], p):
+        await delivery.deliver(correction, p["id"], p)
+    return False
 
 
-async def _send_corrections(p: dict, known: bool) -> None:
-    """Tell the others what changed since the last time. A patient who was `known`
-    before the hub kept digests is sent once: the others compare."""
+# What was sent last of each patient, by OpenMRS id: a digest and the hospital number.
+# OpenMRS does not change the date of a patient when only the name changes: they must
+# be compared.
+_SENT = "hub:patient-identity"
+# Who had each hospital number first.
+_NUMBERS = "hub:hospital-numbers"
+
+
+def _identity(p: dict) -> dict:
+    return {"mrn": patient_mrn(p), "full_name": full_name(p), **demographics(p)}
+
+
+async def _compare(p: dict) -> tuple[str, bool]:
+    """(what to keep in _SENT, True if it is not what is there)."""
     r = _get_redis()
     if r is None:
-        return
-    pid = p.get("id", "")
-    identity = {"mrn": patient_mrn(p), "full_name": full_name(p), **demographics(p)}
-    digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    if await r.hget(_IDENTITY, pid) == digest:
-        return
-    if known:
-        for profile, kind in (("laboratory", "corrections"), ("erp", "corrections-odoo")):
-            if is_deployed(profile) and not await retry_queue.refresh(kind, pid, p):
-                await delivery.deliver(kind, pid, p)
-        if not await bus.publish("patient.corrected", {"omrs_id": pid, **identity}):
-            return
-    await r.hset(_IDENTITY, pid, digest)
+        return "", False
+    # A profile that is enabled again has missed the corrections made meanwhile.
+    what = [_identity(p), is_deployed("laboratory"), is_deployed("erp")]
+    version = f"{hashlib.sha256(json.dumps(what).encode()).hexdigest()} {patient_mrn(p)}"
+    last = await r.hget(_SENT, p.get("id", ""))
+    if last == version:
+        return version, False
+    problem = None
+    if last and last.split(" ", 1)[1] != patient_mrn(p):
+        problem = ("patient_number_changed",
+                   "the MPI, the RIS and Odoo still have the previous hospital number")
+    elif patient_mrn(p) and not await _own_number(p):
+        problem = ("patient_number_reused",
+                   "another patient had this hospital number before: the RIS and Odoo cannot "
+                   "tell them apart, and are not corrected")
+    if problem:
+        await audit.log_event(problem[0], "Patient", p["id"], "omrs→hub", "failed", problem[1])
+    return version, True
+
+
+async def _own_number(p: dict) -> str:
+    """The hospital number of a patient, "" if another patient had it before. The RIS
+    and Odoo know a patient by this number only: they would correct the other one."""
+    r, mrn = _get_redis(), patient_mrn(p)
+    if r is None or not mrn:
+        return mrn
+    await r.hsetnx(_NUMBERS, mrn, p["id"])
+    return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
 
 
 async def _sync_patients() -> int:

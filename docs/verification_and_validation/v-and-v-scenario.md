@@ -271,6 +271,7 @@ patients, orders, results and images coming in
 | S6.2 | `docker restart integration-hub`; poll `/api/health`; audit count preserved | `count_after ≥ count_before` | Shrank |
 | S6.3 | Create a master patient, `docker restart mpi`, poll `/api/health`, refetch by id | 200 + same `mrn` | 404 — DB not persisted |
 | S6.4 | For 15 s, create patients in OpenMRS with an order and an HL7 result, patients in the MPI, and images. Kill every container at once, then start them all at once, in no order. Self-skips without `POWER_CUT=1` in the environment (CI sets it), or without the `emr`, `laboratory` or `imaging` profile | Every service is healthy again without help. Each patient, order, result and image that was accepted before the cut is in every system it is meant for, once; each image has one completed analysis | OpenELIS stays dead (DEF-092). A patient, an order or a result is missing (DEF-093) or there twice (**critical**). An analysis stays `RUNNING` (DEF-094), or an image has none (DEF-095) |
+| S6.5 | Stop the FHIR store of OpenELIS. Change the name of a patient on the page of OpenELIS, and create a patient in the MPI. Start the store again. Self-skips without the `laboratory` profile | Within 4 minutes, the store has the new name, and the new patient once | A change that OpenELIS never sends again (**critical**, DEF-115): a validated result takes the same way |
 
 ---
 

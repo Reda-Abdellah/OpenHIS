@@ -192,6 +192,7 @@
 | DEF-112 | The patients of an OpenMRS that is already in use are not all sent | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 | DEF-113 | In OpenELIS, the person to contact takes the place of the patient | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 | DEF-114 | In OpenELIS, the day and the month of a birth date are exchanged | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
+| DEF-115 | A patient or a result that OpenELIS saves while its FHIR store is down never reaches OpenMRS | `FIXED 2026-12-31` | `fix/openelis-patient-identity` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

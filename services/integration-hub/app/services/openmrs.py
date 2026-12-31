@@ -65,9 +65,9 @@ async def get_patients(start: int, count: int = 100) -> tuple[list[dict], int]:
                         params={"_count": count, "_sort": "_id", "_getpagesoffset": start})
         r.raise_for_status()
         bundle = r.json()
-    following = start + count
-    return ([e["resource"] for e in bundle.get("entry", [])],
-            following if following < bundle.get("total", 0) else 0)
+    patients = [e["resource"] for e in bundle.get("entry", [])]
+    following = start + len(patients)       # OpenMRS may be set up for smaller pages
+    return patients, following if patients and following < bundle.get("total", 0) else 0
 
 
 async def get_service_requests(since: float) -> list[dict]:

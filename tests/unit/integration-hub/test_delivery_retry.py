@@ -231,9 +231,9 @@ def test_modules_that_are_not_deployed_are_not_failures(world, start, monkeypatc
     hub = start()
     hub.poll()
     assert hub.rows() == []
-    assert hub.topics() == ["patient.registered"]
+    assert hub.topics() == ["patient.registered", "patient.corrected"]
     hub.poll()
-    assert hub.topics() == ["patient.registered"]
+    assert hub.topics() == ["patient.registered", "patient.corrected"]
 
     monkeypatch.setenv("OPENHIS_PROFILES", "emr,imaging,laboratory,erp")
     world.up.update(openelis=True, odoo=True)
@@ -403,7 +403,7 @@ def test_an_older_delivery_does_not_erase_a_newer_event(world, start):
         delivery.ROUTES["k"] = delivery.Route("X", "x→y", "sent", "not_sent", send)
         entry = await delivery.accept("k", "1", {"v": 1})
         await delivery.deliver("k", "1", {"v": 1}, entry=entry)
-        return [item[2] for item in await queue.due(world.now + 200)]
+        return [(await queue.get(entry))[2] for entry in await queue.due(world.now + 200)]
     assert hub.run(scenario) == [{"v": 2}]
 
 

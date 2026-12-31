@@ -113,12 +113,13 @@ def _power_is_back(timeout: float = 600) -> None:
 
 
 def test_s6_4_nothing_accepted_is_lost_in_a_power_cut(
-        admin_token, docker_available, stack_secret, openelis_orders):
+        admin_token, docker_available, stack_secret, openelis_orders, openelis_pages):
     if os.environ.get("POWER_CUT") != "1" or not docker_available:
         pytest.skip("set POWER_CUT=1 to kill every container of this stack (needs docker)")
     for path in ("/openmrs/", "/OpenELIS-Global/", "/orthanc/system"):
         stack.needs_route(path)
 
+    openelis_pages = openelis_pages[0]
     work = _Work(admin_token)
     work.until_the_cut(seconds=15)
     print(f"accepted: {len(work.ordered)} orders, {len(work.results)} results, "
@@ -163,8 +164,11 @@ def test_s6_4_nothing_accepted_is_lost_in_a_power_cut(
             for master_id, family in work.registered:
                 saved = http.get(f"/mpi/api/patients/{master_id}").status_code
                 sent = len(entries(openelis, "/OpenELIS-Global/fhir/Patient", family=family))
-                if (saved, sent) != (200, 1):
-                    wrong.append(f"patient {family}: MPI {saved}, {sent} in OpenELIS")
+                shown = len(openelis_pages("rest/patient-search-results", lastName=family
+                                           ).json()["patientSearchResults"])
+                if (saved, sent, shown) != (200, 1, 1):
+                    wrong.append(f"patient {family}: MPI {saved}, {sent} in the FHIR store of "
+                                 f"OpenELIS, {shown} on its pages")
             jobs = http.get("/ai-controller/api/jobs", params={"limit": 1000}).json()
             for image in series:
                 analyses = [j["status"] for j in jobs if j["orthanc_series_id"] == image]

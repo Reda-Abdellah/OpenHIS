@@ -93,6 +93,8 @@ _SCHEMA_STMTS = [
     # its name, and the record it wants to keep.
     "ALTER TABLE match_candidates ADD COLUMN IF NOT EXISTS requested_by TEXT",
     "ALTER TABLE match_candidates ADD COLUMN IF NOT EXISTS requested_survivor TEXT",
+    # When OpenMRS corrected this patient last: the bus may deliver out of order.
+    "ALTER TABLE master_patients ADD COLUMN IF NOT EXISTS corrected_at DOUBLE PRECISION",
     "CREATE INDEX IF NOT EXISTS idx_mp_mrn      ON master_patients(mrn)",
     "CREATE INDEX IF NOT EXISTS idx_mp_name     ON master_patients(lastname, firstname)",
     "CREATE INDEX IF NOT EXISTS idx_mp_status   ON master_patients(status)",

@@ -133,7 +133,7 @@ def test_a_database_of_the_previous_version_is_upgraded(client, bus, order):
 
 def test_a_patient_corrected_in_openmrs(client, bus):
     """DEF-111: the report was printed with the name the patient had at the first order."""
-    corrected = {"omrs_id": "PAT-1", "mrn": "HOSP-7", "full_name": "Awa Marie Diallo",
+    corrected = {"omrs_id": "PAT-1", "at": 1000.0, "mrn": "HOSP-7", "full_name": "Awa Marie Diallo",
                  "firstname": "Awa", "lastname": "Diallo", "birthdate": "1985-03-05", "sex": "male"}
     stranger = {**corrected, "mrn": "HOSP-8", "full_name": "Somebody Else"}
     assert bus(("patient.corrected", stranger), ("imaging_order.routed", ORDER),
@@ -143,6 +143,9 @@ def test_a_patient_corrected_in_openmrs(client, bus):
         "Awa Marie Diallo", "1985-03-05", "M")
     assert len(client.get("/api/patients").json()) == 1
 
-    assert bus(("patient.corrected", {**corrected, "birthdate": None, "sex": "unknown"})) == 0
+    assert bus(("patient.corrected", {**corrected, "birthdate": None, "sex": "unknown"}),
+               ("patient.corrected", {**corrected, "birthdate": "1985"}),
+               ("patient.corrected", {**corrected, "at": 990.0, "full_name": "Older Name"})) == 0
     (row,) = client.get("/api/worklist").json()
-    assert (row["birth_date"], row["sex"]) == ("1985-03-05", "M")
+    assert (row["patient_name"], row["birth_date"], row["sex"]) == (
+        "Awa Marie Diallo", "1985-03-05", "M")
