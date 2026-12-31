@@ -188,6 +188,22 @@ def test_a_dump_that_fails_makes_the_backup_fail(tmp_path: Path, database: str) 
     assert "Backup finished" not in proc.stdout
 
 
+def test_a_site_not_started_since_its_update_can_be_backed_up(tmp_path: Path) -> None:
+    """Up to version 0.7, Keycloak had no database in PostgreSQL: its volume has the accounts."""
+    docker = f"""#!/bin/sh
+echo "$*" >> "{tmp_path}/calls"
+case "$*" in
+    *"datname='keycloak'"*) echo 0 ;;
+    *"pg_dump"*" keycloak"*) exit 1 ;;
+    *) echo '1 rdb_bgsave_in_progress:0' ;;
+esac
+"""
+    proc = _backup_with(docker, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert "keycloak-data" in proc.stderr
+    assert "openhis_keycloak-data:" in (tmp_path / "calls").read_text()
+
+
 def test_what_the_hub_has_sent_is_copied_before_the_rest(hot_plan: str) -> None:
     """The other way round, the hub would skip a patient that the restored MPI does not have."""
     first_dump = min(hot_plan.index(tool) for tool in ("pg_dump ", "mysqldump "))
