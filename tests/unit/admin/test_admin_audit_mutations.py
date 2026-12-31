@@ -10,7 +10,6 @@ Side effects are neutralized:
   * routers.profiles._ENV_FILE is redirected to a tmp file and
     _regen_nginx is a no-op (profiles routes).
 """
-import sys
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,7 +18,7 @@ import pytest
 # ── Side-effect guards ───────────────────────────────────────────────────────
 
 @pytest.fixture
-def mutation_guards(client, monkeypatch, tmp_path, bus):
+def mutation_guards(client, monkeypatch, bus):
     """Stub external side effects so every mutation can run in unit mode."""
     import keycloak_client
     import provisioning
@@ -32,13 +31,6 @@ def mutation_guards(client, monkeypatch, tmp_path, bus):
     monkeypatch.setattr(keycloak_client, "get_user",
                         AsyncMock(return_value={"id": "kc-uuid-1", "username": "alice"}))
     monkeypatch.setattr(provisioning, "deprovision_user", AsyncMock(return_value=None))
-
-    profiles_mod = sys.modules["routers.profiles"]
-    env_file = str(tmp_path / "profiles.env")
-    with open(env_file, "w") as f:
-        f.write("OPENHIS_PROFILES=emr\n")
-    monkeypatch.setattr(profiles_mod, "_ENV_FILE", env_file)
-    monkeypatch.setattr(profiles_mod, "_regen_nginx", lambda active: None)
 
 
 def _register_probe_service(client, headers):
@@ -75,15 +67,6 @@ MUTATIONS = [
                  None, "user-roles-updated", id="identity-roles"),
     pytest.param("delete", "/api/identity/users/kc-uuid-1",
                  None, None, "user-disabled", id="identity-disable"),
-    pytest.param("post", "/api/profiles/enable",
-                 {"profiles": ["laboratory"]},
-                 None, "profiles-enabled", id="profiles-enable"),
-    pytest.param("post", "/api/profiles/disable",
-                 {"profiles": ["emr"]},
-                 None, "profiles-disabled", id="profiles-disable"),
-    pytest.param("put", "/api/config/maintenance_mode",
-                 {"value": "true"},
-                 None, "config-changed", id="config-set"),
     pytest.param("post", "/api/announcements",
                  {"title": "Maintenance", "body": "Sunday 02:00"},
                  None, "announcement-created", id="announcement-create"),

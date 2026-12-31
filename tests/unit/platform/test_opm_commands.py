@@ -1,5 +1,5 @@
 """
-The opm commands that talk to a running platform (T-19): status, config, upgrade.
+The opm commands that talk to a running platform (T-19): status, upgrade.
 
 `docker` is a script that writes down what it is asked. No container runs.
 """
@@ -57,23 +57,6 @@ def test_status_shows_the_containers_of_the_active_profiles(docker):
 def test_status_fails_when_docker_does(docker):
     docker.does("exit 1")
     assert _opm("status").exit_code == 1
-
-
-# ── config ────────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("args", [
-    ["list"], ["get", "radiology_sla_hours"], ["set", "radiology_sla_hours", "two words"],
-])
-def test_config_runs_in_the_container_of_the_admin_service(docker, args):
-    """It needs no token there: who can run a command in a container already has the server."""
-    assert _opm("config", *args).exit_code == 0
-    (call,) = docker.calls()
-    assert call.endswith(" ".join(["exec -T admin python config_cli.py", *args]))
-
-
-def test_config_fails_when_the_admin_service_does(docker):
-    docker.does("exit 1")
-    assert _opm("config", "list").exit_code == 1
 
 
 # ── upgrade ───────────────────────────────────────────────────────────────────
@@ -142,5 +125,4 @@ def test_a_docker_that_does_not_answer_ends_the_command(docker, monkeypatch):
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
     monkeypatch.setattr(subprocess, "run", hangs)
     assert _opm("status").exit_code == 2
-    assert _opm("config", "list").exit_code == 2
     assert nginx_gen.reload_nginx() is False

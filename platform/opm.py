@@ -679,38 +679,6 @@ def upgrade(profiles: tuple, timeout: int):
     click.echo("\n  Upgrade complete.\n")
 
 
-# ── opm config ───────────────────────────────────────────────────────────────
-
-@cli.group()
-def config():
-    """Read and change the settings of the admin dashboard."""
-
-
-def _config(*args: str) -> None:
-    sys.exit(_ask(_compose_cmd([]) + ["exec", "-T", "admin", "python", "config_cli.py", *args]))
-
-
-@config.command("set")
-@click.argument("key")
-@click.argument("value")
-def config_set(key: str, value: str):
-    """Set a value."""
-    _config("set", key, value)
-
-
-@config.command("get")
-@click.argument("key")
-def config_get(key: str):
-    """Show one value."""
-    _config("get", key)
-
-
-@config.command("list")
-def config_list():
-    """Show all values."""
-    _config("list")
-
-
 # ── opm nginx ─────────────────────────────────────────────────────────────────
 
 @cli.command()

@@ -7,6 +7,8 @@ RUN pip install --no-cache-dir -e /openhis_sdk
 COPY services/admin/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services/admin .
+# The description of each profile, for /api/platform/profiles
+COPY compose/profiles /compose/profiles
 RUN mkdir -p data static
 EXPOSE 8011
 HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
