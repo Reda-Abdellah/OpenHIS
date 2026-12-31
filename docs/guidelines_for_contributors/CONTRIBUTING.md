@@ -95,7 +95,7 @@ openhis/
 │   ├── analytics/
 │   ├── ai-controller/
 │   ├── patient-portal/
-│   └── _legacy/      # FROZEN — do not extend
+│   └── simulator/
 ├── pipelines/        # AI pipeline workers
 ├── infra/            # Third-party service configs (nginx, keycloak, orthanc…)
 ├── platform/         # OPM CLI (installable via pip)
@@ -116,14 +116,7 @@ Use the OPM scaffolding command:
 opm add-service my-service --profile analytics --port 8099
 ```
 
-This creates `services/my-service/` with:
-- `main.py` — FastAPI app with lifespan, health endpoint, SDK wired in
-- `routers/` — empty router scaffold
-- `Dockerfile`
-- `openhis.service.json` — service manifest
-- `tests/test_my_service.py`
-
-See [docs/explaining_the_project/adding-a-module.md](../explaining_the_project/adding-a-module.md) for the full contract.
+This creates `services/my-service/`, which already follows the service contract. See [docs/explaining_the_project/adding-a-module.md](../explaining_the_project/adding-a-module.md) for the full contract.
 
 ---
 
@@ -162,6 +155,18 @@ Before opening a PR, confirm:
 - [ ] `openhis.service.json` updated if ports, paths, or bus topics changed
 - [ ] CHANGELOG.md updated under `[Unreleased]`
 - [ ] No hardcoded passwords, tokens, or connection strings
+
+---
+
+## Lint
+
+CI refuses names that do not exist or are not used, dates without a time zone and `except:` without a
+type; nothing about style. The rules are in `ruff.toml`:
+
+```bash
+pip install ruff
+ruff check .          # --fix corrects most of them
+```
 
 ---
 

@@ -6,7 +6,6 @@ admin SPA. Redis is not available in unit mode (REDIS_URL is empty), so
 these tests only verify routing, schema, and the empty-config path. The
 real Redis-backed behaviour is exercised in integration tests.
 """
-import pytest
 
 
 class TestEventsRecent:

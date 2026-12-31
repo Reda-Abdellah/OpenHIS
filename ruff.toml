@@ -1,0 +1,10 @@
+# What CI refuses: names that do not exist or are not used, dates without a time zone,
+# `except:` without a type. Nothing about style.
+target-version = "py311"
+
+[lint]
+select = ["F", "DTZ", "E722"]
+
+[lint.per-file-ignores]
+# Files of Odoo, changed as little as possible.
+"infra/odoo/auth_oauth_*.py" = ["F401"]

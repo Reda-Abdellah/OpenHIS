@@ -56,7 +56,6 @@ libs/openhis_sdk/ Shared SDK — canonical auth, bus, logging, retry, metrics
 platform/         OPM CLI + profile/nginx/infra engines (pip-installable)
 services/         Native FastAPI services: admin mpi integration-hub hl7 ris
                   ai-controller analytics patient-portal simulator
-                  _legacy/ ⚠ FROZEN — do NOT extend
 infra/            Third-party configs (nginx, keycloak, orthanc, openelis, odoo…)
 pipelines/        AI pipeline workers (poc-ct, poc-xray)
 tests/            unit/ integration/ auth/ benchmarks/ e2e/ smoke/
@@ -74,7 +73,7 @@ including in this file.
 - **SDK only** for auth/logging/bus/retry/metrics: `from openhis_sdk.auth
   import require_token, require_roles` (or `JWTMiddleware`), `from
   openhis_sdk.logging import configure`, `from openhis_sdk.bus import
-  publish, BusConsumer`, `from openhis_sdk.retry import with_retry`.
+  publish_event, BusConsumer`, `from openhis_sdk.retry import with_retry`.
   **Never** create per-service `jwt_auth.py` / `log_config.py` with real
   logic — existing copies are re-export shims; CI rejects new ones.
 - **Adapter rule:** no service calls another system's API directly — all
@@ -140,8 +139,7 @@ service and silently breaking another.
    assertions). A blocking test is either a root cause to diagnose or an
    `xfail` with a `DEF-NNN` entry in the registry.
 5. Rebuild images after code changes before live validation: `docker
-   compose … build` **from the repo root** (build contexts use `${PWD}`)
-   — `up -d` alone never rebuilds. nginx follows recreated services by
+   compose … build` — `up -d` alone never rebuilds. nginx follows recreated services by
    itself (`resolve` in the upstreams).
 
 ## 6. Git & PR
@@ -188,8 +186,6 @@ service and silently breaking another.
 
 ## Notes
 
-- `services/_legacy/` (ehr, lis, pharmacy) is frozen — replaced by
-  OpenMRS/OpenELIS/Odoo; do not extend.
 - Clinical decision support is **out of scope** for this repository —
   it is an external module territory (platform boundary test above).
 - Known open defects (currently DEF-011: OpenMRS machine-token access

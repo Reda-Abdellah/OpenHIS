@@ -52,7 +52,7 @@ def fresh_db():
 
 
 def _seed(domain: str, data: dict, ts: str = None):
-    ts = ts or datetime.datetime.utcnow().isoformat(timespec='seconds')
+    ts = ts or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
     from database import get_db
     with get_db() as db:
         db.execute(

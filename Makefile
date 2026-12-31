@@ -20,7 +20,7 @@
         odoo-up odoo-logs odoo-verify odoo-clean \
         hub-up hub-logs hub-verify hub-clean \
         admin-up admin-logs mpi-up mpi-logs \
-        phase5-migrate health backup restore
+        health backup restore
 
 # ── Profile-aware compose command ─────────────────────────────────────────────
 # Read OPENHIS_PROFILES from .env (if not already in environment).
@@ -86,7 +86,7 @@ e2e:
 
 # Run tests for a single service, e.g.: make test-service SVC=ris
 test-service:
-	python -m pytest tests/$(SVC)/ -v
+	python -m pytest tests/unit/$(SVC)/ -v
 
 # Tail logs for all services (Ctrl-C to stop)
 logs:
@@ -244,11 +244,3 @@ backup:
 restore:
 	@test -n "$(BACKUP)" || { echo "usage: make restore BACKUP=backups/<timestamp> [ARGS=--yes|--dry-run]"; exit 2; }
 	bash scripts/restore.sh $(ARGS) $(BACKUP)
-
-# ── Data migration ────────────────────────────────────────────────────────────
-
-# Migrate data from legacy SQLite DBs to OpenMRS + OpenELIS.
-# Run this BEFORE bringing down old services.
-# The DB paths must be the host paths of the mounted volumes.
-phase5-migrate:
-	python scripts/migrate_to_openmrs.py

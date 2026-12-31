@@ -197,7 +197,7 @@ class TestAuth:
 class TestSessionManagement:
     def test_expired_session_rejected(self, client, auth_headers):
         from database import get_db
-        past = (datetime.datetime.utcnow() -
+        past = (datetime.datetime.now(datetime.timezone.utc) -
                 datetime.timedelta(hours=1)).isoformat(timespec='seconds')
         with get_db() as db:
             db.execute("UPDATE sessions SET expires_at=?", (past,))
@@ -216,7 +216,7 @@ class TestSessionManagement:
         from auth import create_session, purge_expired, validate_session
         from database import get_db
         token = create_session("P-001", "MRN-001", "Jane")
-        past  = (datetime.datetime.utcnow() -
+        past  = (datetime.datetime.now(datetime.timezone.utc) -
                  datetime.timedelta(hours=2)).isoformat(timespec='seconds')
         with get_db() as db:
             db.execute("UPDATE sessions SET expires_at=? WHERE id=?",

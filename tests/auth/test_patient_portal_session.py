@@ -7,7 +7,6 @@ session id that only the portal's own ``require_auth`` understands. The unit
 suite runs with DEV_MODE=true, where the JWT middleware is a no-op, so only
 this suite sees the two layers together, as in the analytics profile.
 """
-import httpx
 import pytest
 import respx
 from fastapi.routing import iter_route_contexts

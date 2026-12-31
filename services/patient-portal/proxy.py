@@ -1,7 +1,7 @@
 """
 Thin safe HTTP proxy to backend clinical services.
 """
-import logging, os
+import logging
 import httpx
 
 log     = logging.getLogger('portal.proxy')

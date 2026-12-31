@@ -7,7 +7,6 @@ Verifies the full flow without real Redis:
   3. Assert a PENDING job is created with correct source_type and event_source_id.
 """
 import asyncio
-import pytest
 from unittest.mock import patch
 
 

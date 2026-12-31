@@ -84,7 +84,6 @@ All services communicate over the **`openhis-net`** Docker bridge network. nginx
 OpenHIS/
 ├── compose/
 │   ├── base.yml               # Always-on services
-│   ├── docker-compose.yml     # Full-stack orchestrator (include: all profiles)
 │   └── profiles/
 │       ├── emr.yml            # OpenMRS O3
 │       ├── laboratory.yml     # OpenELIS Global 2
@@ -101,11 +100,6 @@ OpenHIS/
 │   ├── ris/                   #   Radiology Information System
 │   ├── ai-controller/         #   AI pipeline orchestrator
 │   └── simulator/             #   DICOM modality simulator
-├── services-legacy/           # Archived (not started by default)
-│   ├── ehr/                   #   Legacy EHR (replaced by OpenMRS)
-│   ├── lis/                   #   Legacy LIS (replaced by OpenELIS)
-│   ├── pharmacy/              #   Legacy pharmacy (replaced by Odoo)
-│   └── fhir-bridge/          #   Legacy event router (replaced by Redis bus)
 ├── platform/
 │   ├── opm.py                 # OPM CLI (platform manager)
 │   ├── profile_engine.py      # Profile metadata reader

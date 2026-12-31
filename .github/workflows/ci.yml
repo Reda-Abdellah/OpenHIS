@@ -11,10 +11,13 @@ jobs:
   # Fails if any service contains a full copy of jwt_auth or log_config
   # instead of the thin re-export from openhis_sdk.
   sdk-lint:
-    name: SDK Drift Guard
+    name: Lint and SDK Drift Guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Lint (rules in ruff.toml)
+        run: pipx run ruff==0.17.8 check --output-format github .
 
       - name: Check no full jwt_auth copies outside libs/
         run: |
@@ -38,7 +41,7 @@ jobs:
         # Catches re-implementations that don't define JWTMiddleware
         # (e.g. dependency-only modules doing their own JWKS decode).
         run: |
-          found=$(grep -rlE "jwt\.decode|_get_jwks" services/ --include='*.py' 2>/dev/null | grep -v '_legacy' || true)
+          found=$(grep -rlE "jwt\.decode|_get_jwks" services/ --include='*.py' 2>/dev/null || true)
           if [ -n "$found" ]; then
             echo "ERROR: Inline JWT validation logic found outside libs/:"
             echo "$found"
