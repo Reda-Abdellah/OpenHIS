@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 import respx
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -308,9 +308,9 @@ UNGATED_ALLOWLIST = {
 
 
 def test_every_route_is_role_gated_except_health_and_static(ai_client):
-    ungated = []
-    for route in ai_client.app.routes:
-        if not isinstance(route, APIRoute):
+    gated_routes, ungated = 0, []
+    for route in iter_route_contexts(ai_client.app.routes):
+        if not isinstance(route.original_route, APIRoute):
             continue  # static mount, websockets, etc.
         if route.path in UNGATED_ALLOWLIST:
             continue
@@ -318,6 +318,8 @@ def test_every_route_is_role_gated_except_health_and_static(ai_client):
             getattr(dep.call, "__qualname__", "").startswith("require_roles")
             for dep in route.dependant.dependencies
         )
+        gated_routes += gated
         if not gated:
             ungated.append(f"{sorted(route.methods)} {route.path}")
+    assert gated_routes > 15
     assert not ungated, f"Routes missing a require_roles gate: {ungated}"

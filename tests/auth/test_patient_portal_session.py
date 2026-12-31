@@ -10,6 +10,7 @@ this suite sees the two layers together, as in the analytics profile.
 import httpx
 import pytest
 import respx
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 import harness
@@ -70,7 +71,7 @@ def upstreams():
 
 def _routes(app):
     """(method, path) of every HTTP route; the catch-all stands for itself."""
-    for route in app.routes:
+    for route in iter_route_contexts(app.routes):
         if route.path == "/static":
             yield "GET", "/static/index.html"
             continue

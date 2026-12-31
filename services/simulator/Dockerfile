@@ -12,10 +12,10 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY libs/openhis_sdk /openhis_sdk
-RUN pip install --no-cache-dir -e /openhis_sdk
+RUN pip install --no-cache-dir -c /openhis_sdk/constraints.txt -e /openhis_sdk
 
 COPY services/simulator/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -c /openhis_sdk/constraints.txt -r requirements.txt
 
 COPY services/simulator/ .
 

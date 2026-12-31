@@ -30,6 +30,7 @@ import time
 from typing import Optional
 
 import httpx
+import jwt
 from fastapi import Depends, Header, HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -89,22 +90,17 @@ async def _get_jwks() -> dict:
 
 async def validate_token(token: str) -> dict:
     """Validate a JWT against the Keycloak JWKS endpoint. Returns decoded claims."""
-    try:
-        from jose import jwt as jose_jwt
-    except ImportError:
-        log.error("python-jose not installed; cannot validate JWT")
-        return {}
-
     jwks = await _get_jwks()
     if not jwks:
         raise ValueError("Identity provider unavailable")
 
-    return jose_jwt.decode(
-        token,
-        jwks,
-        algorithms=["RS256"],
-        audience=KEYCLOAK_AUDIENCE,
-        options={"verify_exp": True},
+    kid = jwt.get_unverified_header(token).get("kid")
+    key = next((k for k in jwt.PyJWKSet.from_dict(jwks).keys if k.key_id == kid), None)
+    if key is None:
+        raise ValueError("signed by an unknown key")
+    return jwt.decode(
+        token, key, algorithms=["RS256"], audience=KEYCLOAK_AUDIENCE,
+        options={"require": ["exp", "aud"]},
     )
 
 

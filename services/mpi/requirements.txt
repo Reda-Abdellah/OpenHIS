@@ -1,8 +1,7 @@
-fastapi==0.110.0
-uvicorn[standard]==0.27.1
-httpx==0.27.0
-redis[asyncio]==5.0.7
-jellyfish>=1.0
-psycopg2-binary>=2.9
-python-jose[cryptography]>=3.3
-python-json-logger>=2.0
+fastapi
+uvicorn[standard]
+httpx
+redis
+jellyfish
+psycopg2-binary
+python-json-logger
