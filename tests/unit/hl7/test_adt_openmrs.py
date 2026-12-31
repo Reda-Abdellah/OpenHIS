@@ -157,8 +157,9 @@ class TestUpdate:
         assert "|AR|" in ack and "another patient" in ack
         assert omrs.writes == []
 
-    def test_who_was_unknown_is_identified(self, omrs):
-        omrs.add_patient("MRN1")["name"][0] |= {"family": "UNKNOWN", "given": ["UNKNOWN"]}
+    @pytest.mark.parametrize("name", ["UNKNOWN", "INCONNU"])
+    def test_who_was_unknown_is_identified(self, omrs, name):
+        omrs.add_patient("MRN1")["name"][0] |= {"family": name, "given": [name]}
         assert "|AA|" in send(adt("A08", "PID|1||MRN1||DIALLO^Awa||19620411|F"))[0]
 
     def test_empty_fields_change_nothing(self, omrs):
