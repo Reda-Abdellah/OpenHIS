@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Optional
 
 import click
-import requests
 import yaml
 
 #: Single source of truth for the package version — pyproject.toml reads it
@@ -32,7 +31,6 @@ REPO_ROOT = Path(__file__).parent.parent
 COMPOSE_DIR = REPO_ROOT / "compose"
 ENV_FILE = REPO_ROOT / ".env"
 SSL_DIR = REPO_ROOT / "infra" / "ssl"
-ADMIN_URL = os.environ.get("ADMIN_URL", "http://localhost/admin")
 
 sys.path.insert(0, str(Path(__file__).parent))
 from profile_engine import (
@@ -123,10 +121,19 @@ def _compose_cmd(profiles: list[str]) -> list[str]:
     return cmd
 
 
-def _run(cmd: list[str], **kwargs) -> int:
+def _run(cmd: list[str]) -> int:
+    """Show and run a command that may be long, such as a download: the operator decides when to stop it."""
     click.echo(f"  $ {' '.join(cmd)}")
-    result = subprocess.run(cmd, cwd=str(REPO_ROOT), **kwargs)
-    return result.returncode
+    return subprocess.run(cmd, cwd=str(REPO_ROOT), timeout=None).returncode
+
+
+def _ask(cmd: list[str], timeout: int = 60) -> int:
+    """Run a command that answers at once; exits 2 if it does not."""
+    try:
+        return subprocess.run(cmd, cwd=str(REPO_ROOT), timeout=timeout).returncode
+    except subprocess.TimeoutExpired:
+        click.echo(f"  ERROR: Docker did not answer within {timeout} s.", err=True)
+        sys.exit(2)
 
 
 def _checked_public_url(value: Optional[str]) -> str:
@@ -159,32 +166,20 @@ def _prepare_certificate(url: str, ssl_dir: Path) -> None:
             is_ip = host.replace(".", "").isdigit()
             check = subprocess.run(
                 ["openssl", "x509", "-noout", "-checkip" if is_ip else "-checkhost", host, "-in", str(crt)],
-                capture_output=True, text=True)
+                capture_output=True, text=True, timeout=30)
             if "does match" not in check.stdout:
                 click.echo(f"  WARNING: {crt} is not a certificate for {host}: browsers will "
                            f"complain.\n  Replace it, or run: bash scripts/gen_dev_certs.sh {host}")
             return
         subprocess.run(["bash", str(script), host], check=True, capture_output=True, text=True,
-                       env={**os.environ, "SSL_DIR": str(ssl_dir)})
-    except (OSError, subprocess.CalledProcessError) as exc:
+                       timeout=60, env={**os.environ, "SSL_DIR": str(ssl_dir)})
+    except (OSError, subprocess.SubprocessError) as exc:
         click.echo(f"\n  ERROR: no certificate for {host}: {getattr(exc, 'stderr', '') or exc}\n"
                    f"  Put yours in {ssl_dir} (tls.crt and tls.key), then run this command again.",
                    err=True)
         sys.exit(1)
     click.echo(f"  Generated a self-signed certificate in {ssl_dir}. Browsers will warn about it:\n"
                "  replace tls.crt and tls.key with the site's own certificate when you have one.")
-
-
-def _notify_registry(profiles: list[str]) -> None:
-    """Tell admin service which profiles are active (best-effort)."""
-    try:
-        requests.post(
-            f"{ADMIN_URL}/api/registry/sync",
-            json={"active_profiles": profiles},
-            timeout=3,
-        )
-    except Exception:
-        pass  # Admin may not be running yet; silent failure is fine
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -539,10 +534,9 @@ def enable(profiles: tuple, no_start: bool):
             click.echo(f"  docker compose exited with code {rc}", err=True)
             sys.exit(rc)
 
-        reload_nginx()
-        click.echo("  nginx reloaded")
+        if reload_nginx():
+            click.echo("  nginx reloaded")
 
-    _notify_registry(new_active)
     click.echo(f"\n  Enabled: {', '.join(to_add)}\n")
 
 
@@ -589,7 +583,6 @@ def disable(profiles: tuple, remove_volumes: bool):
     nginx_render(new_active, public_url=address)
     reload_nginx()
 
-    _notify_registry(new_active)
     click.echo(f"\n  Disabled: {', '.join(to_remove)}\n")
 
 
@@ -628,85 +621,61 @@ def down():
 
 @cli.command()
 def status():
-    """Show active profiles and live service health."""
+    """Show active profiles and the state of their containers."""
     active = _active_profiles()
     ram = estimate_ram_mb(active)
 
     click.echo(f"\n  Active profiles: {', '.join(active) if active else '(none)'}")
     click.echo(f"  RAM estimate:    {ram} MB\n")
 
-    # Try admin registry API
-    try:
-        resp = requests.get(f"{ADMIN_URL}/api/registry", timeout=4)
-        if resp.ok:
-            services = resp.json()
-            _print_service_table(services)
-            return
-    except Exception:
-        pass
-
-    # Fallback: docker ps
-    click.echo("  (Admin service unreachable — falling back to docker ps)\n")
-    subprocess.run(
-        ["docker", "ps", "--format", "table {{.Names}}\t{{.Status}}\t{{.Ports}}"],
-        cwd=str(REPO_ROOT),
-    )
-
-
-def _print_service_table(services: list) -> None:
-    col = [30, 12, 10, 20]
-    header = f"  {'Service':<{col[0]}} {'Profile':<{col[1]}} {'Status':<{col[2]}} {'Last seen':<{col[3]}}"
-    sep = "  " + "-" * (sum(col) + 3 * len(col))
-    click.echo(header)
-    click.echo(sep)
-    for s in sorted(services, key=lambda x: (x.get("profile", ""), x.get("name", ""))):
-        status_color = "green" if s.get("status") == "healthy" else "red"
-        click.echo(
-            f"  {s.get('name',''):<{col[0]}} "
-            f"{s.get('profile',''):<{col[1]}} "
-            + click.style(f"{s.get('status','unknown'):<{col[2]}}", fg=status_color)
-            + f" {s.get('last_seen', '')[:19]:<{col[3]}}"
-        )
-    click.echo()
+    sys.exit(_ask(_compose_cmd(active) + ["ps", "-a", "--format", "table {{.Service}}\t{{.Status}}"]))
 
 
 # ── opm upgrade ──────────────────────────────────────────────────────────────
 
 @cli.command()
 @click.argument("profiles", nargs=-1)
-def upgrade(profiles: tuple):
+@click.option("--timeout", default=1800, show_default=True,
+              help="Longest wait for one service, in seconds. Its health check may give up before.")
+def upgrade(profiles: tuple, timeout: int):
     """
-    Pull latest images and restart services one at a time.
+    Pull or build the images of active profiles, and restart services one at a time.
 
     Waits for each service to pass its healthcheck before moving to the next.
     Stateful apps (OpenMRS, OpenELIS, Odoo) can take several minutes.
+    For the services that are always on, use `make up-build`.
     """
     active = _active_profiles()
-    target = list(profiles) if profiles else active
+    unknown = [p for p in profiles if p not in active]
+    if unknown:
+        click.echo(f"  Not an active profile: {', '.join(unknown)}. Active: {', '.join(active)}.\n"
+                   "  For the services that are always on, use `make up-build`.", err=True)
+        sys.exit(1)
 
-    for p in target:
-        profile_file = COMPOSE_DIR / "profiles" / f"{p}.yml"
-        if not profile_file.exists():
-            click.echo(f"  Skipping unknown profile: {p}")
-            continue
+    failed: list[str] = []
+    for p in profiles or active:
+        with open(COMPOSE_DIR / "profiles" / f"{p}.yml") as f:
+            services = (yaml.safe_load(f) or {}).get("services", {})
 
-        with open(profile_file) as f:
-            doc = yaml.safe_load(f) or {}
-        svc_names = list(doc.get("services", {}).keys())
-
-        click.echo(f"\n  Upgrading profile '{p}' ({len(svc_names)} services)...")
+        click.echo(f"\n  Upgrading profile '{p}' ({len(services)} services)...")
         cmd = _compose_cmd(active)
 
-        for svc in svc_names:
+        for svc, settings in services.items():
             click.echo(f"    Pulling {svc}...")
             _run(cmd + ["pull", svc])
             click.echo(f"    Restarting {svc}...")
-            rc = _run(cmd + ["up", "-d", "--no-deps", svc])
-            if rc != 0:
-                click.echo(f"    ERROR: {svc} failed to start (exit {rc})", err=True)
+            start = ["up", "-d", "--no-deps", "--build"]
+            if settings.get("restart") != "no":  # a task that ends is never "healthy"
+                start += ["--wait", "--wait-timeout", str(timeout)]
+            if _run(cmd + start + [svc]) != 0:
+                click.echo(f"    ERROR: {svc} did not start, or is not healthy", err=True)
+                failed.append(svc)
                 if not click.confirm("    Continue with remaining services?"):
                     sys.exit(1)
 
+    if failed:
+        click.echo(f"\n  Upgrade done, except: {', '.join(failed)}\n", err=True)
+        sys.exit(1)
     click.echo("\n  Upgrade complete.\n")
 
 
@@ -714,53 +683,32 @@ def upgrade(profiles: tuple):
 
 @cli.group()
 def config():
-    """Manage platform configuration via the admin API."""
+    """Read and change the settings of the admin dashboard."""
+
+
+def _config(*args: str) -> None:
+    sys.exit(_ask(_compose_cmd([]) + ["exec", "-T", "admin", "python", "config_cli.py", *args]))
 
 
 @config.command("set")
-@click.argument("service")
 @click.argument("key")
 @click.argument("value")
-def config_set(service: str, key: str, value: str):
-    """Set a config value via the admin service API."""
-    url = f"{ADMIN_URL}/api/config/{key}"
-    try:
-        resp = requests.put(url, json={"value": value, "service": service}, timeout=5)
-        resp.raise_for_status()
-        click.echo(f"  Set {service}.{key} = {value}")
-    except requests.RequestException as e:
-        click.echo(f"  Failed to set config: {e}", err=True)
-        sys.exit(1)
+def config_set(key: str, value: str):
+    """Set a value."""
+    _config("set", key, value)
 
 
 @config.command("get")
 @click.argument("key")
 def config_get(key: str):
-    """Get a config value from the admin service API."""
-    url = f"{ADMIN_URL}/api/config/{key}"
-    try:
-        resp = requests.get(url, timeout=5)
-        resp.raise_for_status()
-        data = resp.json()
-        click.echo(f"  {key} = {data.get('value', data)}")
-    except requests.RequestException as e:
-        click.echo(f"  Failed to get config: {e}", err=True)
-        sys.exit(1)
+    """Show one value."""
+    _config("get", key)
 
 
 @config.command("list")
 def config_list():
-    """List all config values from the admin service API."""
-    url = f"{ADMIN_URL}/api/config"
-    try:
-        resp = requests.get(url, timeout=5)
-        resp.raise_for_status()
-        items = resp.json()
-        for item in items:
-            click.echo(f"  {item.get('key')} = {item.get('value')}")
-    except requests.RequestException as e:
-        click.echo(f"  Failed to list config: {e}", err=True)
-        sys.exit(1)
+    """Show all values."""
+    _config("list")
 
 
 # ── opm nginx ─────────────────────────────────────────────────────────────────

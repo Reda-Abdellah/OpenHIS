@@ -7,6 +7,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Changed
+- `opm config set` no longer takes a service name, which was ignored: `opm config set KEY VALUE`
+
+### Fixed
+- T-19: `opm status`, `opm config` and `opm upgrade` do what they say. The first two always got a 401 from the admin service. `opm upgrade` went on without a look at the health of each service, and started the old images of the services of this repository
+- `opm` no longer waits without end for a Docker that does not answer
+
 ---
 
 ## [0.7.0-alpha] — 2026-12-27

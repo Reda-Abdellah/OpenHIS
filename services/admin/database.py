@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_user   ON audit_log(admin_user, created_at)
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action);
 
 -- Service Registry: tracks active services and their health state.
--- Populated by OPM CLI on enable/disable; self-seeded for base services at startup.
+-- Seeded with the base services at startup; others register with POST /api/registry.
 CREATE TABLE IF NOT EXISTS service_registry (
     name          TEXT PRIMARY KEY,
     profile       TEXT    NOT NULL DEFAULT 'base',

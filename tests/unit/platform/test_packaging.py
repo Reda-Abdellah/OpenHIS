@@ -53,8 +53,7 @@ def test_console_script_points_at_real_callable():
 def test_dependencies_match_actual_imports():
     deps = _load_pyproject()["project"]["dependencies"]
     names = {re.split(r"[<>=!~\[; ]", d, 1)[0].lower() for d in deps}
-    assert {"click", "pyyaml", "jinja2", "requests"} <= names
-    assert "rich" not in names, "rich is not imported anywhere in platform/"
+    assert names == {"click", "pyyaml", "jinja2"}
 
 
 def test_required_metadata_present():

@@ -95,13 +95,18 @@ def render(active_profiles: list[str], output: Optional[Path] = None,
 
 def reload_nginx() -> bool:
     """Send nginx -s reload inside the running container. Returns True on success."""
-    result = subprocess.run(
-        ["docker", "compose", "-f", "compose/base.yml",
-         "exec", "-T", "nginx", "nginx", "-s", "reload"],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "-f", "compose/base.yml",
+             "exec", "-T", "nginx", "nginx", "-s", "reload"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        print("[nginx_gen] reload failed: no answer within 10 s", file=sys.stderr)
+        return False
     if result.returncode != 0:
         print(f"[nginx_gen] reload failed: {result.stderr.strip()}", file=sys.stderr)
         return False

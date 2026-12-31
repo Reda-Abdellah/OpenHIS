@@ -23,9 +23,9 @@ opm --version            # print the CLI version
 opm init                 # first-run wizard: profiles, secrets, .env, infra render
 opm enable emr laboratory
 opm disable erp
-opm status               # active profiles + live service health
+opm status               # active profiles + state of their containers
 opm up / opm down        # start / stop the active stack
-opm upgrade emr          # rolling upgrade, one service at a time
+opm upgrade emr          # rolling upgrade: each service must be healthy before the next
 opm nginx --reload       # regenerate nginx.conf from active profiles
 opm add-service my-svc --port 8020 --profile analytics
 ```
