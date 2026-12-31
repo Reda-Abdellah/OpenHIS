@@ -41,12 +41,12 @@ cd openhis
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 
-# 3. Install the shared SDK and OPM in editable mode
-pip install -e libs/openhis_sdk/
-pip install -e platform/
+# 3. Install the shared SDK and OPM in editable mode, and the test tools
+export PIP_CONSTRAINT=$PWD/libs/openhis_sdk/constraints.txt     # the versions, see below
+pip install -e 'libs/openhis_sdk[dev]' -e platform
 
-# 4. Install all service dev dependencies
-pip install -r requirements-dev.txt
+# 4. Install the libraries of the services
+for f in services/*/requirements.txt; do pip install -r "$f"; done
 
 # 5. Choose the profiles and write .env, with generated passwords
 opm init
@@ -54,6 +54,15 @@ opm init
 # 6. Start the stack
 make up
 ```
+
+### Versions of the Python libraries
+
+The `requirements.txt` of a service only names what it uses.
+[`libs/openhis_sdk/constraints.txt`](../../libs/openhis_sdk/constraints.txt) has the exact version
+of every library, for all the images, the tests and CI: two builds of the same commit get the same
+code. After a change in a `requirements.txt`, or to update everything (add `--upgrade`), run the
+command at the top of that file ([uv](https://docs.astral.sh/uv/) is needed), then the tests.
+Each Monday, the workflow `Known vulnerabilities` looks for these versions in the public lists.
 
 ### Running Tests
 

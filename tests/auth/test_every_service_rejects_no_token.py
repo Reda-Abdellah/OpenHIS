@@ -19,6 +19,7 @@ checks, so regressions are caught here automatically.
 import re
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 import harness
@@ -163,11 +164,13 @@ _ANY_ACCOUNT = {
 @pytest.mark.parametrize("roles", [[], ["patient"]], ids=["no-role", "patient"])
 def test_an_account_that_is_not_staff_reaches_no_staff_route(service, roles):
     spec, client = service
-    reached = set()
-    for route in client.app.routes:
-        for method in (getattr(route, "methods", None) or set()) - {"HEAD", "OPTIONS"}:
+    called, reached = 0, set()
+    for route in iter_route_contexts(client.app.routes):
+        for method in (route.methods or set()) - {"HEAD", "OPTIONS"}:
+            called += 1
             answer = client.request(method, re.sub(r"\{[^}]+\}", "1", route.path), json={},
                                     headers=harness.auth_header(roles))
             if answer.status_code not in (401, 403):
                 reached.add(f"{method} {route.path}")
+    assert called > len(_PUBLIC) + 2, "the routes of the service are not in the list"
     assert reached - _PUBLIC - _ANY_ACCOUNT.get(spec.service_dir, set()) == set()
