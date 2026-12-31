@@ -26,10 +26,11 @@ def upstream():
             "openmrs": mock.route(host="openmrs-test").respond(json=EMPTY),
             "lab":     mock.get(f"{HUB}/lab-reports").respond(json={"reports": [], "pending": 0}),
             "imaging": mock.get(f"{HUB}/imaging").respond(json=[]),
+            "book":    mock.get(f"{HUB}/appointments").respond(json=[]),
         }
 
 
-LISTS = [("appointments", "openmrs"), ("diagnoses", "openmrs"),
+LISTS = [("appointments", "book"), ("diagnoses", "openmrs"),
          ("allergies", "openmrs"), ("results", "lab"), ("imaging", "imaging")]
 
 
@@ -62,7 +63,7 @@ def test_summary_marks_only_the_source_that_failed(client, auth_headers, upstrea
     assert summary() == (0, 0)
     upstream["lab"].mock(**FAILURES["unreachable"])
     assert summary() == (0, None)
-    upstream["openmrs"].mock(**FAILURES["500"])
+    upstream["book"].mock(**FAILURES["500"])
     assert summary() == (None, None)
 
 
@@ -72,7 +73,7 @@ def test_summary_marks_only_the_source_that_failed(client, auth_headers, upstrea
     409,    # the hub is not certain who the patient is
     503,    # laboratory or RIS down
 ])
-@pytest.mark.parametrize("path, source", [("results", "lab"), ("imaging", "imaging")])
+@pytest.mark.parametrize("path, source", [("results", "lab"), ("imaging", "imaging"), ("appointments", "book")])
 def test_refusal_of_the_hub_is_a_failure(client, auth_headers, upstream, path, source, status):
     upstream[source].respond(status, json={"detail": "internal reason"})
     r = client.get(f"/api/me/{path}", headers=auth_headers)

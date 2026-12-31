@@ -337,6 +337,24 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert report_with(8.4)["status"] == "amended"
         received_by_hl7(("7.9", "F"), ("8.4", "C"))
 
+    def test_s2_8_an_order_stopped_in_openmrs(
+            self, hub_api, place_openmrs_order, openelis_store):
+        """DEF-108: taken back while OpenELIS has not read it, else the hub says that it could not."""
+        order = place_openmrs_order(self.HAEMOGLOBIN)
+        wait_for_audit(hub_api, order, resource_type="ServiceRequest", direction="omrs→oe", status="ok")
+        place_openmrs_order(self.HAEMOGLOBIN, action="DISCONTINUE", previousOrder=order)
+
+        deadline, said = time.monotonic() + 90, set()
+        while not (said := {e["event_type"] for e in hub_api.get(
+                "/audit", params={"limit": 200}).json()["events"] if e["resource_id"] == order}
+                & {"order_stopped", "order_not_stopped"}):
+            assert time.monotonic() < deadline, "the hub says nothing about the stopped order"
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(3)
+        task = httpx.get(f"{openelis_store}/Task/{order}", timeout=15,
+                         headers={"Cache-Control": "no-cache"}).json()
+        assert said == ({"order_stopped"} if task["status"] == "cancelled" else {"order_not_stopped"})
+
     def _in_openmrs(self, patient: dict, rtype: str) -> list[dict]:
         r = httpx.get(f"{PORTAL}/openmrs/ws/fhir2/R4/{rtype}", timeout=30,
                       params={"patient": patient["uuid"]}, headers=patient["headers"])

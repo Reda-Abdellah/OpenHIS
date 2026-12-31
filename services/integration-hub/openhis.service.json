@@ -10,6 +10,7 @@
       "patient.registered",
       "lab_order.routed",
       "imaging_order.routed",
+      "imaging_order.stopped",
       "lab_result.ready",
       "odoo.patient.synced",
       "observation.synced",

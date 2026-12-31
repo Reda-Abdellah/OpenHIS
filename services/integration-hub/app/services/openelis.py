@@ -251,6 +251,25 @@ async def put_service_request(sr: dict, patient: dict, prescriber: Optional[dict
     return oid
 
 
+async def withdraw_order(oid: str) -> bool:
+    """Take back an order before OpenELIS imports it. False when it already has:
+    OpenELIS reads each Task once."""
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Task/{oid}", headers=_FRESH)
+        if r.status_code == 404:
+            return True
+        r.raise_for_status()
+        task = r.json()
+        if task["status"] in ("cancelled", "rejected"):
+            return True
+        if task["status"] != "requested":
+            return False
+        r = await c.put(f"{_STORE}/Task/{oid}", json={**task, "status": "cancelled"},
+                        headers={**_HDR, "If-Match": f'W/"{task["meta"]["versionId"]}"'})
+        r.raise_for_status()
+        return True
+
+
 async def get_rejected_orders(count: int = 50) -> list[str]:
     """OpenMRS ids of the latest orders that OpenELIS rejected."""
     async with httpx.AsyncClient(timeout=15) as c:

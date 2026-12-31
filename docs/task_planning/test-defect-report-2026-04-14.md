@@ -1615,7 +1615,7 @@ which orders were missed. Creatinine is one of them.
 **Limits:**
 - OpenELIS also rejects an order for a patient without a birth date, or whose sex is not male or
   female.
-- An order stopped in OpenMRS after it was sent stays in OpenELIS, which has no way to cancel it.
+- An order stopped in OpenMRS after it was sent stays in OpenELIS, which has no way to cancel it. See DEF-108.
 - Orders sent before this version are not sent again: enter them by hand.
 
 **Existing sites:** `make up` recreates OpenELIS; allow a few minutes.
@@ -2519,6 +2519,86 @@ not an image. No file has the type `report`: that of a DICOM report is `structur
 **Fix:** the job stays `COMPLETED`, and the file can be saved from its page. `report` means the DICOM report, `all`
 means every image.
 **Tests:** `test_a_failure_of_the_pacs_does_not_hold_the_result_back`.
+
+---
+
+### DEF-108 — An exam stopped in OpenMRS is still to be done in the RIS  *(FIXED 2026-12-31)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `services/ris/bus_consumer.py`; since DEF-051 and DEF-052
+**Symptom:** a clinician stops an imaging order in OpenMRS, and the exam stays in the worklist of the RIS. When they
+change an order, to make it urgent for example, the exam is there twice. The laboratory has the same two problems.
+**Root cause:** OpenMRS never changes an order: it ends it and records another one, which `replaces` it. The hub
+sent the new active ones, and did not look at what they replace.
+**Fix:**
+- Imaging: the hub publishes `imaging_order.stopped`, and the RIS marks the order `CANCELLED`. It stays as it is when
+  the exam is done or has a report.
+- Laboratory: OpenELIS reads the new orders every two minutes. Before that, the hub takes the order back. After, it
+  cannot: OpenELIS takes no cancellation. The audit log of the hub has an `order_not_stopped` row, with the test.
+**Limits:**
+- After `order_not_stopped`, someone must tell the laboratory. The hub has no way to show it in OpenELIS.
+- An order that is deleted in OpenMRS, and not stopped, is not announced: OpenMRS no longer gives it.
+- Orders stopped before this version stay in the worklist: cancel them in the RIS.
+**Tests:** `test_order_routing.py` (from `test_the_ris_is_told_that_an_exam_is_stopped`), `test_bus_consumer.py` of the
+RIS; e2e S2.8 and S3.14.
+
+---
+
+### DEF-109 — The RIS does not show the hospital number, and the times are in UTC  *(FIXED 2026-12-31)*
+
+**Affected:** `services/ris/static/index.html`, `services/ris/routers/reports.py`; the times in the pages of 7 services
+**Symptom:**
+- The number of the patient was in no list of the RIS, nor in the report window, nor on the printed report: two
+  patients of the same name could not be told apart.
+- The report window showed every order as `PENDING`, done or cancelled ones too.
+- "Sync from Orthanc" always failed.
+- The pages showed the times in UTC without saying so. A printed report had its own time in local time, and the time
+  of its signature in UTC.
+**Root cause:** the page read fields, and called a route, that the API does not have.
+**Fix:** the number, the birth date and the sex are beside the name, on the printed report too. Every page shows the
+times in the time zone of the computer. The header of an addendum has its time, and says UTC: it is part of the text
+that OpenMRS keeps. The button is gone: the patients come with the orders of OpenMRS.
+**Limit:** without the `emr` profile, a patient can only be added to the RIS through its API (`POST /ris/api/patients`).
+**Tests:** `tests/unit/ris/test_page.py` runs the page with the answers of the API;
+`tests/unit/platform/test_page_times.py`.
+
+---
+
+### DEF-110 — The patient portal says things that are not true  *(FIXED 2026-12-31)*
+
+**Affected:** `services/patient-portal/`, `services/integration-hub/app/routers/context.py`
+**Symptom:**
+- A patient asks for an appointment and reads "we'll be in touch shortly". The request stays in the database of the
+  portal: no page and no route shows it to the staff.
+- "Upcoming Appointments" always says "could not load": OpenMRS refuses the filter `status=planned`. "My Appointments"
+  lists the records of past visits, not appointments.
+- "Outstanding Balance $0.00", and "No billing records found", for everybody: nothing reads the bills.
+**Fix:** the appointments come from the appointment book of OpenMRS, through the hub (`GET
+/api/context/patients/{id}/appointments`, one audit row for each read), without the comments of the staff. The form
+of the requests and everything about bills are gone. The page says to call the hospital.
+**On an existing site:** the requests already sent are kept. The [upgrade guide](../upgrading-to-0.8.md) says how to
+read them: these patients are waiting for a call.
+**Tests:** `test_patient_context.py`, `test_main.py` and `test_upstream_failures.py` of the portal; e2e S9.9.
+
+### DEF-111 — A patient corrected in OpenMRS keeps the old name everywhere else  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `services/integration-hub/app/services/{openelis,odoo}.py`,
+`services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
+**Symptom:** a name, a birth date or a sex changed in OpenMRS stays as it was in the MPI, OpenELIS, Odoo and the RIS.
+Seen on a trial installation with a patient admitted under a provisional name and identified later.
+**Cause:** the hub sends each patient once, and every receiver leaves a record that it already has as it is: OpenELIS
+because an update erases what only the laboratory knows, the MPI because it only fills the empty fields.
+**To know for the fix:** OpenMRS does not change `lastUpdated` when only the name changes, so a search by date does not
+find these patients.
+**Until then:** results come back to the right patient: they follow the identifiers, not the name. Correct the name in
+OpenELIS and Odoo too. The MPI and the RIS have no page for it, only `PATCH /api/patients/{id}`.
+
+### DEF-112 — The patients of an OpenMRS that is already in use are not all sent  *(OPEN)*
+
+**Affected:** `services/integration-hub/app/services/openmrs.py` (`get_recent_patients`)
+**Symptom:** the hub reads the 100 patients changed last. When it is connected to an OpenMRS that has more, or when
+more than 100 change while it is stopped, the others are not in the MPI nor in Odoo until someone changes their record.
+A laboratory or imaging order still works for them: the hub sends the patient with it.
+**Until then:** nothing to do on a site that began with OpenHIS and whose hub was never stopped for long.
 
 ---
 

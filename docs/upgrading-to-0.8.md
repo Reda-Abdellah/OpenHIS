@@ -65,6 +65,15 @@ Run every command in the folder of the platform, with its Python environment act
 
 ## What changes for you
 
+- **Appointment requests of the patient portal** (`analytics` profile). Until 0.7, patients could send one, and no
+  page showed it to the staff (DEF-110). The form is gone. **Read those already sent, and call these patients:**
+
+  ```bash
+  docker compose -f compose/base.yml -f compose/profiles/analytics.yml exec patient-portal \
+    python -c "import sqlite3; [print(*r, sep=' | ') for r in sqlite3.connect('/data/portal.db').execute('SELECT created_at, patient_mrn, department, preferred_date, reason FROM appointment_requests')]"
+  ```
+
+- **Exams stopped in OpenMRS before the upgrade** are still in the worklist of the RIS (DEF-108): cancel them there.
 - **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them
   (*Inventory → Products*).
 - **Ports 8069 (Odoo) and 8082 (OpenELIS)** answer to the server only. A program on another computer that uses
