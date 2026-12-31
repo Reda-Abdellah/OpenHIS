@@ -2579,26 +2579,57 @@ of the requests and everything about bills are gone. The page says to call the h
 read them: these patients are waiting for a call.
 **Tests:** `test_patient_context.py`, `test_main.py` and `test_upstream_failures.py` of the portal; e2e S9.9.
 
-### DEF-111 — A patient corrected in OpenMRS keeps the old name everywhere else  *(OPEN)*
+### DEF-111 — A patient corrected in OpenMRS keeps the old name everywhere else  *(FIXED 2026-12-31)*
 
 **Affected:** `services/integration-hub/app/worker.py`, `services/integration-hub/app/services/{openelis,odoo}.py`,
-`services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
-**Symptom:** a name, a birth date or a sex changed in OpenMRS stays as it was in the MPI, OpenELIS, Odoo and the RIS.
-Seen on a trial installation with a patient admitted under a provisional name and identified later.
-**Cause:** the hub sends each patient once, and every receiver leaves a record that it already has as it is: OpenELIS
-because an update erases what only the laboratory knows, the MPI because it only fills the empty fields.
-**To know for the fix:** OpenMRS does not change `lastUpdated` when only the name changes, so a search by date does not
-find these patients.
-**Until then:** results come back to the right patient: they follow the identifiers, not the name. Correct the name in
-OpenELIS and Odoo too. The MPI and the RIS have no page for it, only `PATCH /api/patients/{id}`.
+`services/integration-hub/app/bus_consumer.py`, `services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
+**Symptom:** a name, a birth date or a sex changed in OpenMRS stayed as it was in the MPI, OpenELIS, Odoo and the RIS,
+for example a patient admitted under a provisional name and identified later.
+**Cause:** the hub sent each patient once, and every receiver left a record that it already had as it was.
+**Fix:** the hub keeps a digest of what it sent, and compares. OpenMRS does not change the date of a patient when only
+the name changes, so the hub also reads one page of all the patients at each cycle, over and over (100 patients a
+minute), and the patient of each order before the order. What changed goes to OpenELIS, through the requests of its
+patient page (an update by FHIR erases what only the laboratory knows), to Odoo, and to the MPI and the RIS with the new
+event `patient.corrected`. What OpenMRS does not know erases nothing. A patient changed in the MPI, and unknown to
+OpenMRS, is corrected in OpenELIS too.
+**On an existing site:** after the upgrade, the hub compares every patient once, and corrects the four applications.
+**Tests:** `test_patient_corrections.py`, `test_bus_consumer_patient_synced.py`, `test_bus_consumer.py` of the MPI and
+of the RIS; e2e S1.11.
 
-### DEF-112 — The patients of an OpenMRS that is already in use are not all sent  *(OPEN)*
+### DEF-112 — The patients of an OpenMRS that is already in use are not all sent  *(FIXED 2026-12-31)*
 
-**Affected:** `services/integration-hub/app/services/openmrs.py` (`get_recent_patients`)
-**Symptom:** the hub reads the 100 patients changed last. When it is connected to an OpenMRS that has more, or when
-more than 100 change while it is stopped, the others are not in the MPI nor in Odoo until someone changes their record.
-A laboratory or imaging order still works for them: the hub sends the patient with it.
-**Until then:** nothing to do on a site that began with OpenHIS and whose hub was never stopped for long.
+**Affected:** `services/integration-hub/app/worker.py`
+**Symptom:** the hub read the 100 patients changed last. When it was connected to an OpenMRS that has more, or when more
+than 100 changed while it was stopped, the others were not in the MPI nor in Odoo until someone changed their record.
+**Fix:** the reading of all the patients, page by page, of DEF-111.
+**Tests:** `test_patient_corrections.py`.
+
+### DEF-113 — In OpenELIS, the person to contact takes the place of the patient  *(FIXED 2026-12-31)*
+
+**Affected:** `infra/openelis/init/30-patient-contact.sql` (new), `compose/profiles/laboratory.yml`
+**Symptom:** a technician fills in only the "emergency contact" of a patient sent by the hub: the patient takes the
+name and the phone number of this contact, on the screens of the laboratory and in the FHIR store. In the other
+direction, a name corrected on the patient page comes back to the old one, without a message.
+**Cause:** when OpenELIS creates a patient that it receives by FHIR, it stores the patient and the contact as one record.
+All the patients sent by the hub are concerned (572 of 572 on the trial installation).
+**Fix:** a trigger in the database of OpenELIS gives each contact a record of its own. `openelis-init` puts it in place,
+and separates the patients already there.
+**On an existing site:** the hub gives the patient the name of OpenMRS again (DEF-111).
+**Tests:** `test_env_wiring.py`; e2e S2.9.
+
+### DEF-114 — In OpenELIS, the day and the month of a birth date are exchanged  *(FIXED 2026-12-31)*
+
+**Affected:** `infra/openelis/DateUtil.java` (new), `infra/openelis/Catalina/localhost/OpenELIS-Global.xml`
+**Symptom:** a patient born on 5 March in OpenMRS is born on 3 May in the database of OpenELIS and in its FHIR store, for
+every day from 1 to 12. The pages exchange them a second time and show the right date, until someone enters an order or
+saves the patient: the page then shows the wrong one, and the next time the right one again.
+**Cause:** a defect of OpenELIS with dates in the European order, corrected in its version 3.2.3.0: it reads the date in
+the American order first. Our tests did not see it: their patients were born on 05-05.
+**Fix:** the correction of OpenELIS, in the version that we use (3.2.1.4), by replacing one class.
+**On an existing site:** the hub gives OpenELIS the dates of OpenMRS (DEF-111), and those of the MPI for the patients
+that OpenMRS does not have.
+**Tests:** `test_public_address.py`, `test_patient_corrections.py`; e2e S1.10, S1.11, S2.7 and S2.9. Their patients are
+now born on 5 March.
 
 ---
 

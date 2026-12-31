@@ -540,7 +540,7 @@ def new_openmrs_patient() -> dict:
         json={
             "resourceType": "Patient",
             "name": [{"family": "Probe", "given": ["Endtoend"]}],   # OpenELIS: no digit
-            "gender": "female", "birthDate": "1985-05-05",
+            "gender": "female", "birthDate": "1985-03-05",      # DEF-114: not 05-05
             "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
         },
         headers=headers, timeout=60,

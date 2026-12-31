@@ -27,21 +27,18 @@ it also says what to do today if you cannot upgrade.
   back tried too.
 - **Up-to-date parts.** Keycloak 26 with its accounts in PostgreSQL, and Python libraries of fixed
   versions without known vulnerability on the day of the release.
+- **The right patient everywhere.** OpenELIS exchanged the day and the month of birth dates, and could give a patient the
+  name of the person to contact. A name corrected in OpenMRS stayed as it was in the other applications. After the
+  upgrade, the hub compares every patient with OpenMRS and corrects the others: read "What changes for you" in the guide.
 - **What the staff and the patients read.** An exam stopped in OpenMRS is no longer to be done in the RIS,
   and the RIS shows the hospital number. The patient portal shows the real appointments. **Patients may have asked
   for one in the old portal, where nobody saw it:** the upgrade guide says how to read these requests.
-- **Two open defects** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md),
-  DEF-111 and DEF-112, both also in 0.7: see the first two limits below.
+- **No open defect** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md).
 
 "Beta": every point above was proven on trial installations, and no hospital has run it yet. Not certified
 for clinical use: keep it inside a trusted network.
 
 **Known limits**
-- A name, a birth date or a sex corrected in OpenMRS does not reach the MPI, OpenELIS, Odoo and the RIS (DEF-111).
-  Correct it in OpenELIS and Odoo too; for the MPI and the RIS, only their API can (`PATCH /api/patients/{id}`). Results
-  still come back to the right patient.
-- On an OpenMRS that already has patients, only the 100 changed last reach the MPI and Odoo by themselves. The others
-  follow when someone changes their record (DEF-112).
 - Each site must give LOINC codes to its laboratory tests and complete the OpenMRS dictionary. With
   the supplied one, haemoglobin is the only value that always reaches OpenMRS.
 - OpenELIS takes no cancellation. When an order is stopped in OpenMRS after OpenELIS has read it, the audit log of
@@ -64,6 +61,10 @@ for clinical use: keep it inside a trusted network.
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-114: OpenELIS has the right birth dates. It exchanged the day and the month, up to the 12th, of the patients that it received. The hub corrects those already there
+- DEF-113: in OpenELIS, filling in the person to contact no longer renames the patient, and a name corrected there is kept. OpenELIS stored each patient sent by the hub and the contact as one record
+- DEF-111: a name, a birth date or a sex corrected in OpenMRS reaches the MPI, OpenELIS, Odoo and the RIS. It stayed as it was there. New event `patient.corrected`
+- DEF-112: the integration-hub sends all the patients of an OpenMRS that was there before it, page by page. It only read the 100 changed last
 - DEF-105: a long queue in the integration-hub no longer holds up the new patients, orders and results. After an outage, they waited until everything late had been tried
 - DEF-106: the HL7 gateway shows a message as `sent` only when its receiver has it. Those that it only builds are `logged`. `ORM_MLLP_HOST` in `.env` gives the receiver of the orders: it had no effect
 - DEF-107: an AI result that cannot be saved to the PACS no longer makes its analysis fail. The type `report` of a rule saves the DICOM report, and `all` every image: the first saved nothing, the second made every analysis fail

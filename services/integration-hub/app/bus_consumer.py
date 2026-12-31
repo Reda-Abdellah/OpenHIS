@@ -24,6 +24,7 @@ import httpx
 import redis.asyncio as aioredis
 
 from app import delivery, hl7_results, user_sessions
+from app.config import is_deployed
 from app.delivery import Route
 from app.services import MRN_SYSTEM, openelis
 from app.token import get_service_token
@@ -135,21 +136,42 @@ async def _handle_patient_synced(payload: dict) -> None:
 
 async def _send_to_openelis(item: dict) -> str:
     master_id = item["master_id"]
-    # Re-emitted event (e.g. after a cross-reference create) for a patient OE
-    # already holds. OE's re-keyed identifiers make a targeted update impossible
-    # without its own id semantics — do not create a duplicate.
-    if already := await _get_mapped_oe_id(master_id):
-        return already
     master = await _mpi_get(f"/api/patients/{master_id}")
     xrefs = await _mpi_get(f"/api/crossref?master_id={master_id}")
     if not isinstance(master, dict) or not isinstance(xrefs, list):
         raise RuntimeError(f"MPI record {master_id} unavailable")
-    return await openelis.upsert_patient(_to_fhir_patient(master, xrefs))
+    patient = _to_fhir_patient(master, xrefs)
+    # OpenELIS re-keys the identifiers: without the map, a patient that it already
+    # has would be created again.
+    if already := await _get_mapped_oe_id(master_id):
+        # The worker corrects the patients of OpenMRS, from OpenMRS.
+        if patient["active"] and not any(x.get("system") == "openmrs" for x in xrefs):
+            await openelis.correct_patient(already, patient)
+        return already
+    return await openelis.upsert_patient(patient)
 
 
 async def _sent(master_id: str, _item: dict, oe_id: str) -> None:
     await _store_mapping(master_id, oe_id)
     log.info("MPI patient %s is %s in OpenELIS", master_id, oe_id)
+
+
+_CHECKED = "openhis:hub:mpi_oe_checked"
+
+
+async def check_known_patients() -> None:
+    """Once for each patient sent before version 0.8: OpenELIS exchanged the day and the
+    month of the birth dates (DEF-114)."""
+    client = _get_map_client()
+    if client is None or not is_deployed("laboratory"):
+        return
+    try:
+        for master_id in await client.hkeys(_MAP_KEY):
+            if not await client.sismember(_CHECKED, master_id):
+                await delivery.deliver(KIND, master_id, {"master_id": master_id})
+                await client.sadd(_CHECKED, master_id)
+    except Exception as exc:
+        log.error("Check of the patients of the MPI stopped, the next start will go on: %s", exc)
 
 
 KIND = "mpi-patients"
