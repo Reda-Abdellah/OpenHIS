@@ -601,11 +601,12 @@ def docker_available() -> bool:
         return False
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def openelis_store(docker_available) -> str:
     """Base URL of OpenELIS's FHIR store, on its container's own address (Linux).
 
-    nginx refuses this store to anyone outside the containers (DEF-057).
+    nginx refuses this store to anyone outside the containers (DEF-057). Asked for
+    each test: a restart (S6) can change the address.
     """
     if not docker_available:
         pytest.skip("docker is needed to reach the OpenELIS FHIR store")
