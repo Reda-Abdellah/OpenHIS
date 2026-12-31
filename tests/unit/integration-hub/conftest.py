@@ -84,6 +84,7 @@ class World:
         self.writes: list[str] = []
         self.patient = PATIENT
         self.recent = [PATIENT["id"]]          # patients the next poll lists
+        self.kept: dict | None = None          # the one PAT-9 was merged into
         self.registry: list[dict] = []         # all of them, read a page at a time
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
@@ -244,6 +245,11 @@ class World:
                 return httpx.Response(200, json={"total": len(self.registry), "entry": [
                     {"resource": p} for p in self.registry[
                         start:start + min(count, self.page_size)]]})
+            if self.kept and kind == "Patient" and "identifier" in req.url.params:
+                numbers = [i["value"] for i in self.kept["identifier"]]
+                return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
+            if self.kept and kind == "PAT-9":
+                return httpx.Response(410)
             if kind == "Patient":
                 return self._bundle(*([self.patient] if self.patient["id"] in self.recent else []))
             if kind in ("ServiceRequest", "R4"):

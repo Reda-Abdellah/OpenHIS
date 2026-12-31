@@ -30,7 +30,7 @@ JOIN patients p ON p.id = o.patient_id
 
 _FULL_SQL = """SELECT r.*, o.accession_number, o.modality, o.exam, o.body_part, o.priority,
        o.status AS order_status, o.clinical_info, o.requesting_physician,
-       o.scheduled_date, p.patient_name, p.mrn,
+       o.scheduled_date, o.openmrs_order_id, p.patient_name, p.mrn,
        p.birth_date, p.sex,
        EXISTS (SELECT 1 FROM hub_notifications n
                WHERE n.report_id = r.id AND n.delivered_at IS NULL

@@ -293,14 +293,21 @@ async def get_linked_patient(openmrs_id: str) -> dict:
     return patient
 
 
+async def get_patient_of(report: dict) -> dict:
+    """The OpenELIS patient that a report is about."""
+    async with httpx.AsyncClient(timeout=15) as c:
+        r = await c.get(f"{_STORE}/Patient/{report['subject']['reference'].split('/')[-1]}",
+                        headers=_FRESH)
+        r.raise_for_status()
+        return r.json()
+
+
 async def get_openmrs_id(report: dict) -> str:
     """OpenMRS id of the patient that an OpenELIS report is about. Raises
     LookupError when it is not certain who that is."""
     patient_id = report["subject"]["reference"].split("/")[-1]
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/Patient/{patient_id}", headers=_FRESH)
-        r.raise_for_status()
-    links = {i["value"] for i in r.json().get("identifier", []) if i.get("system") == _LINK}
+    links = {i["value"] for i in (await get_patient_of(report)).get("identifier", [])
+             if i.get("system") == _LINK}
     if len(links) != 1:
         raise LookupError("the OpenELIS patient of this report is linked to "
                           f"{'several' if links else 'no'} OpenMRS patient(s)")

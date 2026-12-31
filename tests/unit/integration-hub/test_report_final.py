@@ -21,6 +21,8 @@ RADIOLOGY_RESULTS = "1392AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"     # CIEL, datatype 
 class Openmrs:
     def __init__(self, router):
         self.patients = {"MRN-1": ["pat-uuid-1"]}
+        self.identity: dict = {}
+        self.orders = {"ORDER-1": "pat-uuid-1"}     # and who they are for
         self.reports: dict[str, dict] = {}
         self.texts: dict[str, dict] = {}
         self.refuse: int | None = None
@@ -32,7 +34,12 @@ class Openmrs:
         *_, last = parts = req.url.path.split("/")
         if req.method == "GET" and last == "Patient":
             found = self.patients.get(req.url.params["identifier"], [])
-            return self._bundle({"resourceType": "Patient", "id": i} for i in found)
+            return self._bundle({"resourceType": "Patient", "id": i, **self.identity} for i in found)
+        if req.method == "GET" and parts[-2] == "ServiceRequest":
+            if last not in self.orders:
+                return httpx.Response(410)
+            return httpx.Response(200, json={
+                "id": last, "subject": {"reference": f"Patient/{self.orders[last]}"}})
         if req.method == "GET" and last == "Observation":
             wanted = (f"Patient/{req.url.params['patient']}", req.url.params["date"])
             return self._bundle({**t, "id": i} for i, t in self.texts.items()
@@ -314,3 +321,54 @@ def test_lost_answer_does_not_duplicate_a_long_report(hub, openmrs, ris, world):
     retry(hub, world)
     assert openmrs.posts == 1
     assert len(openmrs.texts) == 1
+
+
+def test_a_report_goes_to_the_patient_of_the_order(hub, openmrs, ris):
+    """DEF-116: the RIS has the number of the day of the order. It was a mistake, corrected
+    in OpenMRS since, and another patient has it now."""
+    ris.report.update(openmrs_order_id="ORDER-1", mrn="MRN-1")
+    openmrs.patients["MRN-1"] = ["pat-uuid-2"]
+    send(hub)
+    (report,) = openmrs.reports.values()
+    assert report["subject"] == {"reference": "Patient/pat-uuid-1"}
+
+
+def test_a_report_whose_number_leads_to_nobody_any_more(hub, openmrs, ris):
+    ris.report.update(openmrs_order_id="ORDER-1", mrn="MRN-1")
+    openmrs.patients.clear()
+    send(hub)
+    assert len(openmrs.reports) == 1
+
+
+def test_a_report_whose_order_was_deleted_is_not_guessed(hub, openmrs, ris):
+    ris.report["openmrs_order_id"] = "ORDER-GONE"
+    send(hub)
+    assert openmrs.reports == {}
+    (row,) = hub.rows(event_type="fhir_push_failed", resource_id="42")
+    assert "order" in row["detail"]
+
+
+def test_a_report_without_an_order_whose_number_is_another_patient_s(hub, openmrs, ris):
+    ris.report.update(patient_name="DIALLO^AWA", birth_date="1985-03-05")
+    openmrs.identity = {"name": [{"family": "Durand", "given": ["Paul"]}], "birthDate": "1950-01-01"}
+    send(hub)
+    assert openmrs.reports == {}
+    (row,) = hub.rows(event_type="fhir_push_failed", resource_id="42")
+    assert "another patient" in row["detail"]
+
+
+@pytest.mark.parametrize("said,conclusion", [
+    ({"recommendation": "Biopsy within 7 days."},
+     "Pulmonary nodule.\n\n--- RECOMMENDATION ---\nBiopsy within 7 days."),
+    ({"impression": None}, "8 mm nodule."),
+    ({"impression": "  ", "recommendation": "Biopsy."}, "8 mm nodule.  \n\n--- RECOMMENDATION ---\nBiopsy."),
+    ({"impression": "\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nLeft lung."},
+     "8 mm nodule.\n\n--- ADDENDUM 2026-12-26 - A. Lee ---\nLeft lung."),
+    ({"recommendation": " "}, "Pulmonary nodule."),
+])
+def test_the_clinician_reads_all_that_the_radiologist_concluded(hub, openmrs, ris, said, conclusion):
+    """DEF-120: OpenMRS shows the conclusion of a report, and nothing else."""
+    ris.report.update(said)
+    send(hub)
+    (report,) = openmrs.reports.values()
+    assert report["conclusion"] == conclusion

@@ -10,6 +10,7 @@ A value that OpenMRS cannot hold does not hold back its report. It is audited an
 retried on its own ("lab-values"): the site may have to complete its dictionary.
 """
 import httpx
+from openhis_sdk.identity import same_person
 
 from app import delivery, filing
 from app.concepts import Refused, find_concept
@@ -27,17 +28,32 @@ def version_key(observation: dict) -> str:
     return f"{observation['id']}/{observation['meta']['versionId']}"
 
 
+async def _openmrs_patient(dr: dict) -> dict:
+    """The OpenMRS patient of a report. When OpenMRS has merged this record into another
+    one, the other one has its hospital number."""
+    openmrs_id = await openelis.get_openmrs_id(dr)
+    try:
+        return await openmrs.get_resource("Patient", openmrs_id)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (404, 410):
+            raise
+        known = await openelis.get_patient_of(dr)
+        kept = await openmrs.find_patient(openelis.patient_number(known))
+        if not kept or not same_person(demographics(known), demographics(kept)):
+            raise LookupError("OpenMRS no longer has the patient of this result, and no other "
+                              "one has the same hospital number and identity") from exc
+        return kept
+
+
 async def _send(dr: dict) -> tuple[str, Exception | None]:
     """File a report with its values, in place of the previous ones. Returns its
     OpenMRS id, and why a value is missing if one is."""
     observations = await openelis.get_observations(dr)
     if any(o["status"] != "final" for o in observations):
         raise NotSupported(_CORRECTING)
-    openmrs_id = await openelis.get_openmrs_id(dr)
-    # OpenMRS accepts a report about a patient it does not have, and files it
-    # under nobody.
-    await openmrs.get_resource("Patient", openmrs_id)
-    subject = {"reference": f"Patient/{openmrs_id}"}
+    # Read, because OpenMRS accepts a report about a patient it does not have, and
+    # files it under nobody.
+    subject = {"reference": f"Patient/{(await _openmrs_patient(dr))['id']}"}
 
     key = f"oe/{dr['id']}"
     known = await report_ids.get(key)
@@ -108,13 +124,7 @@ async def read_report(report_id: str) -> dict | None:
 
     [report], [patient] = found["DiagnosticReport"], found["Patient"]
     if openelis.is_linked(patient) and is_deployed("emr"):
-        openmrs_id = await openelis.get_openmrs_id(report)
-        try:
-            patient = await openmrs.get_resource("Patient", openmrs_id)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in (404, 410):
-                raise
-            raise Refused("OpenMRS no longer has the patient of this result") from exc
+        patient = await _openmrs_patient(report)
         mrn = patient_mrn(patient)
     else:
         mrn = openelis.patient_number(patient)

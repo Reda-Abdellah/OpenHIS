@@ -40,6 +40,16 @@ def _rep(field: str, idx: int, default: str = '') -> str:
         return default
 
 
+def _patient_number(identifiers: str) -> str:
+    """The hospital number in a list of identifiers (PID-3, MRG-1): the one of type MR, or
+    the only one. "" when several could be it: the visit or insurance number of one patient
+    may be the hospital number of another."""
+    listed = [i for i in (identifiers or '').split('~') if _comp(i, 0) not in ('', '""')]
+    typed = [i for i in listed if _comp(i, 4).upper() == 'MR']
+    numbers = {_comp(i, 0) for i in typed or listed}
+    return numbers.pop() if len(numbers) == 1 else ''
+
+
 def _unescape(text: str) -> str:
     """Resolve HL7 delimiter escapes: 10\\S\\3/uL → 10^3/uL."""
     return re.sub(r'\\([FSTRE])\\', lambda m: _ESCAPES[m.group(1)], text)
@@ -121,8 +131,7 @@ def parse(raw: str) -> dict:
     charset     = _rep(_field(msh, 18), 0)
 
     # PID
-    pid3        = _field(pid, 3)          # patient identifier list
-    mrn         = _comp(_rep(pid3, 0), 0) # first component = MRN
+    mrn         = _patient_number(_field(pid, 3))
     name_raw    = _rep(_field(pid, 5), 0)
     lastname    = _comp(name_raw, 0)
     firstname   = _comp(name_raw, 1)
@@ -152,7 +161,7 @@ def parse(raw: str) -> dict:
     order_id    = _field(obr, 2)
 
     # MRG (A40 patient merge — deprecated/retired patient identifiers)
-    mrg_mrn     = _comp(_rep(_field(mrg, 1), 0), 0)
+    mrg_mrn     = _patient_number(_field(mrg, 1))
 
     patient_name = f"{firstname} {lastname}".strip() or None
 

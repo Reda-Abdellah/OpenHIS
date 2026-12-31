@@ -220,7 +220,7 @@ class TestEventContract:
         ((_, payload),) = bus()
         assert set(payload) == {
             "source", "message_id", "control_id", "sending_app",
-            "mrn", "lastname", "firstname", "birthdate", "sex", "orders"}
+            "mrn", "lastname", "firstname", "birthdate", "sex", "orders", "left_out"}
         assert set(payload["orders"][0]) == {
             "order_id", "filler_order_id", "code", "name", "system",
             "observed_at", "status", "observations"}
@@ -230,3 +230,15 @@ class TestEventContract:
         manifest = json.loads(
             (Path(handlers.__file__).parent / "openhis.service.json").read_text())
         assert manifest["bus"]["publishes"] == ["observation.received"]
+
+
+def test_what_openmrs_does_not_show_is_said_to_the_sender(bus):
+    """DEF-119: "RESULT INVALID", in a comment, was left out without a word."""
+    from handlers import dispatch
+    ack = asyncio.run(dispatch(ORU + "NTE|1|L|GROSSLY HEMOLYZED - RESULT INVALID\r"
+                               + "OBR|3|O3|F3|CBC^Blood count^L||||||||||||||||||||||X\r"))
+    left_out = "1 comment(s) (NTE), 1 test(s) without a result (OBR)"
+    assert f"MSA|AA|C1|Not in OpenMRS: {left_out}" in ack
+    [(_, event)], [message] = bus(), rows()
+    assert event["left_out"] == left_out
+    assert (message["status"], message["error_msg"]) == ("processed", f"Not in OpenMRS: {left_out}")
