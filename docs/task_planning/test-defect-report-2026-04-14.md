@@ -2484,6 +2484,44 @@ there later brings its demonstration data too.
 
 ---
 
+### DEF-105 — A long queue of deliveries holds up the new patients, orders and results  *(FIXED 2026-12-31)*
+
+**Affected:** `services/integration-hub/app/delivery.py`, `app/worker.py`
+**Symptom:** with 115 deliveries that OpenELIS refused, a new patient reached it after 100 s instead of 34. After a
+long outage, or when an administrator asks to send everything again, the wait grows with the queue.
+**Root cause:** a cycle tried the whole queue, one item after the other, before the next one could read what is new.
+Seen in the four hours of ST-09.
+**Fix:** 20 s for the queue in each cycle, the oldest first. While something waits, the next cycle comes at once.
+**Tests:** `test_a_long_queue_does_not_hold_up_new_orders`,
+`test_the_next_cycle_comes_at_once_when_the_queue_is_long`.
+
+---
+
+### DEF-106 — HL7 messages that nobody received are shown as sent  *(FIXED 2026-12-31)*
+
+**Affected:** `services/hl7/routers/send.py`, the page "Test Send" of the HL7 gateway
+**Symptom:** the messages of `POST /hl7/api/send/adt` and `/oru` were in the list as `sent`, and the page said
+"Sent". They are only built. An order (`/orm`) was `sent` too when its receiver refused it or did not answer; and
+the address of this receiver, `ORM_MLLP_HOST`, never reached the service.
+**Fix:** `logged` for a message that is only built, `error` with the reason for an order that did not arrive.
+`ORM_MLLP_HOST` and `ORM_MLLP_PORT` are in `.env.example`. The laboratory results (`ORU_MLLP_HOST`) were right.
+**Tests:** `test_an_order_is_sent_only_when_the_receiver_has_it`, `test_send_logged_to_db`; e2e S7.3.
+
+---
+
+### DEF-107 — A result that is not saved to the PACS makes its analysis fail  *(FIXED 2026-12-31)*
+
+**Affected:** `services/ai-controller/runner.py`, the rules with "Auto-Saveback"
+**Symptom:** the PACS was not reachable for a moment, and the job was `FAILED`, although its result was complete and
+already announced. With the type `all`, every job failed. With `report`, the default, nothing was ever saved.
+**Root cause:** an error of the copy counted as an error of the analysis. `all` included `result.json`, which is
+not an image. No file has the type `report`: that of a DICOM report is `structured_report`.
+**Fix:** the job stays `COMPLETED`, and the file can be saved from its page. `report` means the DICOM report, `all`
+means every image.
+**Tests:** `test_a_failure_of_the_pacs_does_not_hold_the_result_back`.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

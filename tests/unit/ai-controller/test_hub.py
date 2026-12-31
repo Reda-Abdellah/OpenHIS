@@ -97,13 +97,32 @@ async def test_a_failed_job_and_the_old_ones_are_not_announced(neighbours, monke
     assert told(neighbours) == []
 
 
+@pytest.mark.parametrize("types, sent", [
+    ('["report"]', ["report.dcm"]), ('["all"]', ["report.dcm", "mask.dcm"]), ('["segmentation"]', ["mask.dcm"])])
 @pytest.mark.asyncio
-async def test_a_failure_of_the_pacs_does_not_hold_the_result_back(neighbours, monkeypatch):
+async def test_a_failure_of_the_pacs_does_not_hold_the_result_back(neighbours, client, monkeypatch, types, sent):
+    """DEF-107: the job was then marked as failed, and its result with it. "report" sent nothing, and
+    "all" tried to send result.json, which is not an image."""
     import runner
-    add_job()
-    monkeypatch.setattr(runner, "_maybe_auto_saveback", AsyncMock(side_effect=RuntimeError("Orthanc")))
+    from database import get_db
+    add_job(pipeline="site-xray", image="site/xray:1")
+    with get_db() as db:
+        rule = db.execute("INSERT INTO rules (pipeline_id,name,auto_saveback,saveback_types) "
+                          "VALUES ('site-xray','back',1,?)", (types,)).lastrowid
+        db.execute("UPDATE jobs SET rule_id=?", (rule,))
+
+    def container(job_id):
+        runner._register_artifact(job_id, "output", "structured_report", "report.dcm", "")
+        runner._register_artifact(job_id, "output", "segmentation", "mask.dcm", "")
+        return "cid", "ok", 0
+    monkeypatch.setattr(runner, "_run_container_sync", container)
+    save = AsyncMock(side_effect=RuntimeError("Orthanc"))
+    monkeypatch.setattr(runner, "saveback_artifact", save)
     await runner.run_job("job-1")
     assert told(neighbours) == ["job-1"]
+    assert job(client)["status"] == "COMPLETED"
+    names = {a["id"]: a["filename"] for a in job(client)["artifacts"]}
+    assert [names[c.args[1]] for c in save.call_args_list] == sent
 
 
 # ── random findings ───────────────────────────────────────────────────────────
