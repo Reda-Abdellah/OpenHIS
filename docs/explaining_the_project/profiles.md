@@ -22,41 +22,41 @@ Profiles map to Docker Compose service groups and nginx routing rules.
 - Nginx reverse proxy
 - Keycloak (SSO)
 
-**Required RAM:** 2 GB
+**RAM:** 1.3 GB
 
 ### `emr`
 Adds: OpenMRS (EMR)
 
 **Requires:** `base`  
-**RAM:** +2 GB  
+**RAM:** +2.5 GB  
 **Use case:** Outpatient consultations, inpatient admissions, clinical notes
 
 ### `laboratory`
 Adds: OpenELIS (LIS)
 
 **Requires:** `base`  
-**RAM:** +1 GB  
+**RAM:** +2.3 GB  
 **Use case:** Lab order entry, specimen tracking, result reporting
 
 ### `imaging`
 Adds: Orthanc (PACS), OHIF Viewer, RIS service, AI Controller
 
 **Requires:** `base`  
-**RAM:** +3 GB  
+**RAM:** +0.5 GB, and 2 GB for each running AI analysis  
 **Use case:** DICOM storage, radiology reporting, AI-assisted reads
 
 ### `erp`
-Adds: Odoo (pharmacy, billing, inventory)
+Adds: Odoo with its Inventory app. Its administrator can install others (Purchase, Invoicing)
 
 **Requires:** `base`  
-**RAM:** +2 GB  
-**Use case:** Pharmacy dispensing, invoicing, supply chain
+**RAM:** +0.5 GB  
+**Use case:** Pharmacy stock
 
 ### `analytics`
 Adds: Analytics service, Patient Portal
 
 **Requires:** `base`  
-**RAM:** +1 GB  
+**RAM:** +0.25 GB  
 **Use case:** Clinical dashboards, patient self-service portal
 
 ## Profile Contract

@@ -25,13 +25,13 @@ _COMPOSE_DIR = os.path.normpath(os.path.join(_HERE, "..", "..", "..", "compose")
 
 _PROFILE_NAMES = ["emr", "laboratory", "erp", "imaging", "analytics"]
 
-# Rough RAM estimates in MB (kept in sync with profile_engine.py)
+# RAM in MB, the same as in platform/profile_engine.py
 _RAM_MB = {
-    "base":       512,
-    "emr":       2048,
-    "laboratory": 1024,
-    "erp":        1024,
-    "imaging":    1536,
+    "base":       1280,
+    "emr":        2560,
+    "laboratory": 2304,
+    "erp":         512,
+    "imaging":     512,
     "analytics":   256,
 }
 
@@ -118,7 +118,7 @@ def profiles():
 def ram_estimate():
     """Total RAM estimate for the current active profile set."""
     active = _active_profiles()
-    total = _RAM_MB.get("base", 512)
+    total = _RAM_MB["base"]
     for p in active:
         total += _RAM_MB.get(p, 0)
     return {

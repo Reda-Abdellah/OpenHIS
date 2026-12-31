@@ -53,6 +53,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      JAVA_TOOL_OPTIONS: -Xmx${OE_FHIR_STORE_MAX_HEAP:-768m} -XX:+ExitOnOutOfMemoryError
       hapi.fhir.fhir_version: R4
       # Publish the public URL (via nginx) so OE can follow
       # CapabilityStatement/Bundle "link" hrefs it cannot resolve by
@@ -126,6 +127,7 @@ services:
       # remote.source: OpenELIS imports the orders that the hub writes in the FHIR store
       # for this organisation (_LABORATORY in services/integration-hub, openelis.py).
       CATALINA_OPTS: >-
+        -Xmx${OPENELIS_MAX_HEAP:-1g} -XX:+ExitOnOutOfMemoryError
         -Ddatasource.url=jdbc:postgresql://openelis-db:5432/clinlims
         -Ddatasource.username=clinlims
         -Ddatasource.password=${OPENELIS_DB_PASSWORD:-clinlims}
