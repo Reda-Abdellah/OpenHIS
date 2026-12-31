@@ -4,9 +4,7 @@ Tests for services/analytics/bus_consumer.py.
 All tests run with REDIS_URL='' (set in conftest) so no real Redis connection
 is attempted.
 """
-import asyncio
 import pytest
-from datetime import datetime, timezone
 
 
 # ── consume_loop ───────────────────────────────────────────────────────────────

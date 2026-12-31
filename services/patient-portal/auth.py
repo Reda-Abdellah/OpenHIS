@@ -1,6 +1,6 @@
 import datetime, time, uuid
 from fastapi import Header, HTTPException
-from database import get_db, row_to_dict
+from database import get_db
 
 SESSION_TTL_HOURS = int(__import__('os').environ.get('SESSION_TTL_HOURS', '24'))
 

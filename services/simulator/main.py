@@ -131,7 +131,7 @@ async def generate(req: GenerateRequest) -> dict:
     # 3 — record in job history
     job = {
         "id"          : str(uuid.uuid4())[:8],
-        "timestamp"   : datetime.now().isoformat(timespec="seconds"),
+        "timestamp"   : datetime.now().astimezone().isoformat(timespec="seconds"),
         "modality"    : mod,
         "body_part"   : body_part,
         "patient_name": patient_name,

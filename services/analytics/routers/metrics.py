@@ -1,6 +1,5 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from typing import Optional
 from database import get_db
 from openhis_sdk.auth import require_roles
 

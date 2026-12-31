@@ -1,4 +1,4 @@
-import os, sys, time, datetime, pytest
+import os, sys, time, pytest
 from pathlib import Path
 from fastapi.testclient import TestClient
 

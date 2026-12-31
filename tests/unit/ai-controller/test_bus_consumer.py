@@ -4,10 +4,8 @@ Tests for services/ai-controller/bus_consumer.py.
 All tests run with REDIS_URL='' (set in conftest) so no real Redis connection
 is attempted. Redis calls in consume_loop are never reached.
 """
-import asyncio
-import json
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import patch
 
 
 # ── rule matching ──────────────────────────────────────────────────────────────

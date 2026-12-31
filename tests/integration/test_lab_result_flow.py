@@ -77,7 +77,7 @@ class TestHubLabOrderRouting:
         """
         The openelis service layer searches before creating to avoid duplicates.
         """
-        import asyncio, sys
+        import asyncio
         existing_patient = {
             "resourceType": "Patient", "id": "oe-existing",
             "identifier": [{"system": "http://openelis-global.org/pat_stNumber",

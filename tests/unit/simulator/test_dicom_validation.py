@@ -8,7 +8,7 @@ Tests that generated DICOM files:
 - Have valid pixel data with expected dimensions
 - Have consistent UIDs (StudyInstanceUID, SeriesInstanceUID, SOPInstanceUID)
 """
-import io, sys, os, pytest
+import io, sys, pytest
 from pathlib import Path
 import pydicom
 

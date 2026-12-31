@@ -36,7 +36,7 @@ class OrderUpdate(BaseModel):
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _gen_accession():
-    d = datetime.date.today().strftime("%Y%m%d")
+    d = datetime.datetime.now().astimezone().strftime("%Y%m%d")
     n = random.randint(1000, 9999)
     return f"ACC-{d}-{n}"
 

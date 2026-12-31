@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pydicom
 import pydicom.uid
-from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
+from pydicom.dataset import FileDataset, FileMetaDataset
 
 JOB_ID       = os.environ["JOB_ID"]
 BASE         = Path(os.environ.get("JOBS_DATA_DIR", "/data/jobs")) / JOB_ID
@@ -85,8 +85,8 @@ ds.SOPClassUID    = pydicom.uid.SecondaryCaptureImageStorage
 ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
 ds.Modality       = "OT"; ds.ConversionType = "WSD"
 ds.SeriesInstanceUID = pydicom.uid.generate_uid()
-ds.ContentDate       = datetime.datetime.now().strftime("%Y%m%d")
-ds.ContentTime       = datetime.datetime.now().strftime("%H%M%S")
+ds.ContentDate       = datetime.datetime.now().astimezone().strftime("%Y%m%d")
+ds.ContentTime       = datetime.datetime.now().astimezone().strftime("%H%M%S")
 ds.SeriesDescription = "POC X-Ray AI Results"
 ds.ImageComments     = impression[:10900]
 

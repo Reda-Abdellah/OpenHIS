@@ -116,8 +116,8 @@ ds.SOPClassUID = pydicom.uid.SecondaryCaptureImageStorage
 ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
 ds.Modality = "OT"; ds.ConversionType = "WSD"
 ds.SeriesInstanceUID = pydicom.uid.generate_uid()
-ds.ContentDate = datetime.datetime.now().strftime("%Y%m%d")
-ds.ContentTime = datetime.datetime.now().strftime("%H%M%S")
+ds.ContentDate = datetime.datetime.now().astimezone().strftime("%Y%m%d")
+ds.ContentTime = datetime.datetime.now().astimezone().strftime("%H%M%S")
 ds.SeriesDescription = "POC CT AI Mask"
 ds.ImageComments = impression[:10900]
 

@@ -14,7 +14,6 @@ Each profile YAML may contain a top-level x-openhis extension block:
 
 The engine resolves dependencies and reports missing requirements.
 """
-import os
 from pathlib import Path
 from typing import Optional
 
@@ -23,7 +22,7 @@ import yaml
 COMPOSE_DIR = Path(__file__).parent.parent / "compose"
 PROFILES_DIR = COMPOSE_DIR / "profiles"
 
-AVAILABLE_PROFILES = ["emr", "laboratory", "erp", "imaging", "analytics", "legacy"]
+AVAILABLE_PROFILES = ["emr", "laboratory", "erp", "imaging", "analytics"]
 
 
 def load_profile_meta(profile_name: str) -> Optional[dict]:
@@ -102,7 +101,6 @@ def estimate_ram_mb(profiles: list[str]) -> int:
         "erp": 1024,
         "imaging": 1536,     # Orthanc + OHIF + RIS + AI
         "analytics": 256,
-        "legacy": 512,
     }
     total = costs.get("base", 512)
     for p in profiles:

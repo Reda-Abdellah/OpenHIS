@@ -4,12 +4,10 @@ Tests for the clinical (non-imaging) branch of runner.py.
 Uses tmp_path for JOBS_DATA_DIR and mocks orthanc_client + docker to ensure
 no network calls are made.
 """
-import asyncio
 import json
 import os
 import pytest
-from pathlib import Path
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, AsyncMock
 
 
 # ── _prepare_clinical_input ────────────────────────────────────────────────────

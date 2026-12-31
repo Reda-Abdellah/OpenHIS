@@ -17,7 +17,7 @@ from presets import MODALITY_PRESETS
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _now():
-    n = datetime.datetime.now()
+    n = datetime.datetime.now().astimezone()
     return n.strftime("%Y%m%d"), n.strftime("%H%M%S.%f")
 
 
@@ -477,7 +477,6 @@ def _build_us(patient, params) -> list:
     cols  = int(params.get("cols", 640))
     body  = params.get("body_part",  "ABDOMEN")
     probe = params.get("probe_type", "Convex")
-    depth = float(params.get("depth", 15))
     freq  = float(params.get("frequency", 3.5))
 
     ds.BodyPartExamined          = body

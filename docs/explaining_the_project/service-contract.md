@@ -20,6 +20,10 @@ Each service directory must contain a manifest file at its root:
     "publishes":  ["event.type"],
     "subscribes": ["other.event"]
   },
+  "env": {
+    "required":   ["KEYCLOAK_URL"],
+    "optional":   ["ROOT_PATH"]
+  },
   "depends_on":   ["redis"],
   "description":  "What this service does."
 }
@@ -34,6 +38,7 @@ Each service directory must contain a manifest file at its root:
 | `health_path`  | yes      | Path that returns `{"status": "ok"}` |
 | `bus.publishes`| yes      | Event types this service writes to `openhis:events` |
 | `bus.subscribes`| yes     | Event types this service consumes (use `"*"` for all) |
+| `env`          | yes      | Settings the service reads; it must refuse to start without the `required` ones |
 | `depends_on`   | yes      | Runtime dependencies by service name |
 
 ---
@@ -69,13 +74,13 @@ The compose file injects `ROOT_PATH=/my-service` so OpenAPI docs and redirect UR
 
 ## 4. Structured logging
 
-Log to stdout in the format uvicorn uses by default. Do **not** log to files inside the container — use the audit DB or the bus for persistent records.
+Call `configure("my-service")` from `openhis_sdk.logging` first: one JSON object per line, on stdout. Do **not** log to files inside the container — use the audit DB or the bus for persistent records.
 
 ---
 
 ## 5. Graceful shutdown
 
-FastAPI's `@app.on_event("shutdown")` must close any open connections (Redis, DB, HTTP clients). The compose `stop_grace_period` is 10 s — services that don't shut cleanly within that window are killed.
+What follows `yield` in the `lifespan` function must close any open connections (Redis, DB, HTTP clients). The compose `stop_grace_period` is 10 s — services that don't shut cleanly within that window are killed.
 
 ---
 
@@ -86,18 +91,24 @@ Add the service to the appropriate profile file under `compose/profiles/`:
 ```yaml
 services:
   my-service:
-    build: ../../services/my-service
+    build:
+      context: ..                       # the root of the repository, for the shared SDK
+      dockerfile: services/my-service/Dockerfile
     environment:
+      <<: *logs
       ROOT_PATH: /my-service
-      REDIS_URL: redis://redis:6379
+      KEYCLOAK_URL: http://keycloak:8080/keycloak
+      KEYCLOAK_AUDIENCE: openhis-platform
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
     networks: [openhis-net]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8020/api/health"]
-      interval: 20s
+      interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 20s
 ```
 
 Update the `x-openhis.nginx_routes` block in that profile file to add the nginx route.
@@ -106,7 +117,7 @@ Update the `x-openhis.nginx_routes` block in that profile file to add the nginx 
 
 ## 7. Scaffold with OPM
 
-`opm add-service <name>` generates a compliant skeleton (main.py, Dockerfile, requirements.txt, openhis.service.json). Modify as needed then add it to the correct profile compose file.
+`opm add-service <name>` creates a service that follows this contract, and prints what to add to the compose file. See [adding-a-module.md](adding-a-module.md).
 
 ---
 

@@ -1,4 +1,4 @@
-import sqlite3, os, uuid
+import sqlite3, os
 from contextlib import contextmanager
 
 DBPATH = os.environ.get('DB_PATH', 'data/analytics.db')
