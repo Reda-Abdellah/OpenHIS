@@ -176,6 +176,10 @@
 | DEF-096 | A series of several images is analysed as soon as its first image arrives | `FIXED 2026-12-31 — validated on a local stack` | `fix/whole-series` |
 | DEF-097 | A backup is not enough to have the site back on another machine | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
 | DEF-098 | A site without any module starts all of them | `FIXED 2026-12-31 — validated on a local stack` | `fix/restore-empty-machine` |
+| DEF-099 | The server keeps a second copy of each analysed image for ever | `FIXED 2026-12-31` | `fix/long-run` |
+| DEF-100 | A morning of images starts every analysis at once | `FIXED 2026-12-31` | `fix/long-run` |
+| DEF-101 | The Java applications can take more than the memory of the server | `FIXED 2026-12-31` | `fix/long-run` |
+| DEF-102 | A laboratory result is in the record twice after a lost answer | `FIXED 2026-12-31` | `fix/long-run` |
 | DEF-103 | The database of Odoo is open to the whole network | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
 | DEF-104 | Odoo has the accounts and the data of its demonstration | `FIXED 2026-12-31 — validated on a local stack` | `fix/odoo-master-password` |
 

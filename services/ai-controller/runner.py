@@ -9,6 +9,7 @@ Flow per job:
     4. Parse /data/jobs/{id}/output/result.json
     5. Register output artifacts in DB
     6. Apply auto-saveback if rule says so
+    7. Delete the downloaded images: Orthanc has them
 
   Clinical (lab_result, emr_event, …):
     1. Write payload-only input.json (with the result, for a lab_result)
@@ -23,6 +24,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -59,6 +61,8 @@ POC_ALLOWED_IMAGES: frozenset[str] = frozenset(
 POC_MEM_LIMIT    = os.environ.get("POC_MEM_LIMIT", "2g")
 POC_PIDS_LIMIT   = int(os.environ.get("POC_PIDS_LIMIT", "256"))
 POC_CPU_LIMIT    = float(os.environ.get("POC_CPU_LIMIT", "2"))
+# The other jobs wait: each container can take POC_MEM_LIMIT.
+_free_slots      = asyncio.Semaphore(int(os.environ.get("POC_MAX_PARALLEL", "2")))
 CONTAINER_LOG_TAIL = 1000
 
 # job_id becomes a path segment under JOBS_DATA_DIR — keep it filename-safe.
@@ -96,6 +100,29 @@ def _register_artifact(job_id, direction, atype, filename, rel_path,
             (job_id, direction, atype, filename, rel_path,
              size_bytes, sop_class, instance_uid),
         )
+
+
+# ── files of the jobs ─────────────────────────────────────────────────────────
+
+def _remove_images(job_id: str) -> None:
+    """Without this, the server keeps a second copy of each analysed image for ever.
+
+    Their list stays in the database: trigger_instance() counts them.
+    """
+    for image in (Path(JOBS_DATA_DIR) / _validate_job_id(job_id) / "input").glob("*.dcm"):
+        image.unlink()
+
+
+def remove_old_images() -> None:
+    """What the versions up to 0.7 kept, and what a power cut left."""
+    with get_db() as db:
+        ended = db.execute("SELECT id FROM jobs WHERE status IN ('COMPLETED','FAILED')").fetchall()
+    for row in ended:
+        _remove_images(row["id"])
+
+
+def remove_files(job_id: str) -> None:
+    shutil.rmtree(Path(JOBS_DATA_DIR) / _validate_job_id(job_id), ignore_errors=True)
 
 
 # ── core runner ───────────────────────────────────────────────────────────────
@@ -145,10 +172,11 @@ async def run_job(job_id: str):
     try:
         await _prepare(job_id, source_type)
 
-        _set_job_status(job_id, "RUNNING", started_at=_now_iso(), container_logs="")
-        container_id, logs, exit_code = await loop.run_in_executor(
-            None, _run_container_sync, job_id
-        )
+        async with _free_slots:
+            _set_job_status(job_id, "RUNNING", started_at=_now_iso(), container_logs="")
+            container_id, logs, exit_code = await loop.run_in_executor(
+                None, _run_container_sync, job_id
+            )
         if exit_code != 0:
             raise RuntimeError(f"Container exited {exit_code}. Logs:\n{logs[-2000:]}")
         await _process_output(job_id)
@@ -169,6 +197,8 @@ async def run_job(job_id: str):
     except Exception as exc:
         log.exception("Job %s failed: %s", job_id, exc)
         _set_job_status(job_id, "FAILED", finished_at=_now_iso(), error=str(exc)[:1000])
+    # Not in a `finally`: a job that the stop of the service interrupts runs again.
+    _remove_images(job_id)
 
 
 async def _whole_series(series_id: str) -> list[str]:

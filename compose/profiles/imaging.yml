@@ -175,6 +175,7 @@ services:
       POC_MEM_LIMIT: ${POC_MEM_LIMIT:-2g}
       POC_CPU_LIMIT: ${POC_CPU_LIMIT:-2}
       POC_PIDS_LIMIT: ${POC_PIDS_LIMIT:-256}
+      POC_MAX_PARALLEL: ${POC_MAX_PARALLEL:-2}
     volumes:
       - ai-jobs:/data/jobs
       - ai-controller-db:/data
