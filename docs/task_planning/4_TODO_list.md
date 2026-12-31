@@ -179,7 +179,6 @@ Here is the full OpenHIS to-do list, organized by objective with granular tasks.
 **7.2 — Admin service test coverage**
 
 - [ ] Add tests for `routers/registry.py` — register service, deregister, health probe
-- [ ] Add tests for `routers/profiles.py` — enable/disable profile writes to `.env` correctly
 - [ ] Add a test asserting the audit log records every `POST`, `PUT`, `DELETE` action
 
 **7.3 — CI smoke test job**

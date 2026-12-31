@@ -25,12 +25,12 @@ Usage from any test (tests/auth/ is on sys.path while its suite runs)::
     import harness
     from fastapi.testclient import TestClient
 
-    def test_admin_config_requires_admin_token(tmp_path):
+    def test_admin_audit_requires_admin_token(tmp_path):
         env = {"DB_PATH": f"{tmp_path}/admin.db", "ROOT_PATH": ""}
         with harness.isolated_service("admin", env=env, init_db=True) as app:
             client = TestClient(app, raise_server_exceptions=False)
-            assert client.get("/api/config").status_code == 401
-            ok = client.get("/api/config", headers=harness.auth_header(["admin"]))
+            assert client.get("/api/audit").status_code == 401
+            ok = client.get("/api/audit", headers=harness.auth_header(["admin"]))
             assert ok.status_code == 200
 
 State hygiene: ``isolated_service`` snapshots ``os.environ`` and ``sys.path``
@@ -292,7 +292,7 @@ SERVICES: tuple[ServiceSpec, ...] = (
     ServiceSpec(
         name="admin",
         service_dir="admin",
-        protected_path="/api/config",            # middleware + require_roles
+        protected_path="/api/audit",             # middleware + require_roles
         env=lambda tmp: {
             "DB_PATH": f"{tmp}/admin.db",
             "ROOT_PATH": "",

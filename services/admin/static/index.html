@@ -96,11 +96,6 @@ td{padding:7px 10px;vertical-align:middle}
 .dot.degraded{background:var(--orange)}
 .dot.checking{background:var(--mute)}
 
-.config-val{max-width:220px;overflow:hidden;text-overflow:ellipsis;
-  white-space:nowrap;color:var(--link);font-family:monospace;font-size:.78rem}
-.editable-input{background:var(--input);border:1px solid var(--link);
-  border-radius:4px;color:var(--text);padding:3px 7px;font-size:.78rem;
-  font-family:monospace;width:200px;outline:none}
 
 .toast{position:fixed;bottom:14px;right:14px;padding:9px 14px;border-radius:6px;
   font-size:.78rem;border:1px solid;z-index:500;max-width:300px;display:none}
@@ -117,7 +112,6 @@ td{padding:7px 10px;vertical-align:middle}
     <div class="nav-item"        data-view="services"      onclick="nav('services')">      <span>🔌</span> Services</div>
     <div class="nav-sep"></div>
     <div class="nav-item"        data-view="identity"      onclick="nav('identity')">      <span>👥</span> Identity</div>
-    <div class="nav-item"        data-view="config"        onclick="nav('config')">        <span>🔧</span> Config</div>
     <div class="nav-item"        data-view="announcements" onclick="nav('announcements')"> <span>📢</span> Announcements</div>
     <div class="nav-item"        data-view="audit"         onclick="nav('audit')">         <span>📋</span> Audit Log</div>
     <div class="sidebar-user">
@@ -167,7 +161,7 @@ function nav(view){
   _view=view;
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
   const titles={dashboard:'Dashboard',services:'Service Health',identity:'Identity',
-    config:'System Config',announcements:'Announcements',audit:'Audit Log'};
+    announcements:'Announcements',audit:'Audit Log'};
   document.getElementById('page-title').textContent=titles[view]||view;
   renderCurrent();
 }
@@ -175,7 +169,6 @@ function renderCurrent(){
   if(_view==='dashboard')     renderDashboard();
   else if(_view==='services') renderServices();
   else if(_view==='identity') renderIdentity();
-  else if(_view==='config')   renderConfig();
   else if(_view==='announcements') renderAnnouncements();
   else if(_view==='audit')    renderAudit();
 }
@@ -345,45 +338,6 @@ async function disableUser(id,name){
     await api(`api/identity/users/${id}`,{method:'DELETE'});
     toast(`User '${name}' disabled`);
     document.getElementById('id-result').innerHTML='';
-  }catch(e){toast(e.message,'err');}
-}
-
-// ── Config ────────────────────────────────────────────────────────────────────
-async function renderConfig(){
-  const el=document.getElementById('content');
-  el.innerHTML='<div class="empty">Loading…</div>';
-  try{
-    const cfg=await api('api/config');
-    el.innerHTML=`<div class="section">
-      <div class="section-hdr"><span class="section-title">System Configuration</span></div>
-      <table><thead><tr><th>Key</th><th>Value</th><th>Description</th><th>Updated By</th><th>Updated</th><th></th></tr></thead>
-        <tbody>${cfg.map(c=>`<tr>
-          <td style="font-family:monospace;font-size:.75rem;color:var(--link)">${esc(c.key)}</td>
-          <td id="cfgv-${esc(c.key)}"><span class="config-val">${esc(c.value)}</span></td>
-          <td style="color:var(--mute);font-size:.75rem;max-width:200px">${esc(c.description||'')}</td>
-          <td style="color:var(--mute);font-size:.72rem">${esc(c.updated_by||'—')}</td>
-          <td style="color:var(--mute);font-size:.72rem">${fmtDate(c.updated_at)}</td>
-          <td><button class="btn" onclick="editConfig('${esc(c.key)}','${esc(c.value).replace(/'/g,"\\'")}')">Edit</button></td>
-        </tr>`).join('')}</tbody>
-      </table>
-    </div>`;
-  }catch(e){el.innerHTML=`<div class="empty" style="color:var(--red)">${esc(e.message)}</div>`;}
-}
-
-function editConfig(key,oldVal){
-  const cell=document.getElementById(`cfgv-${key}`);
-  if(!cell)return;
-  cell.innerHTML=`<input class="editable-input" id="cfg-inp-${key}" value="${esc(oldVal)}">
-    <button class="btn pri" style="margin-left:5px" onclick="saveConfig('${key}')">Save</button>
-    <button class="btn" style="margin-left:3px" onclick="renderConfig()">Cancel</button>`;
-  document.getElementById(`cfg-inp-${key}`).focus();
-}
-async function saveConfig(key){
-  const val=document.getElementById(`cfg-inp-${key}`)?.value??'';
-  try{
-    await api(`api/config/${key}`,{method:'PUT',body:JSON.stringify({value:val})});
-    toast(`Config '${key}' updated`);
-    renderConfig();
   }catch(e){toast(e.message,'err');}
 }
 

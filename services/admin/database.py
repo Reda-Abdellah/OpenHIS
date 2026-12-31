@@ -14,13 +14,6 @@ CREATE TABLE IF NOT EXISTS audit_log (
     ip          TEXT,
     created_at  TEXT DEFAULT (datetime('now'))
 );
-CREATE TABLE IF NOT EXISTS system_config (
-    key         TEXT PRIMARY KEY,
-    value       TEXT NOT NULL,
-    description TEXT,
-    updated_at  TEXT DEFAULT (datetime('now')),
-    updated_by  TEXT
-);
 CREATE TABLE IF NOT EXISTS announcements (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     title       TEXT NOT NULL,
@@ -49,18 +42,6 @@ CREATE TABLE IF NOT EXISTS service_registry (
 CREATE INDEX IF NOT EXISTS idx_reg_profile ON service_registry(profile);
 CREATE INDEX IF NOT EXISTS idx_reg_status  ON service_registry(status);
 """
-
-CONFIG_DEFAULTS = [
-    ('maintenance_mode',        'false',  'Put system in maintenance mode (true/false)'),
-    ('patient_portal_enabled',  'true',   'Enable patient self-service portal'),
-    ('hl7_mllp_enabled',        'true',   'Enable HL7 MLLP TCP listener on port 2575'),
-    ('ai_auto_trigger_enabled', 'true',   'Enable automatic AI pipeline triggers on DICOM ingest'),
-    ('max_login_attempts',      '5',      'Max failed patient-portal login attempts'),
-    ('session_timeout_hours',   '24',     'Patient portal session lifetime in hours'),
-    ('radiology_sla_hours',     '24',     'Target radiology report turnaround (hours)'),
-    ('critical_alert_email',    '',       'Email address for critical lab value alerts'),
-]
-
 
 @contextmanager
 def get_db():
@@ -106,10 +87,3 @@ def delete_audit_before(date: datetime) -> int:
 def init_db():
     with get_db() as db:
         db.executescript(SCHEMA)
-        # Seed default config keys (ignore if exists)
-        for key, val, desc in CONFIG_DEFAULTS:
-            db.execute(
-                "INSERT OR IGNORE INTO system_config(key,value,description)"
-                " VALUES(?,?,?)",
-                (key, val, desc)
-            )

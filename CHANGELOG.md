@@ -11,11 +11,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-21: `AUDIT_RETENTION_DAYS` limits the audit logs of the integration-hub, the MPI and the administration. The default, 0, keeps everything as before; see [data-retention.md](docs/explaining_the_project/data-retention.md)
 
 ### Changed
-- `opm config set` no longer takes a service name, which was ignored: `opm config set KEY VALUE`
+- `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
-- T-19: `opm status`, `opm config` and `opm upgrade` do what they say. The first two always got a 401 from the admin service. `opm upgrade` went on without a look at the health of each service, and started the old images of the services of this repository
+- DEF-091: `/admin/api/platform/profiles` and `/ram` know the active profiles
+- T-19: `opm status` and `opm upgrade` do what they say. The first always got a 401 from the admin service. `opm upgrade` went on without a look at the health of each service, and started the old images of the services of this repository
 - `opm` no longer waits without end for a Docker that does not answer
+
+### Removed
+- DEF-091: the page "Config" of the dashboard, `/admin/api/config` and `opm config`. No service ever read these eight settings: a changed `maintenance_mode` or `critical_alert_email` had no effect. The settings of a site are in `.env`
+- DEF-091: `/admin/api/profiles/enable` and `/disable`, which answered "Enabled" and changed nothing: use `opm enable` and `opm disable`. `/admin/api/profiles/active` goes too: see `/admin/api/platform/profiles`
 
 ---
 
