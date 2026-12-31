@@ -67,6 +67,7 @@ def test_manifest_declares_all_published_lab_topics():
     expected = {
         "lab_order.routed",
         "imaging_order.routed",
+        "imaging_order.stopped",
         "lab_result.ready",
     }
     missing = expected - publishes

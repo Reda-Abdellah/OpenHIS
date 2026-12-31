@@ -126,8 +126,10 @@ class World:
         return httpx.Response(200, json={"entry": [{"resource": r} for r in resources]})
 
     def add_order(self, oid, name="Haemoglobin", concept_class="Test", loinc="718-7",
-                  status="active", age=60, start="2027-01-15T07:59:00+00:00", **details):
-        """Record an order in OpenMRS, `age` seconds ago."""
+                  status="active", age=60, start="2027-01-15T07:59:00+00:00", replaces=None,
+                  **details):
+        """Record an order in OpenMRS, `age` seconds ago. With `replaces`, it changes
+        another one, or stops it when its own status is "unknown"."""
         codings = [{"code": "21AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "display": name}]
         if loinc:
             codings.append({"system": "http://loinc.org", "code": loinc})
@@ -144,6 +146,10 @@ class World:
             "encounter": {"reference": "Encounter/enc-1", "type": "Encounter"},
             "occurrencePeriod": {"start": start},
             "requester": {"reference": "Practitioner/pr-1", "display": "Dr Grey"}})
+        if replaces:
+            self.orders[-1]["replaces"] = [{"reference": f"ServiceRequest/{replaces}"}]
+            # OpenMRS does not change the date of the order that it ends.
+            next(o for o in self.orders if o["id"] == replaces)["status"] = "completed"
         self.order_details[oid] = {
             "urgency": "ROUTINE", "laterality": None, "clinicalHistory": None,
             "instructions": None, "commentToFulfiller": None,
@@ -349,7 +355,7 @@ class World:
                 elif rtype == "Task":
                     # OpenELIS rejects, as a duplicate, an order it is asked for again.
                     assert resource["id"] not in self.tasks
-                    self.tasks[resource["id"]] = resource
+                    self.tasks[resource["id"]] = {**resource, "meta": {"versionId": "1"}}
                 elif rtype == "ServiceRequest":
                     self.writes.append("openelis:ServiceRequest")
                     self.stored[resource["id"]] = resource
@@ -357,6 +363,12 @@ class World:
                     self.practitioners[resource["id"]] = resource
             return httpx.Response(200, json={"resourceType": "Bundle"})
         if parent == "Task":
+            if not self.up["openelis"]:
+                return httpx.Response(self.status)
+            if req.method == "PUT":
+                if req.headers["If-Match"] != f'W/"{self.tasks[kind]["meta"]["versionId"]}"':
+                    return httpx.Response(412)
+                self.tasks[kind] = json.loads(req.content)
             return httpx.Response(200, json=self.tasks[kind]) if kind in self.tasks \
                 else httpx.Response(404)
         if kind == "Task":

@@ -2,8 +2,9 @@
 bus_consumer — imaging orders of OpenMRS → RIS worklist.
 
 The integration-hub reads the orders in OpenMRS and publishes them as
-imaging_order.routed. The bus can deliver an event several times: an order
-already taken in is left as it is.
+imaging_order.routed, then as imaging_order.stopped when the clinician stops or
+changes one. The bus can deliver an event several times: an order already taken
+in is left as it is.
 
 Consumer group: ris
 Consumer name:  ris-1
@@ -42,11 +43,29 @@ async def _handle_imaging_order(order: dict) -> None:
     log.info("OpenMRS order %s %s", order["omrs_id"], "added" if added else "already here")
 
 
+async def _handle_order_stopped(event: dict) -> None:
+    """Take the exam off the worklist, unless it is done or has a report."""
+    with get_db() as db:
+        order = db.execute(
+            """SELECT o.id, o.status, r.id AS report_id FROM orders o
+               LEFT JOIN reports r ON r.order_id = o.id WHERE o.openmrs_order_id=?""",
+            (event["omrs_id"],)).fetchone()
+        if not order:       # its own event failed: both come back later
+            raise LookupError(f"OpenMRS order {event['omrs_id']} is not here yet")
+        if order["status"] == "COMPLETED" or order["report_id"]:
+            log.warning("OpenMRS order %s stopped, but its exam is done", event["omrs_id"])
+            return
+        db.execute("UPDATE orders SET status='CANCELLED', updated_at=datetime('now') WHERE id=?",
+                   (order["id"],))
+    log.info("OpenMRS order %s stopped", event["omrs_id"])
+
+
 async def consume_loop() -> None:
     """Main consumer loop — runs until the task is cancelled."""
     await BusConsumer(
         redis_url=REDIS_URL,
         group="ris",
         consumer="ris-1",
-        handlers={"imaging_order.routed": _handle_imaging_order},
+        handlers={"imaging_order.routed": _handle_imaging_order,
+                  "imaging_order.stopped": _handle_order_stopped},
     ).run()

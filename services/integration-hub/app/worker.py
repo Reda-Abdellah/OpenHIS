@@ -122,11 +122,9 @@ async def _read_order(sr: dict) -> tuple[str, str]:
     return concept["display"], concept["conceptClass"]["name"]
 
 
-async def _route_order(oid: str, sr: dict, concept: tuple[str, str]) -> None:
-    name, concept_class = concept
+def _department(sr: dict, concept_class: str) -> tuple[str | None, str | None, str | None]:
+    """(profile, delivery route, why it goes nowhere) of an order."""
     profile, route = _DEPARTMENTS.get(concept_class, (None, None))
-    if profile and not is_deployed(profile):
-        return
     refused = None
     if not route:
         refused = f"OpenMRS classes it as {concept_class}, which no department takes"
@@ -134,6 +132,14 @@ async def _route_order(oid: str, sr: dict, concept: tuple[str, str]) -> None:
             c.get("system") == "http://loinc.org" for c in sr["code"]["coding"]):
         # This class also holds what no laboratory does, such as an ECG.
         refused = "it has no LOINC code, by which OpenELIS knows its tests"
+    return profile, route, refused
+
+
+async def _route_order(oid: str, sr: dict, concept: tuple[str, str]) -> None:
+    name, concept_class = concept
+    profile, route, refused = _department(sr, concept_class)
+    if profile and not is_deployed(profile):
+        return
     if refused:
         await audit.log_event("order_not_routed", "ServiceRequest", oid, "omrs→hub",
                               "not_supported", f"{name}: {refused}")
@@ -186,6 +192,27 @@ async def _order_in_ris(_oid: str, _sr: dict, _entry: str) -> None:
     state.orders_synced += 1
 
 
+async def _route_stop(oid: str, order: dict, concept: tuple[str, str]) -> None:
+    """Tell the department that has this order that the clinician ended it."""
+    name, concept_class = concept
+    _, route, refused = _department(order, concept_class)
+    if not refused:
+        await delivery.deliver(route.replace("orders", "stops"), oid, {**order, "name": name})
+    await _mark_delivered("stops", oid)
+
+
+async def _stop_lab_order(order: dict) -> bool:
+    if not await openelis.withdraw_order(order["id"]):
+        raise delivery.NotSupported(
+            f"{order['name']}: stopped or changed in OpenMRS after OpenELIS took it. OpenELIS "
+            "cannot cancel it from here: tell the laboratory")
+    return True
+
+
+async def _stop_imaging_order(order: dict) -> str | None:
+    return await bus.publish("imaging_order.stopped", {"omrs_id": order["id"]})
+
+
 # The keys double as names of the "hub:dedup:*" delivered sets.
 delivery.ROUTES.update({
     "patients": Route(
@@ -202,6 +229,12 @@ delivery.ROUTES.update({
     "imaging-orders": Route(
         "ServiceRequest", "omrs→ris", "order_routed", "order_route_failed",
         _send_imaging_order, _order_in_ris),
+    "stops": Route(
+        "ServiceRequest", "omrs→hub", None, "order_not_stopped", _read_order, _route_stop),
+    "lab-stops": Route(
+        "ServiceRequest", "omrs→oe", "order_stopped", "order_not_stopped", _stop_lab_order),
+    "imaging-stops": Route(
+        "ServiceRequest", "omrs→ris", "order_stopped", "order_not_stopped", _stop_imaging_order),
 })
 
 
@@ -252,11 +285,19 @@ async def _move_cursor(key: str, items: list[dict], latest: float) -> None:
 
 
 async def _sync_orders() -> int:
-    """Read the new orders of OpenMRS and send each to its department."""
+    """Read the new orders of OpenMRS and send each to its department.
+
+    To stop an order, or to change it, OpenMRS ends it and records another one that
+    replaces it: active when it is a change.
+    """
     latest = await _read_cursor("orders")
     before = state.orders_synced
     orders = await openmrs.get_service_requests(latest - _OVERLAP)
     for sr in orders:
+        for ended in sr.get("replaces", []):
+            oid = ended["reference"].split("/")[-1]
+            if await _is_delivered("orders", oid):
+                await _deliver_new("stops", {"id": oid, "code": sr["code"]})
         if sr["status"] == "active":
             await _deliver_new("orders", sr)
     await _move_cursor("orders", orders, latest)
