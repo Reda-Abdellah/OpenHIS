@@ -6,8 +6,10 @@
 # The OS resolver always maps localhost → 127.0.0.1 (glibc hardcoded),
 # but the JVM can use a custom file via -Djdk.net.hosts.file.
 #
-# Because this file replaces ALL JVM DNS, we must also include every Docker
-# hostname the app needs (openelis-db, keycloak, etc.).
+# Because this file replaces ALL JVM DNS, it must also have every Docker hostname
+# the app needs: compose gives them fixed addresses, and puts them in /etc/hosts.
+# Asking for them here fails when the other container starts later, and gives an
+# address that may change.
 
 JAVA_HOSTS="/tmp/java-hosts"
 
@@ -28,17 +30,8 @@ cat > "$JAVA_HOSTS" <<EOF
 $NGINX_IP localhost
 EOF
 
-# Copy all OTHER entries from /etc/hosts (container IP, etc.)
+# Copy all OTHER entries from /etc/hosts (container IP, openelis-db, keycloak)
 awk '!/localhost/ && !/^#/ && NF' /etc/hosts >> "$JAVA_HOSTS"
-
-# Resolve Docker service hostnames the app needs and add them.
-# getent hosts uses the container's DNS resolver (Docker embedded DNS).
-for host in openelis-db keycloak redis nginx; do
-    resolved=$(getent hosts "$host" 2>/dev/null | awk '{print $1}')
-    if [ -n "$resolved" ]; then
-        echo "$resolved $host" >> "$JAVA_HOSTS"
-    fi
-done
 
 echo "[entrypoint-wrapper] JVM hosts file contents:"
 cat "$JAVA_HOSTS"

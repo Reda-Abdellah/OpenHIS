@@ -2280,6 +2280,78 @@ blocks after five wrong answers. `critical_alert_email` announced alerts that no
 
 ---
 
+### DEF-092 — After a power cut, OpenELIS stays dead when its database starts later than itself  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `infra/openelis/entrypoint-wrapper.sh`, `compose/profiles/laboratory.yml`
+**Symptom:** every page of OpenELIS redirects without end until someone restarts it. Docker shows the
+container as unhealthy and does nothing about it.
+**Root cause:** `make up` starts the database first. Docker itself, when the computer starts, starts
+everything at once. The start script then looked for the address of the database only once, and Java
+kept a list without it. Even with the address, OpenELIS does not try its database again after a
+failed start: Tomcat goes on without the application.
+**Fix:** the database and Keycloak have fixed addresses, which do not depend on who starts first. The
+health check ends the container when it sees a dead OpenELIS; Docker starts it again.
+**Tests:** `tests/unit/platform/test_env_wiring.py`; e2e S6.4.
+
+---
+
+### DEF-093 — An application that is down for more than a few minutes misses the patients, the orders and the results of that time  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `services/integration-hub/app/delivery.py`, `bus_consumer.py`; `openhis_sdk/bus.py`
+**Symptom:** OpenELIS was down for 10 minutes; 70 of the 140 patients registered in the MPI meanwhile
+never reached it, and nothing on the screens said so.
+**Root cause:** the hub gave up after 5 tries, about 8 minutes, until an administrator called
+`/api/atomfeed/trigger`. For a patient of the MPI, it was the bus that gave up, after less than
+3 minutes: the event then went to `openhis:events:dlq`, which nothing reads.
+**Fix:** the hub tries again for a week, at least once an hour. The patients of the MPI go through the
+same queue as the rest. An event of the bus is given up after about an hour.
+**To know:** the audit log has the first five failures, then `retry_continues`. `retry_exhausted`
+means that the week is over. What is already in `openhis:events:dlq` on an existing site stays there:
+see ADR 0005 to send it again.
+**Tests:** `tests/unit/integration-hub/test_delivery_retry.py`, `test_bus_consumer_patient_synced.py`;
+e2e S6.4.
+
+---
+
+### DEF-094 — An analysis of the AI controller that a restart interrupts stays "running" for ever  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `services/ai-controller/runner.py`, `main.py`
+**Symptom:** the job stays `PENDING` or `RUNNING`, and the same image is not analysed again: it "has a
+job". The container of the pipeline stays too. A simple restart of the service is enough.
+**Root cause:** a job runs in the memory of the service, which did not look at its table when it started.
+**Fix:** at its start, the service removes what the interrupted jobs left, and runs them again, one at a
+time. A job waits about 5 minutes for Orthanc or the hub, which may be starting too.
+**To know:** on an existing site, the jobs interrupted in the past run at the first start.
+**Tests:** `tests/unit/ai-controller/test_interrupted_jobs.py`; e2e S6.4.
+
+---
+
+### DEF-095 — An image that arrives while the hub or the AI controller is down is never announced  *(FIXED 2026-12-31 — validated on a local stack)*
+
+**Affected:** `infra/orthanc/plugin.py`
+**Symptom:** the image is in Orthanc, but no analysis starts, OpenMRS has no trace of it and
+`dicom.stored` is not published.
+**Root cause:** Orthanc announced each image once, without a second try.
+**Fix:** the plugin follows the log of changes that Orthanc keeps in its database, and notes there how
+far it has told each of the two services. It goes on from that place after an outage, a power cut or a
+new version of Orthanc.
+**To know:** the first start with this version begins at the end of the log: the images missed before are
+not announced. An image that a service refuses 30 times (5 minutes) is left out, with an error in
+the log of Orthanc.
+**Tests:** `tests/unit/orthanc_plugin/test_plugin_announce.py`; e2e S6.4.
+
+---
+
+### DEF-096 — A series of several images is analysed as soon as its first image arrives  *(OPEN)*
+
+**Affected:** `services/ai-controller/main.py` (`trigger_instance`), `infra/orthanc/plugin.py`
+**Symptom (read in the code, not reproduced yet):** the pipeline gets the images that are there when it
+starts. For a CT, a few of some hundreds. The next ones do not start it again: the series "has a job".
+Radiographs of one image are not concerned.
+**Way out:** Orthanc says when a series no longer changes (`StableSeries`): start the analysis then.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

@@ -156,7 +156,7 @@ OpenHIS processes Protected Health Information (PHI). The platform is designed w
 - **Fail loudly**: every service exits at startup if a required environment variable is missing — no silent degraded modes
 - **Fail closed**: JWT validation returns `503 Identity provider not configured` if Keycloak is unreachable — never fail-open
 - **Audit everything**: the integration-hub writes an audit entry for every cross-system write (success, failure, retry, exhaustion)
-- **Retry safely**: failed syncs are queued with exponential backoff (max 5 attempts); exhausted items are recorded and never silently dropped
+- **Retry safely**: failed syncs are queued with exponential backoff and retried for a week; exhausted items are recorded and never silently dropped
 - **No credentials in code**: all secrets via environment variables; CI blocks any `CHANGEMEBEFOREDEPLOY` token in `.env` at deploy time
 - **Trusted-network model**: OpenHIS is designed for deployment inside a hospital intranet or private VPC, not exposed directly to the public internet
 

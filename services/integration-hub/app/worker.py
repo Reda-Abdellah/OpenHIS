@@ -338,12 +338,12 @@ _cycle = asyncio.Lock()
 async def poll_once(requeue_failed: bool = False) -> dict:
     """Run one full sync cycle. Returns a summary dict.
 
-    requeue_failed gives the items that exhausted their retries a new round.
+    requeue_failed gives the items recorded as failed a new round, now.
     """
     summary = {"patients": 0, "orders": 0, "results": 0}
     async with _cycle:
         if requeue_failed:
-            await retry_queue.requeue_exhausted()
+            await retry_queue.requeue_failed(delivery.AUDITED_RETRIES)
         if is_deployed("emr"):
             summary["patients"] = await _stage("Patient", _sync_patients)
             if is_deployed("laboratory") or is_deployed("imaging"):

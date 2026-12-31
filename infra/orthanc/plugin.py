@@ -1,8 +1,10 @@
 """
-Orthanc Python plugin – forwards every stored instance to:
-  1. AI Controller  (existing)  → triggers AI pipeline rules
-  2. FHIR Bridge    (new)       → creates FHIR ImagingStudy resource
-Both calls are fire-and-forget on daemon threads; either can fail silently.
+Orthanc Python plugin – tells of every stored instance:
+  1. the AI Controller       → triggers AI pipeline rules
+  2. the integration hub     → creates a FHIR ImagingStudy resource, bus event
+Orthanc keeps a log of what it receives in its database. One thread for each
+target follows it, and keeps its place there too: a target that is down for an
+hour, or a power cut, delays the news and loses none.
 
 Both downstream targets now enforce JWT (the AI controller via middleware,
 the hub's event-ingest routes via the internal-sync role), so each POST
@@ -114,75 +116,101 @@ def _post_json(url: str, data: dict, timeout: int = 8) -> None:
         _do_post(url, payload, _get_token(force_refresh=True), timeout)
 
 
-# ── per-target notifiers ───────────────────────────────────────────────────────
+# ── targets ────────────────────────────────────────────────────────────────────
 
-def _notify_ai_controller(instance_id: str) -> None:
-    """Notify the AI Controller. Runs in a daemon thread."""
-    try:
-        _post_json(
-            f"{AI_CONTROLLER_URL}/api/trigger-instance",
-            {"instance_id": instance_id},
-        )
-        orthanc.LogInfo(f"[plugin] AI Controller notified: {instance_id}")
-    except urllib.error.URLError as e:
-        orthanc.LogWarning(f"[plugin] AI Controller unreachable for {instance_id}: {e}")
-    except Exception as e:
-        orthanc.LogError(f"[plugin] AI trigger failed for {instance_id}: {e}")
+# name → (URL, key of the instance id in the message)
+TARGETS = {
+    "ai-controller": (f"{AI_CONTROLLER_URL}/api/trigger-instance", "instance_id"),
+}
+if FHIR_BRIDGE_URL:
+    TARGETS["integration-hub"] = (f"{FHIR_BRIDGE_URL}/api/events/dicom-stored", "instanceId")
 
+# Where each target is in the log. Not a "global property" of Orthanc: those
+# belong to one server id, and a container gets another one when it is replaced.
+PLACES = "openhis-announced"
 
-def _notify_fhir_bridge(instance_id: str) -> None:
-    """
-    Notify the FHIR Bridge with the stored instance ID.
-    The bridge will:
-      - Resolve instance → series → study via Orthanc REST
-      - Build a FHIR R4 ImagingStudy resource
-      - PUT it to the HAPI FHIR server (if FHIR_ENABLED=true)
-    Runs in a daemon thread; skipped entirely if FHIR_BRIDGE_URL is unset.
-    """
-    if not FHIR_BRIDGE_URL:
-        return
-    try:
-        _post_json(
-            f"{FHIR_BRIDGE_URL}/api/events/dicom-stored",
-            {"instanceId": instance_id},
-            timeout=6,            # slightly shorter: FHIR bridge is optional
-        )
-        orthanc.LogInfo(f"[plugin] FHIR Bridge notified: {instance_id}")
-    except urllib.error.URLError as e:
-        # Degraded gracefully — FHIR bridge may not be running in all environments
-        orthanc.LogWarning(f"[plugin] FHIR Bridge unreachable for {instance_id}: {e}")
-    except Exception as e:
-        orthanc.LogError(f"[plugin] FHIR Bridge notify failed for {instance_id}: {e}")
+RETRY_DELAY_S = 10
+# A target that answers an error for one instance, deleted since for instance,
+# must not wait for ever: the next ones would never be announced.
+MAX_REFUSALS  = 30
+
+_stopping = threading.Event()
+_news     = threading.Event()
 
 
-# ── Orthanc callback ───────────────────────────────────────────────────────────
+def _announce(name: str, url: str, key: str, instance_id: str) -> None:
+    """Returns once the target has the news, or has refused it MAX_REFUSALS times."""
+    refusals = 0
+    while not _stopping.is_set():
+        try:
+            _post_json(url, {key: instance_id})
+            orthanc.LogInfo(f"[plugin] {name} notified: {instance_id}")
+            return
+        except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code not in (401, 403):
+                refusals += 1
+            if refusals >= MAX_REFUSALS:
+                orthanc.LogError(f"[plugin] {name} refuses {instance_id}, not announced: {e}")
+                return
+            orthanc.LogWarning(f"[plugin] {name} not notified of {instance_id}, will retry: {e}")
+        _stopping.wait(RETRY_DELAY_S)
 
-def on_stored_instance(dicom, instance_id: str) -> None:
-    """
-    Called by Orthanc for every newly stored DICOM instance.
-    Spawns two independent daemon threads — one per downstream target.
-    Each thread has its own try/except so failures are fully isolated.
-    """
-    threading.Thread(
-        target=_notify_ai_controller,
-        args=(instance_id,),
-        daemon=True,
-        name=f"ai-{instance_id[:8]}",
-    ).start()
 
-    threading.Thread(
-        target=_notify_fhir_bridge,
-        args=(instance_id,),
-        daemon=True,
-        name=f"fhir-{instance_id[:8]}",
-    ).start()
+def _follow(name: str) -> None:
+    """Announce to one target what the log of Orthanc has after its place."""
+    url, key = TARGETS[name]
+    place = orthanc.GetKeyValue(PLACES, name)
+    if place is None:       # first start: the images of before were announced in their time
+        place = str(json.loads(orthanc.RestApiGet("/changes?last"))["Last"]).encode()
+        orthanc.StoreKeyValue(PLACES, name, place)
+    done = int(place)
+    while not _stopping.is_set():
+        _news.clear()
+        page = json.loads(orthanc.RestApiGet(f"/changes?since={done}&limit=100"))
+        for change in page["Changes"]:
+            if change["ChangeType"] == "NewInstance":
+                _announce(name, url, key, change["ID"])
+                if _stopping.is_set():
+                    return
+            done = change["Seq"]
+            orthanc.StoreKeyValue(PLACES, name, str(done).encode())
+        if page["Done"]:
+            _news.wait(RETRY_DELAY_S)
+
+
+def _follow_for_ever(name: str) -> None:
+    while not _stopping.is_set():
+        try:
+            _follow(name)
+        except Exception as e:          # the database of Orthanc, for instance
+            orthanc.LogError(f"[plugin] {name}: {e}")
+            _stopping.wait(RETRY_DELAY_S)
+
+
+# ── Orthanc callbacks ──────────────────────────────────────────────────────────
+
+_threads: list = []
+
+
+def on_change(change_type, level, resource_id) -> None:
+    if change_type == orthanc.ChangeType.ORTHANC_STARTED:
+        for name in TARGETS:
+            _threads.append(threading.Thread(target=_follow_for_ever, args=(name,), name=name))
+            _threads[-1].start()
+    elif change_type == orthanc.ChangeType.ORTHANC_STOPPED:
+        _stopping.set()
+        _news.set()
+        for thread in _threads:
+            thread.join()
+    elif change_type == orthanc.ChangeType.NEW_INSTANCE:
+        _news.set()
 
 
 # ── registration ───────────────────────────────────────────────────────────────
 
-orthanc.RegisterOnStoredInstanceCallback(on_stored_instance)
-orthanc.LogInfo(f"[plugin] AI Controller target  : {AI_CONTROLLER_URL}")
-orthanc.LogInfo(f"[plugin] FHIR Bridge target    : {FHIR_BRIDGE_URL or '(disabled)'}")
+orthanc.RegisterOnChangeCallback(on_change)
+for _name, (_url, _) in TARGETS.items():
+    orthanc.LogInfo(f"[plugin] {_name}: {_url}")
 orthanc.LogInfo(
     "[plugin] Keycloak auth         : "
     + (f"{KC_TOKEN_URL} (client {KC_CLIENT_ID})" if KC_TOKEN_URL else "(disabled — unauthenticated)")

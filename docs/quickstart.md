@@ -221,7 +221,8 @@ Keycloak).
 ### Validation de bout en bout
 
 Les scénarios V&V (identité patient, flux labo, RBAC, plan admin, HL7, …)
-s'exécutent contre la pile vivante en ~13 secondes :
+s'exécutent contre la pile vivante en ~3 minutes. Ils créent des patients
+fictifs et redémarrent des services : ne les lancez pas sur un site en service.
 
 ```bash
 pip install pytest httpx     # une seule fois, dans le venv

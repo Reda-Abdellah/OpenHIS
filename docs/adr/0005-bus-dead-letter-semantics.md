@@ -35,7 +35,7 @@ type verbatim).
    or on a crashed peer — and increments their delivery counter.
 
 3. **Dead-letter after N attempts.** When a handler fails and `XPENDING`
-   reports the entry has been delivered `max_delivery` times (default 5), the
+   reports the entry has been delivered `max_delivery` times (default 120: about an hour), the
    entry is copied to the dead-letter stream and the original is acked so the
    group is never blocked by a poison message:
 
@@ -52,7 +52,7 @@ type verbatim).
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `max_delivery` | 5 | failed deliveries before the entry is dead-lettered |
+| `max_delivery` | 120 (5 until December 2026) | failed deliveries before the entry is dead-lettered |
 | `idle_ms` | 30 000 | how long an entry must sit idle in the PEL before XAUTOCLAIM retries it |
 
 ### Operational notes
@@ -78,6 +78,11 @@ docker exec -it openhis-redis-1 redis-cli XADD openhis:events '*' type <type> pa
   exercised.
 - Monitoring should watch `XLEN openhis:events:dlq` — a growing DLQ means a
   consumer is systematically failing.
+
+- With 5 deliveries, an event was given up after less than 3 minutes. An outage of
+  OpenELIS of 10 minutes left 70 patients out of it for ever (DEF-093). A handler that
+  depends on another application must not count on the bus for more than an hour: it
+  gives the item to the queue of the integration hub (`app/delivery.py`), which keeps it.
 
 ## Verification
 
