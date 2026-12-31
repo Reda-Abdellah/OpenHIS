@@ -66,8 +66,9 @@ services:
       POSTGRES_DB: orthanc
       POSTGRES_USER: ${POSTGRES_USER:-orthanc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orthanc}
-      # Read by init-databases.sh to create the role the mpi service uses.
+      # Read by init-databases.sh, for the roles of the mpi service and of Keycloak.
       MPI_DB_PASS: ${MPI_DB_PASS:-mpi}
+      KEYCLOAK_DB_PASSWORD: &keycloak-db-password ${KEYCLOAK_DB_PASSWORD:-${POSTGRES_PASSWORD:-orthanc}}
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ../infra/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
@@ -75,10 +76,31 @@ services:
     restart: unless-stopped
     logging: *logging
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orthanc} -d orthanc"]
+      # 127.0.0.1: during its first start, PostgreSQL answers inside the container only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-orthanc} -d orthanc"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # One-shot: the databases and the roles that a new version needs, on a site
+  # whose PostgreSQL exists already. Changes nothing when they are there.
+  postgres-init:
+    image: postgres:15
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["bash", "/init-databases.sh"]
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-orthanc}
+      POSTGRES_USER: ${POSTGRES_USER:-orthanc}
+      MPI_DB_PASS: ${MPI_DB_PASS:-mpi}
+      KEYCLOAK_DB_PASSWORD: *keycloak-db-password
+    volumes:
+      - ../infra/postgres/init-databases.sh:/init-databases.sh:ro
+    networks: [openhis-net]
+    restart: "no"
+    logging: *logging
 
   # ── Admin management plane ─────────────────────────────────────────────────
   # FastAPI service: users, config, service health, audit log, announcements.
@@ -249,8 +271,19 @@ services:
   # Console login: KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD (.env), read at first boot only
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
+    entrypoint: ["bash", "/opt/keycloak/start.sh"]
     command: ["start", "--import-realm"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
     environment:
+      # Users, passwords and settings changed after the first import live there.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: *keycloak-db-password
+      # Its default, 100, is all that PostgreSQL accepts for every service together.
+      KC_DB_POOL_MAX_SIZE: "20"
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
       KC_HTTP_RELATIVE_PATH: /keycloak
@@ -263,8 +296,9 @@ services:
       # There is one Keycloak: do not look for others.
       KC_CACHE: local
     volumes:
-      # Users, passwords and settings changed after the first import live here.
+      # Up to version 0.7, the accounts were here: start.sh moves them to PostgreSQL.
       - keycloak-data:/opt/keycloak/data
+      - ../infra/keycloak/start.sh:/opt/keycloak/start.sh:ro
       - ../infra/keycloak/openhis-realm.json:/opt/keycloak/data/import/openhis-realm.json:ro
     networks: [openhis-net]
     restart: unless-stopped

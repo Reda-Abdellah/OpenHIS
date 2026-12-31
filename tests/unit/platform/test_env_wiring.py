@@ -45,6 +45,20 @@ def test_mpi_role_gets_the_password_the_mpi_service_uses():
     assert "PASSWORD 'mpi'" not in script
 
 
+def test_keycloak_role_gets_the_password_keycloak_uses():
+    password = "${KEYCLOAK_DB_PASSWORD:-${POSTGRES_PASSWORD:-orthanc}}"      # not in the .env of 0.7
+    assert _base_service("keycloak")["environment"]["KC_DB_PASSWORD"] == password
+    for name in ("postgres", "postgres-init"):      # a new site, an existing one
+        service = _base_service(name)
+        assert service["environment"]["KEYCLOAK_DB_PASSWORD"] == password
+        assert any("infra/postgres/init-databases.sh" in volume for volume in service["volumes"])
+
+
+def test_postgres_is_healthy_only_when_the_other_containers_reach_it():
+    """During its first start, it listens inside its own container only."""
+    assert "pg_isready -h 127.0.0.1" in _base_service("postgres")["healthcheck"]["test"][1]
+
+
 def test_init_script_does_not_assume_a_postgres_user_name():
     script = INIT_SH.read_text()
     assert "TO orthanc" not in script
