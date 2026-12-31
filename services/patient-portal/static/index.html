@@ -30,8 +30,6 @@ html,body{background:var(--bg);color:var(--text);min-height:100vh;
 .login-btn:hover{opacity:.88}
 .login-btn:disabled{opacity:.4;cursor:not-allowed}
 .login-err{color:var(--red);font-size:.78rem;margin-top:10px;min-height:20px}
-.login-hint{margin-top:18px;padding:10px 12px;background:var(--input);
-  border-radius:6px;font-size:.74rem;color:var(--mute);line-height:1.6;text-align:left}
 
 /* ── Portal ── */
 .portal-wrap{display:none;flex-direction:column;min-height:100vh}
@@ -81,7 +79,6 @@ td{padding:8px 10px;vertical-align:middle}
   font-size:.65rem;font-weight:600;line-height:1.6}
 .b-green{background:#162316;color:var(--green);border:1px solid #2a3d2a}
 .b-orange{background:#201a10;color:var(--orange);border:1px solid #5a3a00}
-.b-red{background:#200e10;color:var(--red);border:1px solid #3d1820}
 .b-blue{background:#162040;color:var(--link);border:1px solid #2a4a90}
 .b-grey{background:#1a1e25;color:var(--mute);border:1px solid #30363d}
 .btn{display:inline-flex;align-items:center;gap:5px;padding:5px 14px;
@@ -89,32 +86,11 @@ td{padding:8px 10px;vertical-align:middle}
   color:var(--text);font-size:.78rem;cursor:pointer;font-family:inherit;
   transition:all .12s}
 .btn:hover{background:var(--hover);border-color:var(--link)}
-.btn.pri{background:var(--link);border-color:var(--link);color:#fff}
-.btn.pri:hover{opacity:.88}
-.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.form-group{display:flex;flex-direction:column;gap:3px}
-.form-group label{font-size:.68rem;color:var(--mute);text-transform:uppercase;letter-spacing:.05em}
-.form-group input,.form-group select,.form-group textarea{background:var(--input);
-  border:1px solid var(--border);border-radius:5px;color:var(--text);
-  padding:6px 9px;font-size:.8rem;font-family:inherit;outline:none;
-  transition:border .12s}
-.form-group input:focus,.form-group select:focus{border-color:var(--link)}
-.form-group textarea{resize:vertical;min-height:60px}
-.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);
-  z-index:100;align-items:center;justify-content:center}
-.modal-bg.show{display:flex}
-.modal{background:var(--card);border:1px solid var(--border);border-radius:10px;
-  padding:24px;width:100%;max-width:440px}
-.modal h3{font-size:.93rem;font-weight:600;margin-bottom:16px}
 .profile-row{display:flex;justify-content:space-between;padding:7px 0;
   border-bottom:1px solid #1a1e25}
 .profile-row:last-child{border-bottom:none}
 .profile-key{font-size:.78rem;color:var(--mute)}
 .profile-val{font-size:.8rem;font-weight:500}
-.toast{position:fixed;bottom:16px;right:16px;padding:10px 16px;border-radius:6px;
-  font-size:.8rem;border:1px solid;z-index:300;max-width:320px;display:none}
-.toast.ok{background:#0d180d;border-color:#2a3d2a;color:var(--green)}
-.toast.err{background:#180d0d;border-color:#3d1a1a;color:var(--red)}
 </style></head>
 <body>
 
@@ -136,10 +112,6 @@ td{padding:8px 10px;vertical-align:middle}
     </div>
     <button class="login-btn" id="login-btn" onclick="login()">Sign In</button>
     <div class="login-err" id="login-err"></div>
-    <div class="login-hint">
-      <strong style="color:var(--text)">Demo:</strong> Create a patient in the EHR first,
-      then log in here using the same MRN and birthdate.
-    </div>
   </div>
 </div>
 
@@ -155,7 +127,6 @@ td{padding:8px 10px;vertical-align:middle}
     <div class="tab" data-tab="appointments" onclick="switchTab('appointments')">📅 Appointments</div>
     <div class="tab" data-tab="results" onclick="switchTab('results')">🧪 Lab Results</div>
     <div class="tab" data-tab="imaging" onclick="switchTab('imaging')">🩻 Imaging</div>
-    <div class="tab" data-tab="billing" onclick="switchTab('billing')">💳 Billing</div>
     <div class="tab" data-tab="profile" onclick="switchTab('profile')">👤 My Profile</div>
   </div>
   <div class="portal-content" id="portal-content">
@@ -163,50 +134,10 @@ td{padding:8px 10px;vertical-align:middle}
   </div>
 </div>
 
-<!-- ── Appointment Request Modal ── -->
-<div class="modal-bg" id="appt-modal">
-  <div class="modal">
-    <h3>📅 Request an Appointment</h3>
-    <div class="form-grid" style="margin-bottom:10px">
-      <div class="form-group" style="grid-column:span 2">
-        <label>Department</label>
-        <select id="req-dept">
-          <option>General Practice</option>
-          <option>Cardiology</option>
-          <option>Radiology</option>
-          <option>Laboratory</option>
-          <option>Orthopaedics</option>
-          <option>Oncology</option>
-          <option>Neurology</option>
-          <option>Emergency</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Preferred Date</label>
-        <input id="req-date" type="date">
-      </div>
-      <div class="form-group">
-        <label>&nbsp;</label>
-      </div>
-      <div class="form-group" style="grid-column:span 2">
-        <label>Reason for Visit</label>
-        <textarea id="req-reason" placeholder="Brief description…"></textarea>
-      </div>
-    </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn" onclick="closeApptModal()">Cancel</button>
-      <button class="btn pri" onclick="submitApptRequest()">Submit Request</button>
-    </div>
-  </div>
-</div>
-
-<div class="toast" id="toast"></div>
-
 <script>
 'use strict';
 const BASE = '/patient-portal/';
 let _token = null;
-let _tab   = 'dashboard';
 
 function esc(s){const d=document.createElement('div');d.textContent=s??'—';return d.innerHTML;}
 function fmt(v){return v??'—';}
@@ -217,13 +148,10 @@ function fmtDate(s){
   const d=new Date(/(Z|[+-]\d\d:\d\d)$/.test(t)?t:t+'Z');
   return isNaN(d)?s:d.toLocaleString('sv-SE',{dateStyle:'short',timeStyle:'short'});  // 2026-12-31 23:30
 }
-function fmtCur(v){return v!=null?'$'+Number(v).toFixed(2):'—';}
-function toast(msg,type='ok'){const t=document.getElementById('toast');t.className='toast '+type;t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3200);}
 
 function statusBadge(s){
-  const map={paid:'b-green',partial:'b-orange',pending:'b-red',
-             COMPLETED:'b-green',PENDING:'b-orange',scheduled:'b-blue',
-             cancelled:'b-grey',active:'b-green',final:'b-green',
+  const map={COMPLETED:'b-green',PENDING:'b-orange',Scheduled:'b-blue',
+             Requested:'b-orange',active:'b-green',final:'b-green',
              ok:'b-green',FINAL:'b-green'};
   return`<span class="badge ${map[s]||'b-grey'}">${esc(s||'—')}</span>`;
 }
@@ -306,10 +234,9 @@ function showPortal(name){
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 function switchTab(tab){
-  _tab=tab;
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
   const renders={dashboard:renderDashboard,appointments:renderAppointments,
-    results:renderResults,imaging:renderImaging,billing:renderBilling,profile:renderProfile};
+    results:renderResults,imaging:renderImaging,profile:renderProfile};
   (renders[tab]||renderDashboard)();
 }
 
@@ -329,10 +256,6 @@ async function renderDashboard(){
           <div class="sum-val" style="color:var(--orange)">${s.pending_results??'?'}</div>
           <div class="sum-lbl">Pending Lab Results${s.pending_results===null?' (could not load)':''}</div>
         </div>
-        <div class="sum-card">
-          <div class="sum-val" style="color:${s.total_due>0?'var(--red)':'var(--green)'}">${fmtCur(s.total_due)}</div>
-          <div class="sum-lbl">Outstanding Balance</div>
-        </div>
       </div>
       ${s.next_appointment?`
         <div class="section">
@@ -341,7 +264,7 @@ async function renderDashboard(){
           </div>
           <div class="section-body">
             <div style="font-size:.88rem">
-              <strong>${esc(s.next_appointment.type||'Encounter')}</strong>
+              <strong>${esc(s.next_appointment.service)}</strong>
               <span style="color:var(--mute);margin-left:10px">${fmtDate(s.next_appointment.date)}</span>
             </div>
           </div>
@@ -352,8 +275,6 @@ async function renderDashboard(){
           <button class="btn" onclick="switchTab('appointments')">📅 My Appointments</button>
           <button class="btn" onclick="switchTab('results')">🧪 Lab Results</button>
           <button class="btn" onclick="switchTab('imaging')">🩻 Imaging Reports</button>
-          <button class="btn" onclick="switchTab('billing')">💳 Billing</button>
-          <button class="btn pri" onclick="openApptModal()">+ Request Appointment</button>
         </div>
       </div>`;
   }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
@@ -364,22 +285,15 @@ async function renderAppointments(){
   const el=document.getElementById('portal-content');
   el.innerHTML='<div class="empty-state">Loading…</div>';
   try{
-    const [appts,reqs]=await Promise.all([orNull(api('api/me/appointments')),api('api/me/appointments/requests')]);
+    const appts=await orNull(api('api/me/appointments'));
     el.innerHTML=`
-      <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
-        <button class="btn pri" onclick="openApptModal()">+ Request Appointment</button>
-      </div>
       <div class="section">
-        <div class="section-hdr"><span class="section-title">📅 Scheduled Appointments</span></div>
-        ${!appts?notLoaded('appointments'):appts.length?`<table><thead><tr><th>Date</th><th>Type</th><th>Status</th></tr></thead>
-          <tbody>${appts.map(a=>`<tr><td>${esc(fmtDate(a.date))}</td><td>${esc(a.type||'Encounter')}</td><td>${statusBadge(a.status)}</td></tr>`).join('')}</tbody></table>`
-          :'<div class="empty-state">No appointments scheduled.</div>'}
+        <div class="section-hdr"><span class="section-title">📅 My Appointments</span></div>
+        ${!appts?notLoaded('appointments'):appts.length?`<table><thead><tr><th>Date</th><th>Service</th><th>Place</th><th>Status</th></tr></thead>
+          <tbody>${appts.map(a=>`<tr><td>${esc(fmtDate(a.date))}</td><td>${esc(a.service)}</td><td>${esc(a.location||'—')}</td><td>${statusBadge(a.status)}</td></tr>`).join('')}</tbody></table>`
+          :'<div class="empty-state">No appointments.</div>'}
       </div>
-      ${reqs.length?`<div class="section">
-        <div class="section-hdr"><span class="section-title">📋 My Requests</span></div>
-        <table><thead><tr><th>Department</th><th>Preferred Date</th><th>Reason</th><th>Status</th></tr></thead>
-          <tbody>${reqs.map(r=>`<tr><td>${esc(r.department)}</td><td>${esc(r.preferred_date||'—')}</td><td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.reason||'—')}</td><td>${statusBadge(r.status)}</td></tr>`).join('')}</tbody></table>
-      </div>`:''}`;
+      <p style="color:var(--mute);font-size:.82rem">To ask for an appointment or to change one, call the hospital.</p>`;
   }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
 }
 
@@ -430,36 +344,6 @@ async function renderImaging(){
   }catch(e){el.innerHTML=notLoaded('imaging studies');}
 }
 
-// ── Billing ────────────────────────────────────────────────────────────────────
-async function renderBilling(){
-  const el=document.getElementById('portal-content');
-  el.innerHTML='<div class="empty-state">Loading…</div>';
-  try{
-    const bills=await api('api/me/billing');
-    const total=bills.reduce((s,b)=>s+Number(b.amount||0),0);
-    const paid =bills.filter(b=>b.status==='paid').reduce((s,b)=>s+Number(b.amount||0),0);
-    const due  =total-paid;
-    el.innerHTML=`
-      <div class="summary-row" style="margin-bottom:16px">
-        <div class="sum-card"><div class="sum-val">${fmtCur(total)}</div><div class="sum-lbl">Total Billed</div></div>
-        <div class="sum-card"><div class="sum-val" style="color:var(--green)">${fmtCur(paid)}</div><div class="sum-lbl">Paid</div></div>
-        <div class="sum-card"><div class="sum-val" style="color:${due>0?'var(--red)':'var(--green)'}">${fmtCur(due)}</div><div class="sum-lbl">Outstanding</div></div>
-      </div>
-      <div class="section">
-        <div class="section-hdr"><span class="section-title">💳 Billing Statements</span></div>
-        ${bills.length?`<table><thead><tr><th>Date</th><th>Description</th><th>CPT Code</th><th>Amount</th><th>Status</th></tr></thead>
-          <tbody>${bills.map(b=>`<tr>
-            <td>${esc(fmtDate(b.createdat))}</td>
-            <td>${esc(b.description||'Medical Service')}</td>
-            <td style="color:var(--mute)">${esc(b.cptcode||'—')}</td>
-            <td style="font-weight:600">${fmtCur(b.amount)}</td>
-            <td>${statusBadge(b.status)}</td>
-          </tr>`).join('')}</tbody></table>`
-          :'<div class="empty-state">No billing records found.</div>'}
-      </div>`;
-  }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
-}
-
 // ── Profile ────────────────────────────────────────────────────────────────────
 async function renderProfile(){
   const el=document.getElementById('portal-content');
@@ -494,31 +378,7 @@ async function renderProfile(){
   }catch(e){el.innerHTML=`<div class="empty-state" style="color:var(--red)">${esc(e.message)}</div>`;}
 }
 
-// ── Appointment Request Modal ──────────────────────────────────────────────────
-function openApptModal(){
-  document.getElementById('appt-modal').classList.add('show');
-}
-function closeApptModal(){
-  document.getElementById('appt-modal').classList.remove('show');
-}
-async function submitApptRequest(){
-  const dept=document.getElementById('req-dept').value;
-  const date=document.getElementById('req-date').value;
-  const reason=document.getElementById('req-reason').value;
-  try{
-    const r=await api('api/me/appointments/request',{
-      method:'POST',body:JSON.stringify({department:dept,preferred_date:date,reason})
-    });
-    closeApptModal();
-    toast('Appointment request submitted — we\'ll be in touch shortly.');
-    if(_tab==='appointments')renderAppointments();
-  }catch(e){toast(e.message,'err');}
-}
-
 // ── Init ──────────────────────────────────────────────────────────────────────
-document.getElementById('appt-modal').addEventListener('click', e=>{
-  if(e.target===document.getElementById('appt-modal'))closeApptModal();
-});
 tryRestoreSession();
 </script>
 </body></html>

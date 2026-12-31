@@ -21,7 +21,7 @@ could not read.
 """
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Awaitable
 
 import httpx
@@ -111,6 +111,26 @@ async def get_patient_lab_reports(openmrs_id: RecordId, claims: PatientReader) -
         ],
         "pending": len(found) - len(final),
     }
+
+
+@router.get("/patients/{openmrs_id}/appointments")
+async def get_patient_appointments(openmrs_id: RecordId, claims: PatientReader) -> list[dict]:
+    """The appointments of one patient for a year back and all the next ones,
+    without the comments of the staff."""
+    since = datetime.now(timezone.utc) - timedelta(days=365)
+    found = await _read_patient("appointments", "omrs", openmrs_id, claims,
+                                openmrs.get_appointments(openmrs_id, since))
+    return [
+        {
+            "id":       a["uuid"],
+            "date":     datetime.fromtimestamp(a["startDateTime"] / 1000, timezone.utc)
+                        .isoformat(timespec="seconds"),
+            "status":   a["status"],
+            "service":  a["service"]["name"],
+            "location": (a.get("location") or {}).get("name"),
+        }
+        for a in found
+    ]
 
 
 async def _imaging_orders(openmrs_id: str) -> list[dict]:

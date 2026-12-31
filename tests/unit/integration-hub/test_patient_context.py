@@ -3,16 +3,21 @@
 The worst failure is to answer with the record of somebody else, the second
 worst is an empty list when something could not be read. Both must be errors.
 """
+import json
+from datetime import datetime, timezone
+
 import httpx
 import pytest
 
 OMRS  = "http://openmrs-hub-test:9998/openmrs/ws/fhir2/R4"
 STORE = "http://oe-fhir-store:8080/fhir"
 RIS   = "http://ris:8002/api"
+BOOK  = "http://openmrs-hub-test:9998/openmrs/ws/rest/v1/appointments/search"
 LINK  = "http://openelis-global.org/pat_stNumber"
 
 LAB     = "/api/context/patients/omrs-1/lab-reports"
 IMAGING = "/api/context/patients/omrs-1/imaging"
+APPOINTMENTS = "/api/context/patients/omrs-1/appointments"
 
 FAILURES = {
     "500": {"return_value": httpx.Response(500)},
@@ -73,6 +78,7 @@ def up(client, keycloak):
         "store_patient": keycloak.get(f"{STORE}/Patient").mock(return_value=bundle(oe_patient())),
         "store_reports": keycloak.get(f"{STORE}/DiagnosticReport").mock(return_value=bundle()),
         "ris_orders": keycloak.get(f"{RIS}/orders").respond(json=[]),
+        "book": keycloak.post(BOOK).respond(json=[]),
         "ris_report": keycloak.get(f"{RIS}/reports/order/1").respond(json=report()),
     }
 
@@ -150,6 +156,47 @@ def test_unreadable_lab_reports_are_not_an_empty_list(client, up, source, failur
     up[source].mock(**FAILURES[failure])
     assert client.get(LAB).status_code == 503
     assert audit_rows(client) == [("Patient", "omrs-1", "oe→hub", "failed")]
+
+
+# ── appointments ─────────────────────────────────────────────────────────────
+
+def appointment(uid, start, patient="omrs-1", **fields):
+    """As the appointment book of OpenMRS gives it: times in milliseconds."""
+    return {"uuid": uid, "startDateTime": start, "status": "Scheduled", "location": None,
+            "service": {"name": "General Medicine service"}, "comments": "for the staff only",
+            "patient": {"uuid": patient, "name": "Jane Doe"}, **fields}
+
+
+def test_the_appointments_of_the_patient_soonest_first(client, up):
+    """DEF-110: the portal showed the records of the visits instead."""
+    up["book"].respond(json=[
+        appointment("a-2", 1_799_174_365_000, status="Cancelled", location={"name": "Ward 2"}),
+        appointment("a-1", 1_799_001_565_000)])
+    r = client.get(APPOINTMENTS)
+    assert r.status_code == 200, r.text
+    assert r.json() == [
+        {"id": "a-1", "date": "2027-01-03T18:39:25+00:00", "status": "Scheduled",
+         "service": "General Medicine service", "location": None},
+        {"id": "a-2", "date": "2027-01-05T18:39:25+00:00", "status": "Cancelled",
+         "service": "General Medicine service", "location": "Ward 2"}]
+    asked = json.loads(up["book"].calls[0].request.content)
+    assert asked["patientUuid"] == "omrs-1"
+    assert datetime.fromisoformat(asked["startDate"]) < datetime.now(timezone.utc)
+    assert audit_rows(client) == [("Patient", "omrs-1", "omrs→hub", "ok")]
+
+
+def test_an_appointment_of_somebody_else_is_never_returned(client, up):
+    up["book"].respond(json=[appointment("a-1", 1_799_001_565_000),
+                             appointment("a-2", 1_799_001_565_000, patient="omrs-2")])
+    r = client.get(APPOINTMENTS)
+    assert r.status_code == 409 and "a-" not in r.text.replace("appointments", "")
+
+
+@pytest.mark.parametrize("failure", FAILURES)
+def test_unreadable_appointments_are_not_an_empty_list(client, up, failure):
+    up["book"].mock(**FAILURES[failure])
+    assert client.get(APPOINTMENTS).status_code == 503
+    assert audit_rows(client) == [("Patient", "omrs-1", "omrs→hub", "failed")]
 
 
 # ── imaging ──────────────────────────────────────────────────────────────────

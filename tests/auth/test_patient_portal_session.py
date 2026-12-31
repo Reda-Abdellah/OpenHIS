@@ -60,6 +60,7 @@ def upstreams():
         record = f"{HUB}/api/context/patients/P-001"
         mock.get(f"{record}/lab-reports").respond(json={"reports": [], "pending": 0})
         mock.get(f"{record}/imaging").respond(json=[])
+        mock.get(f"{record}/appointments").respond(json=[])
         fhir = f"{OPENMRS}/openmrs/ws/fhir2/R4"
         mock.get(f"{fhir}/Patient").respond(
             json={"resourceType": "Bundle", "entry": [{"resource": PATIENT}]})
@@ -81,14 +82,12 @@ def _routes(app):
 def _me_routes(app):
     found = [(m, p) for m, p in _routes(app)
              if p == "/api/me" or p.startswith("/api/me/")]
-    assert len(found) >= 10, "route enumeration is broken"
+    assert len(found) >= 7, "route enumeration is broken"
     return found
 
 
 def _call(client, method, path, headers=None):
-    body = {"department": "Cardiology"} if path.endswith("/request") else {}
-    return client.request(method, path, headers=headers,
-                          json=body if method == "POST" else None)
+    return client.request(method, path, headers=headers, json={} if method == "POST" else None)
 
 
 def test_session_works_from_login_to_logout(app, client, upstreams):

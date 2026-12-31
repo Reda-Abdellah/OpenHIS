@@ -13,6 +13,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-107: an AI result that cannot be saved to the PACS no longer makes its analysis fail. The type `report` of a rule saves the DICOM report, and `all` every image: the first saved nothing, the second made every analysis fail
 - DEF-108: an exam that a clinician stops or changes in OpenMRS is `CANCELLED` in the RIS. It was still to be done, or there twice. A laboratory order is taken back if OpenELIS has not read it yet; otherwise the audit log of the hub says `order_not_stopped`: tell the laboratory
 - DEF-109: the RIS shows the hospital number, the birth date and the sex of the patient beside the name, on the printed report too. Every page shows the times in the time zone of the computer instead of UTC
+- DEF-110: the patient portal shows the real appointments, from the appointment book of OpenMRS. The form to ask for one is gone: the patient read "we'll be in touch shortly", and nobody saw the request. **Read those already sent** ([upgrade guide](docs/upgrading-to-0.8.md)). The balance of $0.00 shown to everybody is gone too
 
 ---
 

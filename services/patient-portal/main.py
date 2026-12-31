@@ -57,17 +57,13 @@ app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
 def health():
     with get_db() as db:
         sessions = db.execute(
-            "SELECT COUNT(*) FROM sessions WHERE expires_at > datetime('now')"
-        ).fetchone()[0]
-        requests = db.execute(
-            "SELECT COUNT(*) FROM appointment_requests"
+            "SELECT COUNT(*) FROM sessions WHERE datetime(expires_at) > datetime('now')"
         ).fetchone()[0]
     return {
-        "status":               "ok",
-        "service":              "patient-portal",
-        "version":              "1.0.0",
-        "active_sessions":      sessions,
-        "appointment_requests": requests,
+        "status":          "ok",
+        "service":         "patient-portal",
+        "version":         "1.0.0",
+        "active_sessions": sessions,
     }
 
 

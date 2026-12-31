@@ -40,7 +40,7 @@ AUDIT_RETENTION_DAYS=2190     # 6 years
 | HL7 messages, with their content | SQLite (`hl7-data`) | no limit |
 | Imaging orders and reports | SQLite (`ris-data`) | no limit |
 | AI jobs and the files of their results | `ai-controller-db`, `ai-jobs` | no limit; deleting a job deletes its files. The images of an analysis are deleted when it ends |
-| Appointment requests of the patient portal | SQLite (`portal-sessions`) | no limit |
+| Appointment requests left in the patient portal before 0.8 (DEF-110) | SQLite (`portal-sessions`) | no limit |
 | Dashboard figures, without patient data | SQLite (`analytics-data`) | 90 days |
 | Events of the bus | Redis (`redis-data`) | the last 50,000, and the last 10,000 that could not be handled |
 
