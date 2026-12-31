@@ -186,11 +186,12 @@ class World:
             "effectiveDateTime": "2026-12-27T00:00:00+00:00",
             kind: {"value": value, "unit": unit} if kind == "valueQuantity" else value}
 
-    def merge(self, kept, reason="Merged with patient #8"):
-        """OpenMRS removes PAT-9, whose number goes to `kept`. In a merge, it copies the
-        values under new ids and leaves the reports where they are, without their values."""
+    def merge(self, kept, reason="Merged with patient #8", number=8, gone="PAT-9"):
+        """OpenMRS removes PAT-9, whose number goes to `kept`, its patient number 8. In a merge,
+        it copies the values under new ids and leaves the reports where they are, without values."""
         self.kept = kept
-        self.gone["PAT-9"] = {"voided": True, "auditInfo": {"voidReason": reason}}
+        self.gone[gone] = {"voided": True, "auditInfo": {"voidReason": reason}}
+        self.gone[kept["id"]] = {"voided": False, "auditInfo": {}, "patientId": number}
         for old, value in list(self.values.items()):
             self.gone[old] = {
                 "voided": True, "auditInfo": {"voidReason": "Merged from patient #9"},

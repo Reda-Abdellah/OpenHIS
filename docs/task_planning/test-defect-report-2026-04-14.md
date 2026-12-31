@@ -2730,8 +2730,9 @@ with findings and no impression was empty there. The audit log said `ok`.
 **Symptom:** OpenMRS merges two records of one patient while a test of the one that goes is at the laboratory. The result
 was refused for a week, then given up. The same for the one sent by HL7 to another software.
 **Cause:** OpenELIS knows the record that is gone.
-**Fix:** when OpenMRS says that it has merged this record, the result goes to the one that has its hospital number now. A
-result corrected after the merge replaces the copy that OpenMRS made of the first one.
+**Fix:** the result goes to the record that has the hospital number now, when OpenMRS says that it is the one that was
+kept. After several merges in a row, the name or the birth date must be the same. A result corrected after the merge
+replaces the copy that OpenMRS made of the first one.
 **To know:** the patient portal does not show the laboratory reports of the record that is gone. They are in OpenMRS.
 **Tests:** `test_result_routing.py`; e2e S2.10.
 

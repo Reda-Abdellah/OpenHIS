@@ -8,6 +8,7 @@ Every function except health_check() raises when the call failed (adapter
 contract §6): an empty list or None means OpenMRS answered and had nothing.
 """
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Optional
 import httpx
@@ -267,10 +268,19 @@ async def _void_reason(rtype: str, uuid: str, what: str = "") -> Optional[dict]:
     return record if record["voided"] else None
 
 
-async def was_merged(patient_uuid: str) -> bool:
-    """True when OpenMRS has merged this patient into another one."""
+async def merged_into(patient_uuid: str) -> Optional[int]:
+    """Internal number of the patient that this one was merged into, None if it was not."""
     gone = await _void_reason("patient", patient_uuid)
-    return bool(gone) and (gone["auditInfo"].get("voidReason") or "").startswith("Merged with patient")
+    said = gone and re.match(r"Merged with patient #(\d+)", gone["auditInfo"].get("voidReason") or "")
+    return int(said[1]) if said else None
+
+
+async def get_internal_number(patient_uuid: str) -> int:
+    hdrs = {**await _auth_headers(), "Accept": "application/json"}
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_REST}/patient/{patient_uuid}", params={"v": "custom:(patientId)"}, headers=hdrs)
+        r.raise_for_status()
+        return r.json()["patientId"]
 
 
 async def find_merged_observations(observation_uuid: str, patient_uuid: str) -> list[str]:
