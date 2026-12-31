@@ -15,7 +15,7 @@ Steps:
 Environment variables:
   ODOO_URL                  http://odoo:8069
   ODOO_DB                   odoo
-  ODOO_MASTER_PASS          admin           (Odoo master/admin_passwd in odoo.conf)
+  ODOO_MASTER_PASS          (no default — the admin_passwd of Odoo, from .env)
   ODOO_ADMIN_PASS           admin           (admin user password for the new DB)
   ODOO_LANG                 en_US
   KEYCLOAK_URL              http://keycloak:8080
@@ -35,7 +35,7 @@ import xmlrpc.client
 
 ODOO_URL      = os.environ.get("ODOO_URL",                "http://odoo:8069")
 ODOO_DB       = os.environ.get("ODOO_DB",                 "odoo")
-MASTER_PASS   = os.environ.get("ODOO_MASTER_PASS",        "admin")   # admin_passwd in odoo.conf
+MASTER_PASS   = os.environ.get("ODOO_MASTER_PASS",        "")        # admin_passwd of Odoo
 ADMIN_PASS    = os.environ.get("ODOO_ADMIN_PASS",         "admin")   # DB admin user password
 ODOO_LANG     = os.environ.get("ODOO_LANG",               "en_US")
 KC_URL        = os.environ.get("KEYCLOAK_URL",            "http://keycloak:8080")

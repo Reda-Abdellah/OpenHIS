@@ -34,7 +34,6 @@ Table of contents for everything under `docs/`. Directory names use
 ## Verification & validation
 
 - [verification_and_validation/v-and-v-scenario.md](verification_and_validation/v-and-v-scenario.md) — the narrative V&V scenarios; executable mirror lives in `tests/e2e/`.
-- [verification_and_validation/demo-walkthrough.md](verification_and_validation/demo-walkthrough.md) — step-by-step manual verification of every integration path.
 
 ## Benchmarks
 
