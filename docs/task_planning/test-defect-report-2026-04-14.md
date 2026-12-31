@@ -2649,7 +2649,8 @@ on the pages of OpenELIS, it never reaches OpenMRS, and nobody is told.
 to it, is starting again at that moment, the error is one line in its log. For a result, it also reads the order in the
 store before it writes. The hub took the answer for a success.
 **Fix:** in OpenELIS, what the store has to receive waits in the table `clinlims.fhir_waiting`, in order, until the store
-has it. The hub counts a patient as sent when the store has the record. When it tries again, it looks for the patient on
+has it. nginx says after 5 seconds that the store does not answer: it took a minute, with one of the 20 connections of
+OpenELIS to its database for each result. The hub counts a patient as sent when the store has the record. When it tries again, it looks for the patient on
 the pages of OpenELIS first: it could create a second record.
 **On an existing site:** the hub repairs the patients when it compares them. For the results lost in the past, see the
 [upgrade guide](../upgrading-to-0.8.md).

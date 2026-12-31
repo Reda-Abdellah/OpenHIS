@@ -327,7 +327,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
 
         type_and_validate("7.9")
         if store_stops:
-            time.sleep(10)      # OpenELIS has answered, and tries to write in its store
+            time.sleep(20)      # OpenELIS has answered, and tries to write in its store
             self._store_container("start")
         report = report_with(7.9)
         assert report["status"] == "final"
