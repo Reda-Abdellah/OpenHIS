@@ -724,7 +724,8 @@ ${summary.impression?`<div class="card" style="margin-bottom:10px">
           <div class="art-name">${esc(a.filename)}</div>
           <div class="art-meta">${esc(a.artifact_type)} · ${humanBytes(a.size_bytes)}</div>
         </div>
-        <button class="btn sm" onclick="download('${a.id}')">⬇ Download</button>
+        ${a.direction==='input'&&a.artifact_type==='dicom'?'<span class="art-meta">in the PACS</span>'
+          :`<button class="btn sm" onclick="download('${a.id}')">⬇ Download</button>`}
         ${showSaveback&&!isDemo&&a.filename.endsWith('.dcm')?
           `<button class="btn sm success" onclick="doSaveback('${job.id}',${a.id},this)">↑ Save to PACS</button>`:''}
       </div>`).join('');

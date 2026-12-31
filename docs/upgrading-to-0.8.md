@@ -1,0 +1,100 @@
+# Upgrading an existing site from 0.7 to 0.8
+
+For the person who runs the server. A new site follows the [quickstart](quickstart.md) instead. From
+0.6, do the [upgrade to 0.7](upgrading-to-0.7.md) first.
+
+**Never run `opm init` on an existing site:** it replaces every password, and the databases keep
+the old ones.
+
+Tried twice with the five modules, with patients, orders, results, images, stock and staff accounts:
+every table and file was compared before and after, and nothing was lost. The way back to 0.7 was tried
+too. The site was small and the platform was stopped for about two minutes; with more data, count the
+time of the backup.
+
+**With Odoo (`erp` profile), upgrade without waiting.** In 0.7 and before, any computer of the network could
+copy or delete the database of Odoo without an account, and the public account `demo` could read and write the
+contacts of the patients (DEF-103, DEF-104). If you cannot upgrade today: write a strong value after
+`admin_passwd =` in `infra/odoo/odoo.conf`, run `make restart SVC=odoo`, then archive the users `demo` and
+`portal` in Odoo (*Settings → Users*).
+
+Before you start, look for copies made by others, because the upgrade erases this log:
+`make logs-service SVC=odoo` has a line for each request to `/web/database/`.
+
+## The upgrade
+
+Run every command in the folder of the platform, with its Python environment active
+(`source venv_openhis/bin/activate`).
+
+1. Make a full backup. It stops the platform, which stays stopped until step 4:
+
+   ```bash
+   make backup ARGS="--cold"
+   cp -a .env infra/ssl "$(ls -dt backups/*/ | head -1)"
+   ```
+
+   The second line matters: the backups of 0.7 do not have the passwords. **Do not go on without this
+   backup.** It is the only way back.
+
+2. Get the new version. The first line drops a file that `opm` generated, and that blocks the second:
+
+   ```bash
+   git checkout -- infra/nginx/nginx.conf
+   git fetch --tags && git checkout v0.8.0-beta
+   pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
+   ```
+
+3. If `OPENHIS_PROFILES` names `legacy` in `.env`, remove it from the list. Nothing else is required
+   there. Then write the configuration files again:
+
+   ```bash
+   opm render-infra
+   opm nginx --no-reload
+   ```
+
+4. Build and start. `make up` alone would keep the old images:
+
+   ```bash
+   make up-build
+   make health
+   ```
+
+   Keycloak moves the accounts to PostgreSQL before it answers: same users, same passwords.
+
+5. Check the site: sign in, open a patient, and look at the services in the dashboard. Then give back
+   the disk space of the old images with `docker image prune`.
+
+## What changes for you
+
+- **Odoo.** The products, contacts and transfers of Odoo's demonstration stay on your site: archive them
+  (*Inventory → Products*).
+- **Ports 8069 (Odoo) and 8082 (OpenELIS)** answer to the server only. A program on another computer that uses
+  one of them must use the address of the platform.
+- **Memory.** Each Java application now has a limit, made for a server of 8 GB. With more memory and
+  many users, raise that of OpenMRS first: see "Memory of the Java applications" in `.env.example`.
+- **Audit logs** can have a limit of age (`AUDIT_RETENTION_DAYS`). By default, everything is kept.
+- **Backups** now contain the passwords and the certificate of the site: keep them as safe as the
+  server. `make restore` alone brings the site back on an empty machine, see
+  [On a new machine](../scripts/README.md#on-a-new-machine).
+- **Results and orders that 0.7 had given up** are not sent again by themselves:
+  `POST /integration-hub/api/atomfeed/trigger`, with the token of an administrator.
+- **CT and MR series analysed by an AI pipeline of yours** before this version were probably analysed
+  in part (DEF-096). Run them again if the result matters.
+- **Other software** with its own Keycloak client: its token must name `openhis-platform` as audience and
+  have an end. A token without them is now refused.
+- `opm config` and the page "Config" of the dashboard are gone: no service read these settings.
+
+## Going back to 0.7
+
+What was entered since the upgrade is lost. With the backup of step 1:
+
+```bash
+make down
+git checkout -- infra/nginx/nginx.conf
+git checkout v0.7.0-alpha
+pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
+cp -a backups/<date>/.env .env
+opm render-infra
+opm nginx --no-reload
+make build
+make restore BACKUP=backups/<date>
+```

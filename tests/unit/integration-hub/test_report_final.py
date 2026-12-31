@@ -33,6 +33,10 @@ class Openmrs:
         if req.method == "GET" and last == "Patient":
             found = self.patients.get(req.url.params["identifier"], [])
             return self._bundle({"resourceType": "Patient", "id": i} for i in found)
+        if req.method == "GET" and last == "Observation":
+            wanted = (f"Patient/{req.url.params['patient']}", req.url.params["date"])
+            return self._bundle({**t, "id": i} for i, t in self.texts.items()
+                                if (t["subject"]["reference"], t["effectiveDateTime"]) == wanted)
         if req.method == "GET" and last == "DiagnosticReport":
             wanted = (req.url.params["patient"], req.url.params["issued"])
             return self._bundle(

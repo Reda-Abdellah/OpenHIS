@@ -43,6 +43,7 @@ async def lifespan(app: FastAPI):
     init_db()
     # Read before anything can add a job.
     tasks = [asyncio.create_task(runner.resume(runner.unfinished_jobs())),
+             asyncio.create_task(asyncio.to_thread(runner.remove_old_images)),
              asyncio.create_task(bus_consumer.consume_loop()),
              asyncio.create_task(hub.notify_loop())]
     log.info("AI Controller v1.0 ready")

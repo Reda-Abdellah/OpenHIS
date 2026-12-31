@@ -11,9 +11,9 @@ import time
 
 import httpx
 
-from app import bus, delivery
+from app import bus, delivery, filing
 from app.concepts import find_concept
-from app.db import audit, retry_queue
+from app.db import audit, report_ids, retry_queue
 from app.delivery import Route
 from app.services import openmrs
 from app.translators.observation import to_fhir_observation_from_hl7
@@ -35,7 +35,8 @@ async def take_in(event: dict) -> None:
          "observed_at": obx["observed_at"] or order["observed_at"]}
         for order in event["orders"] for obx in order["observations"]
     ]
-    items = {f"{message}/{n}": result for n, result in enumerate(results, 1)}
+    items = {f"{message}/{n}": {**result, "id": f"{message}/{n}"}
+             for n, result in enumerate(results, 1)}
     if await retry_queue.put_message(message, KIND, items, time.time()):
         await audit.log_event("event_received", "Observation", message, "hl7→hub", "ok",
                               f"{len(items)} results")
@@ -54,9 +55,12 @@ async def _push(result: dict) -> str:
     # A coding without system is an OpenMRS concept UUID.
     observation["code"]["coding"].insert(0, {"code": concept["uuid"]})
     try:
-        return await openmrs.post_resource(observation)
+        filed = await filing.observation(observation)
     except httpx.HTTPStatusError as exc:
         raise RuntimeError(f"code {code}: {delivery.describe(exc)}") from exc
+    if "id" in result:      # not in what version 0.7 left in the queue
+        await report_ids.put(f"hl7/{result['id']}", filed)
+    return filed
 
 
 async def _filed(_id: str, result: dict, omrs_id: str) -> None:

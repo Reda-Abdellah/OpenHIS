@@ -92,17 +92,18 @@ def get_nginx_routes(profiles: list[str]) -> list[dict]:
     return routes
 
 
+# Measured under load, with the limits of .env.example ("Memory of the Java applications").
+# The admin service has the same table (routers/platform.py).
+RAM_MB = {
+    "base": 1536,        # Keycloak 750, PostgreSQL 370, the other services 50 each
+    "emr": 2432,         # OpenMRS 1700, its database 570
+    "laboratory": 2560,  # OpenELIS 1270, its FHIR store 1140
+    "erp": 512,
+    "imaging": 512,      # and POC_MEM_LIMIT for each AI analysis while it runs
+    "analytics": 256,
+}
+
+
 def estimate_ram_mb(profiles: list[str]) -> int:
-    """Rough RAM estimate in MB for the active profile set."""
-    costs = {
-        "base": 512,         # postgres, nginx, admin, mpi, hub, hl7, keycloak
-        "emr": 2048,         # OpenMRS is heavy
-        "laboratory": 1024,
-        "erp": 1024,
-        "imaging": 1536,     # Orthanc + OHIF + RIS + AI
-        "analytics": 256,
-    }
-    total = costs.get("base", 512)
-    for p in profiles:
-        total += costs.get(p, 256)
-    return total
+    """RAM in MB that the active profile set needs."""
+    return RAM_MB["base"] + sum(RAM_MB.get(p, 256) for p in profiles)

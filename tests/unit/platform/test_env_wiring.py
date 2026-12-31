@@ -7,6 +7,7 @@ The secrets written by `opm init` must reach the containers.
   mpi role the password the mpi service connects with.
 - `opm demo-render` must not render a realm that contradicts an existing .env.
 """
+import ast
 import ipaddress
 import os
 import re
@@ -21,6 +22,7 @@ from click.testing import CliRunner
 
 import infra_render
 import opm
+import profile_engine
 
 REPO_ROOT = Path(__file__).parents[3]
 INIT_SH = REPO_ROOT / "infra" / "postgres" / "init-databases.sh"
@@ -154,6 +156,32 @@ def test_reload_nginx_makes_nginx_read_the_new_file(monkeypatch, tmp_path, in_co
 def _profile_service(profile: str, name: str) -> dict:
     path = REPO_ROOT / "compose" / "profiles" / f"{profile}.yml"
     return yaml.safe_load(path.read_text())["services"][name]
+
+
+def test_the_dashboard_gives_the_same_memory_estimates_as_opm():
+    source = (REPO_ROOT / "services/admin/routers/platform.py").read_text()
+    table = re.search(r"^_RAM_MB = (\{.*?^\})", source, re.M | re.S)[1]
+    assert ast.literal_eval(table) == profile_engine.RAM_MB
+
+
+def test_no_java_application_can_take_the_memory_of_the_server():
+    """DEF-101: together they allowed themselves 145 % of it."""
+    options = {
+        "KEYCLOAK_MAX_HEAP": _base_service("keycloak")["environment"]["JAVA_OPTS_KC_HEAP"],
+        "OPENMRS_MAX_HEAP": _profile_service("emr", "openmrs")["environment"]["OMRS_JAVA_MEMORY_OPTS"],
+        "OPENELIS_MAX_HEAP": _profile_service("laboratory", "openelis")["environment"]["CATALINA_OPTS"],
+        "OE_FHIR_STORE_MAX_HEAP":
+            _profile_service("laboratory", "oe-fhir-store")["environment"]["JAVA_TOOL_OPTIONS"],
+    }
+    example = (REPO_ROOT / ".env.example").read_text()
+    for name, value in options.items():
+        limit = re.search(rf"-Xmx\${{{name}:-(\w+)}}", value)
+        assert limit, name
+        assert f"\n{name}={limit[1]}\n" in example
+        # Keycloak's own start script has it.
+        assert name == "KEYCLOAK_MAX_HEAP" or "-XX:+ExitOnOutOfMemoryError" in value
+    # Outside of its limit, OpenMRS took 1.2 GB more after two hours.
+    assert _profile_service("emr", "openmrs")["environment"]["MALLOC_ARENA_MAX"] == "2"
 
 
 def test_openmrs_mounts_nothing_its_startup_rewrites():

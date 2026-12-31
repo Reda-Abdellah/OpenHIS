@@ -144,11 +144,11 @@ consomme rien.
 
 | Profil | Services ajoutés | RAM estimée |
 |---|---|---|
-| `base` (toujours actif) | postgres, redis, nginx, keycloak, mpi, integration-hub, hl7, admin | ~512 Mo |
-| `emr` | OpenMRS O3 (dossier patient + API FHIR R4) | +2 Go |
-| `laboratory` | OpenELIS Global 2 (laboratoire + API FHIR R4) | +1 Go |
-| `erp` | Odoo (pharmacie, achats, facturation) | +1 Go |
-| `imaging` | Orthanc PACS + visionneuse OHIF + RIS + IA | +1,5 Go |
+| `base` (toujours actif) | postgres, redis, nginx, keycloak, mpi, integration-hub, hl7, admin | 1,5 Go |
+| `emr` | OpenMRS O3 (dossier patient + API FHIR R4) | +2,4 Go |
+| `laboratory` | OpenELIS Global 2 (laboratoire + API FHIR R4) | +2,5 Go |
+| `erp` | Odoo, avec l'application Inventaire (stock de la pharmacie) | +0,5 Go |
+| `imaging` | Orthanc PACS + visionneuse OHIF + RIS + IA | +0,5 Go, et 2 Go par analyse IA en cours |
 | `analytics` | Tableau de bord analytique + portail patient | +256 Mo |
 
 **Sur un VPS 8 Go**, la combinaison recommandée est :
@@ -157,9 +157,12 @@ consomme rien.
 OPENHIS_PROFILES=emr,laboratory,analytics
 ```
 
-soit ~3,75 Go pour les services, le reste pour l'OS, Docker et la marge de
-fonctionnement. Ajouter `imaging` (+1,5 Go) ou `erp` (+1 Go) sature le
-budget : prévoyez 16 Go pour la pile complète.
+soit 6,6 Go pour les services, le reste pour l'OS et Docker. Ajoutez 2 Go de
+swap, pour les moments chargés. Avec `imaging` ou `erp` en plus, prévoyez 16 Go.
+
+Ces valeurs sont mesurées avec les limites de mémoire de `.env` (`OPENMRS_MAX_HEAP`
+et suivantes), faites pour un serveur de 8 Go. Avec plus de mémoire et beaucoup
+d'utilisateurs, augmentez d'abord celle d'OpenMRS.
 
 `opm init` écrit votre choix dans `.env` ; vous pouvez le modifier à tout
 moment avec `opm enable` / `opm disable`.
@@ -236,7 +239,7 @@ sont des défauts connus et tracés — seul un `FAILED` est une régression.
 
 ## 6. Exploitation au quotidien
 
-Pour passer un site existant à la version 0.7 : [upgrading-to-0.7.md](upgrading-to-0.7.md) (en anglais).
+Pour passer un site de la version 0.7 à la 0.8 : [upgrading-to-0.8.md](upgrading-to-0.8.md) (en anglais).
 Ne relancez jamais `opm init` sur un site existant : il remplace tous les mots de passe.
 
 ```bash

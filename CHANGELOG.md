@@ -24,6 +24,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 ### Fixed
 - T-13: `make test-service SVC=mpi` finds the tests
 - T-31: an audit row that the integration-hub cannot write is an error in its log. It was lost without a word
+- DEF-102: a result that OpenMRS has filed, but whose answer was lost, is not sent a second time. After a power cut or a slow answer, a clinician could see the same laboratory result twice
+- DEF-101: Keycloak, OpenMRS, OpenELIS and its FHIR store have a memory limit (`.env.example`, "Memory of the Java applications"). Together, they allowed themselves 145 % of the memory of the server. The memory estimates of `opm`, of the dashboard and of the guides are now measured: 6.6 GB for `emr,laboratory,analytics`, not 3.75
+- DEF-099: the AI controller deletes its copies of the images when an analysis ends, and those of older versions at the first start. It kept them for ever: 2 GB after 110 analyses. Deleting a job deletes its files
+- DEF-100: two AI analyses at the same time, the others wait (`POC_MAX_PARALLEL`). Up to 32 started at once, each with the right to 2 GB of memory
 - DEF-098: `OPENHIS_PROFILES=`, what `opm init` writes for a site with `base` alone, starts no module. It started all of them
 - DEF-097: a backup is enough to have the site back on an empty machine. It now has `.env` and the certificate, and `make restore` uses them; see [On a new machine](scripts/README.md#on-a-new-machine). A restore that fails says so, and does not start the applications: it said "Restore complete"
 - DEF-096: the AI controller analyses a series of several images (CT, MR) when all of them are there. It started with the first one: a CT of 40 images was analysed on 11. The result of any analysis comes a minute later

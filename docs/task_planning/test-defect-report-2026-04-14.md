@@ -2389,6 +2389,61 @@ modules, about 6 GB of memory, and the hub looked for OpenMRS and OpenELIS.
 
 ---
 
+### DEF-099 — The server keeps a second copy of each analysed image for ever  *(FIXED 2026-12-31)*
+
+**Affected:** `services/ai-controller/runner.py`, `routers/jobs.py`
+**Symptom:** each analysis copies its series from Orthanc to the volume `openhis_ai-jobs`, and nothing
+deleted the copies: 2 GB after 110 analyses on the test site, and in every backup. A deleted job left its
+files too, images of a patient included.
+**Fix:** the copies go when the job ends. Those of older versions go at the first start. The list of the
+analysed images stays (DEF-096 needs it), and so do the results of the pipeline. Deleting a job deletes its
+files.
+**Tests:** `tests/unit/ai-controller/test_long_run.py`.
+
+---
+
+### DEF-100 — A morning of images starts every analysis at once  *(FIXED 2026-12-31)*
+
+**Affected:** `services/ai-controller/runner.py`
+**Symptom:** each new series started its container at once, up to 32 of them, each with the right to 2 GB of
+memory and 2 processors. On a server of 8 GB, the kernel then kills processes, the databases included.
+**Fix:** two at the same time (`POC_MAX_PARALLEL` in `.env`). The others stay "pending" and follow.
+**Tests:** `test_a_morning_of_images_does_not_start_every_container_at_once`.
+
+---
+
+### DEF-101 — The Java applications can take more than the memory of the server  *(FIXED 2026-12-31)*
+
+**Affected:** `compose/base.yml`, `compose/profiles/emr.yml`, `laboratory.yml`; the memory estimates of
+`opm`, of the dashboard and of the guides
+**Symptom:** without a limit, Keycloak allows itself 70 % of the memory of the server, and OpenMRS, OpenELIS
+and its FHIR store 25 % each: 145 % together. The guide recommends the first three modules on 8 GB. It
+also announced 3.75 GB for them; they take 6.6.
+**Fix:** a limit for each (`KEYCLOAK_MAX_HEAP` and the three others in `.env`), made for 8 GB. One that needs
+more stops, and Docker starts it again, instead of answering errors without end. The estimates are now
+measurements. OpenMRS took 1.2 GB more outside of its limit, and more each hour: the C library kept up to 8
+blocks of memory for each core. `MALLOC_ARENA_MAX` leaves it two.
+**Tests:** `test_no_java_application_can_take_the_memory_of_the_server`,
+`test_the_dashboard_gives_the_same_memory_estimates_as_opm`; the four hours of ST-09.
+
+---
+
+### DEF-102 — A laboratory result is in the record twice after a lost answer  *(FIXED 2026-12-31)*
+
+**Affected:** `services/integration-hub/app/hl7_results.py`, `lab_results.py`, `routers/events.py`
+**Symptom:** OpenMRS files a result, and the hub is cut off before it knows: a power cut, or an answer that
+takes more than 15 s. The hub then sends it again, and the clinician sees two results. Results received by
+HL7, those of OpenELIS and those of the AI pipelines. The power cut of S6.4 found it once in seven runs of
+CI: `[16.9, 16.9]`.
+**Root cause:** OpenMRS chooses the ids and keeps none of ours, so nothing tells it that it has the result.
+**Fix:** `app/filing.py` first looks for the same patient, test, time, status and value. What it finds is this
+result, unless the hub knows it as another one: two equal results stay two results.
+**On an existing site:** such a pair has the same time and the same value. Void one of the two in OpenMRS.
+**Tests:** `test_a_result_whose_answer_was_lost_is_not_filed_twice`, `test_a_lost_answer_shows_nothing_twice`,
+`test_the_same_value_of_another_order_is_another_result`; e2e S6.4.
+
+---
+
 ### DEF-103 — The database of Odoo is open to the whole network  *(FIXED 2026-12-31 — validated on a local stack)*
 
 **Affected:** `infra/odoo/odoo.conf`, `compose/profiles/erp.yml`, `infra/nginx/nginx.conf.j2`; every version up
@@ -2405,7 +2460,7 @@ replaced `nginx.conf` while the platform was running: it now restarts nginx. The
 to open port 8069 with the password `admin`, is removed: nothing in it worked any more.
 **On an existing site:** upgrade. Until then, write a strong value after `admin_passwd =` in
 `infra/odoo/odoo.conf`, then `make restart SVC=odoo`. The log of Odoo has a line for each request to
-`/web/database/`: look for copies made by others.
+`/web/database/`: look for copies made by others before you upgrade, which erases this log.
 **Tests:** `test_the_master_password_of_odoo_comes_from_env`, `test_only_nginx_is_open_to_other_computers`,
 `test_reload_nginx_makes_nginx_read_the_new_file`;
 e2e S4.27.

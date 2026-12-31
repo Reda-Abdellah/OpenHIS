@@ -18,7 +18,7 @@ def test_the_active_profiles_are_those_of_the_site(client, auth_headers, monkeyp
 def test_the_ram_is_that_of_the_active_profiles(client, auth_headers, monkeypatch):
     monkeypatch.setenv("OPENHIS_PROFILES", "emr")
     assert client.get("/api/platform/ram", headers=auth_headers).json() == {
-        "active_profiles": ["emr"], "total_mb": 512 + 2048, "total_gb": 2.5}
+        "active_profiles": ["emr"], "total_mb": 1536 + 2432, "total_gb": 3.9}
 
 
 def test_the_description_of_a_profile_comes_from_its_compose_file(client, auth_headers):

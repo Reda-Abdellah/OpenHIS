@@ -153,6 +153,44 @@ async def find_same_reports(report: dict) -> list[str]:
             if e["resource"].get("conclusion") == report["conclusion"]]
 
 
+async def _search(rtype: str, **params: str) -> list[dict]:
+    hdrs = await _auth_headers()
+    async with httpx.AsyncClient(timeout=10) as c:
+        r = await c.get(f"{_FHIR}/{rtype}", params=params, headers=hdrs)
+        r.raise_for_status()
+    return [e["resource"] for e in r.json().get("entry", [])]
+
+
+async def find_same_observations(observation: dict) -> list[str]:
+    """Return the ids of the Observations OpenMRS already holds with the same
+    patient, concept, date, status and value."""
+    date = observation["effectiveDateTime"]
+
+    def content(o: dict) -> tuple:
+        # OpenMRS files a date without a time at midnight.
+        time = o["effectiveDateTime"][11:19] if len(date) == 10 else ""
+        return (o["status"], o.get("valueQuantity", {}).get("value"), o.get("valueString"),
+                time or "00:00:00")
+    found = await _search(
+        "Observation", patient=observation["subject"]["reference"].split("/")[1],
+        code=observation["code"]["coding"][0]["code"], date=date)
+    return [o["id"] for o in found if content(o) == content(observation)]
+
+
+async def find_same_lab_reports(report: dict) -> list[str]:
+    """Return the ids of the DiagnosticReports OpenMRS already holds with the same
+    patient, LOINC code, status and results."""
+    def content(r: dict) -> tuple:
+        return r["status"], {ref["reference"].split("/")[-1] for ref in r.get("result", [])}
+    loinc = [c["code"] for c in report["code"]["coding"] if c.get("system") == "http://loinc.org"]
+    if not loinc:
+        return []       # OpenMRS refuses it anyway
+    found = await _search(
+        "DiagnosticReport", patient=report["subject"]["reference"].split("/")[1],
+        code=f"http://loinc.org|{loinc[0]}")
+    return [r["id"] for r in found if content(r) == content(report)]
+
+
 async def find_patient_uuid(identifier_value: str) -> Optional[str]:
     """Return the OpenMRS patient UUID matching a given identifier value.
 

@@ -6,7 +6,7 @@ a DiagnosticReport, so the hub has to remember which one is which in order to
 update a report (addendum, repeated event) instead of filing a second one.
 "<RIS report id>/text" is the Observation holding a conclusion too long for it,
 "oe/<OpenELIS report id>" a laboratory report, "oe/<result id>/<version>" its value,
-"ai/<job id>" the Observation of an AI result.
+"ai/<job id>" the Observation of an AI result, "hl7/<message>/<n>" a result received by HL7.
 """
 import aiosqlite
 

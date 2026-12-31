@@ -284,6 +284,8 @@ services:
       KC_DB_PASSWORD: *keycloak-db-password
       # Its default, 100, is all that PostgreSQL accepts for every service together.
       KC_DB_POOL_MAX_SIZE: "20"
+      # Its default is 70 % of the memory of the server.
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx${KEYCLOAK_MAX_HEAP:-512m}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set it in .env (opm init does it on a new site)}
       KC_HTTP_RELATIVE_PATH: /keycloak
