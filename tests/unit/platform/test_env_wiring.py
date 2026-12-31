@@ -180,6 +180,8 @@ def test_no_java_application_can_take_the_memory_of_the_server():
         assert f"\n{name}={limit[1]}\n" in example
         # Keycloak's own start script has it.
         assert name == "KEYCLOAK_MAX_HEAP" or "-XX:+ExitOnOutOfMemoryError" in value
+    # Outside of its limit, OpenMRS took 1.2 GB more after two hours.
+    assert _profile_service("emr", "openmrs")["environment"]["MALLOC_ARENA_MAX"] == "2"
 
 
 def test_openmrs_mounts_nothing_its_startup_rewrites():

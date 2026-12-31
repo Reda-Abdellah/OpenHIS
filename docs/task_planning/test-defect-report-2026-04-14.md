@@ -2421,7 +2421,8 @@ and its FHIR store 25 % each: 145 % together. The guide recommends the first thr
 also announced 3.75 GB for them; they take 6.3.
 **Fix:** a limit for each (`KEYCLOAK_MAX_HEAP` and the three others in `.env`), made for 8 GB. One that needs
 more stops, and Docker starts it again, instead of answering errors without end. The estimates are now
-measurements.
+measurements. OpenMRS took 1.2 GB more outside of its limit, and more each hour: the C library kept up to 8
+blocks of memory for each core. `MALLOC_ARENA_MAX` leaves it two.
 **Tests:** `test_no_java_application_can_take_the_memory_of_the_server`,
 `test_the_dashboard_gives_the_same_memory_estimates_as_opm`; the four hours of ST-09.
 
