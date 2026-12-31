@@ -241,7 +241,7 @@ python platform/opm.py enable emr laboratory
 # Disable profiles (stops containers, updates .env, reloads nginx)
 python platform/opm.py disable erp
 
-# Show active profiles + live service health (calls admin API)
+# Show active profiles and the state of their containers
 python platform/opm.py status
 
 # Start all active profiles
@@ -250,7 +250,7 @@ python platform/opm.py up
 # Stop all containers (keeps volumes)
 python platform/opm.py down
 
-# Rolling upgrade (pull + restart one service at a time)
+# Rolling upgrade: pull or build, restart one service at a time, wait until it is healthy
 python platform/opm.py upgrade emr
 
 # Regenerate nginx.conf from active profiles
@@ -259,9 +259,9 @@ python platform/opm.py nginx --reload
 # Scaffold a new native FastAPI service
 python platform/opm.py add-service my-service --port 8020 --profile base
 
-# Config (via admin API)
-python platform/opm.py config set admin maintenance_mode true
-python platform/opm.py config get maintenance_mode
+# Settings of the admin dashboard. No service reads them yet (DEF-091)
+python platform/opm.py config list
+python platform/opm.py config set radiology_sla_hours 12
 ```
 
 ---
