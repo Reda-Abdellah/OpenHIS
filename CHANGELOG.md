@@ -7,14 +7,6 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
-### Fixed
-- DEF-105: a long queue in the integration-hub no longer holds up the new patients, orders and results. After an outage, they waited until everything late had been tried
-- DEF-106: the HL7 gateway shows a message as `sent` only when its receiver has it. Those that it only builds are `logged`. `ORM_MLLP_HOST` in `.env` gives the receiver of the orders: it had no effect
-- DEF-107: an AI result that cannot be saved to the PACS no longer makes its analysis fail. The type `report` of a rule saves the DICOM report, and `all` every image: the first saved nothing, the second made every analysis fail
-- DEF-108: an exam that a clinician stops or changes in OpenMRS is `CANCELLED` in the RIS. It was still to be done, or there twice. A laboratory order is taken back if OpenELIS has not read it yet; otherwise the audit log of the hub says `order_not_stopped`: tell the laboratory
-- DEF-109: the RIS shows the hospital number, the birth date and the sex of the patient beside the name, on the printed report too. Every page shows the times in the time zone of the computer instead of UTC
-- DEF-110: the patient portal shows the real appointments, from the appointment book of OpenMRS. The form to ask for one is gone: the patient read "we'll be in touch shortly", and nobody saw the request. **Read those already sent** ([upgrade guide](docs/upgrading-to-0.8.md)). The balance of $0.00 shown to everybody is gone too
-
 ---
 
 ## [0.8.0-beta] — 2026-12-31
@@ -35,6 +27,9 @@ it also says what to do today if you cannot upgrade.
   back tried too.
 - **Up-to-date parts.** Keycloak 26 with its accounts in PostgreSQL, and Python libraries of fixed
   versions without known vulnerability on the day of the release.
+- **What the staff and the patients read.** An exam stopped in OpenMRS is no longer to be done in the RIS,
+  and the RIS shows the hospital number. The patient portal shows the real appointments. **Patients may have asked
+  for one in the old portal, where nobody saw it:** the upgrade guide says how to read these requests.
 - **No open defect** in the [registry](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.0-beta/docs/task_planning/test-defect-report-2026-04-14.md).
 
 "Beta": every point above was proven on trial installations, and no hospital has run it yet. Not certified
@@ -43,6 +38,8 @@ for clinical use: keep it inside a trusted network.
 **Known limits**
 - Each site must give LOINC codes to its laboratory tests and complete the OpenMRS dictionary. With
   the supplied one, haemoglobin is the only value that always reaches OpenMRS.
+- OpenELIS takes no cancellation. When an order is stopped in OpenMRS after OpenELIS has read it, the audit log of
+  the integration-hub says `order_not_stopped`: tell the laboratory.
 - The pages of OpenMRS do not show the AI results yet (off by default).
 - The products of Odoo's demonstration stay on the sites created before this version: archive them.
 
@@ -61,6 +58,12 @@ for clinical use: keep it inside a trusted network.
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-105: a long queue in the integration-hub no longer holds up the new patients, orders and results. After an outage, they waited until everything late had been tried
+- DEF-106: the HL7 gateway shows a message as `sent` only when its receiver has it. Those that it only builds are `logged`. `ORM_MLLP_HOST` in `.env` gives the receiver of the orders: it had no effect
+- DEF-107: an AI result that cannot be saved to the PACS no longer makes its analysis fail. The type `report` of a rule saves the DICOM report, and `all` every image: the first saved nothing, the second made every analysis fail
+- DEF-108: an exam that a clinician stops or changes in OpenMRS is `CANCELLED` in the RIS. It was still to be done, or there twice. A laboratory order is taken back if OpenELIS has not read it yet; otherwise the audit log of the hub says `order_not_stopped`: tell the laboratory
+- DEF-109: the RIS shows the hospital number, the birth date and the sex of the patient beside the name, on the printed report too. Every page shows the times in the time zone of the computer instead of UTC
+- DEF-110: the patient portal shows the real appointments, from the appointment book of OpenMRS. The form to ask for one is gone: the patient read "we'll be in touch shortly", and nobody saw the request. **Read those already sent** ([upgrade guide](docs/upgrading-to-0.8.md)). The balance of $0.00 shown to everybody is gone too
 - T-13: `make test-service SVC=mpi` finds the tests
 - T-31: an audit row that the integration-hub cannot write is an error in its log. It was lost without a word
 - DEF-102: a result that OpenMRS has filed, but whose answer was lost, is not sent a second time. After a power cut or a slow answer, a clinician could see the same laboratory result twice
