@@ -51,6 +51,8 @@ class _OrthancStub(types.ModuleType):
         self.warnings: list = []
         self.errors: list = []
         self.callback = None
+        self.ChangeType = types.SimpleNamespace(
+            ORTHANC_STARTED="started", ORTHANC_STOPPED="stopped", NEW_INSTANCE="new")
 
     def LogInfo(self, msg: str) -> None:      # noqa: N802 — Orthanc API name
         self.infos.append(msg)
@@ -61,7 +63,7 @@ class _OrthancStub(types.ModuleType):
     def LogError(self, msg: str) -> None:     # noqa: N802
         self.errors.append(msg)
 
-    def RegisterOnStoredInstanceCallback(self, cb) -> None:  # noqa: N802
+    def RegisterOnChangeCallback(self, cb) -> None:  # noqa: N802
         self.callback = cb
 
 

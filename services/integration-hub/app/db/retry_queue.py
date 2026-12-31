@@ -5,7 +5,7 @@ anything that failed.
 Kept in SQLite next to the audit log, so a restart (the first thing done
 during an outage) does not lose them. A row leaves the table only once the
 target system has accepted the item. When the attempts are exhausted the row
-stays, with no next_retry_at, until requeue_exhausted() gives it a new round.
+stays, with no next_retry_at, until requeue_failed() gives it a new round.
 
 There is one row per item; storing it again replaces the row and its entry id.
 remove() takes that id, so finishing an old delivery cannot erase a newer
@@ -111,9 +111,10 @@ async def depth() -> int:
         return (await cur.fetchone())[0]
 
 
-async def requeue_exhausted() -> None:
-    """Give the items recorded as failed a new round of attempts."""
+async def requeue_failed(retries: int) -> None:
+    """Give a new round of attempts, now, to the items that have failed at least
+    this number of retries."""
     async with _connect() as db:
         await db.execute(
             "UPDATE retry_queue SET attempts=1, next_retry_at=0"
-            " WHERE next_retry_at IS NULL")
+            " WHERE next_retry_at IS NULL OR attempts > ?", (retries,))

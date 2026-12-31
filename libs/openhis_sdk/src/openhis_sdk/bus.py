@@ -105,7 +105,7 @@ class BusConsumer:
         handlers: dict[str, EventHandler],
         batch: int = 20,
         block_ms: int = 5_000,
-        max_delivery: int = 5,
+        max_delivery: int = 120,        # an hour with idle_ms: the outage of a database
         idle_ms: int = 30_000,
         fallback_handler: Callable[[dict], Awaitable[None]] | None = None,
     ) -> None:

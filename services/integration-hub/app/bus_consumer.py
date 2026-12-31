@@ -5,7 +5,7 @@ REST plane (payload ``source == "mpi"``), the patient exists only in the
 MPI: the OpenMRS poll loop never sees it, so it would never reach
 OpenELIS. This consumer resolves the master record + cross-references
 from the MPI and upserts a FHIR Patient into OpenELIS through the
-existing adapter, with an audit row per attempt.
+existing adapter. ``app.delivery`` audits it, and retries it.
 
 Events published by the hub's own poll loop carry ``source ==
 "integration-hub"`` (or no source) and are ignored — the poll path
@@ -23,9 +23,8 @@ import os
 import httpx
 import redis.asyncio as aioredis
 
-from app import hl7_results, user_sessions
-from app.db import audit
-from app.delivery import describe
+from app import delivery, hl7_results, user_sessions
+from app.delivery import Route
 from app.services import MRN_SYSTEM, openelis
 from app.token import get_service_token
 from openhis_sdk.bus import BusConsumer
@@ -122,7 +121,8 @@ def _to_fhir_patient(master: dict, xrefs: list[dict]) -> dict:
 
 
 async def _handle_patient_synced(payload: dict) -> None:
-    """MPI-originated patient.synced → upsert the patient into OpenELIS."""
+    """MPI-originated patient.synced → upsert the patient into OpenELIS. From
+    there on app.delivery owes it: an outage of OpenELIS may last for hours."""
     if payload.get("source") != "mpi":
         return  # poll-loop patients are already synced by the worker
 
@@ -130,45 +130,31 @@ async def _handle_patient_synced(payload: dict) -> None:
     if not master_id:
         log.warning("patient.synced from mpi without master_id: %s", payload)
         return
+    await delivery.deliver(KIND, master_id, {"master_id": master_id})
 
-    already = await _get_mapped_oe_id(master_id)
-    if already:
-        # Re-emitted event (e.g. after a cross-reference create) for a
-        # patient OE already holds. OE's re-keyed identifiers make a
-        # targeted update impossible without its own id semantics —
-        # record and move on rather than create a duplicate.
-        await audit.log_event(
-            "patient_synced", "Patient", master_id, "mpi→oe", "ok",
-            f"already synced as oe_id={already} — skipped",
-        )
-        return
 
+async def _send_to_openelis(item: dict) -> str:
+    master_id = item["master_id"]
+    # Re-emitted event (e.g. after a cross-reference create) for a patient OE
+    # already holds. OE's re-keyed identifiers make a targeted update impossible
+    # without its own id semantics — do not create a duplicate.
+    if already := await _get_mapped_oe_id(master_id):
+        return already
     master = await _mpi_get(f"/api/patients/{master_id}")
-    if not isinstance(master, dict):
-        # Raise so the SDK keeps the entry pending — the MPI may just be
-        # restarting; after max_delivery attempts it lands on the DLQ.
-        raise RuntimeError(f"MPI record {master_id} unavailable")
-
     xrefs = await _mpi_get(f"/api/crossref?master_id={master_id}")
-    if not isinstance(xrefs, list):
-        xrefs = []
+    if not isinstance(master, dict) or not isinstance(xrefs, list):
+        raise RuntimeError(f"MPI record {master_id} unavailable")
+    return await openelis.upsert_patient(_to_fhir_patient(master, xrefs))
 
-    try:
-        oe_id = await openelis.upsert_patient(_to_fhir_patient(master, xrefs))
-        if not oe_id:
-            raise RuntimeError(f"OpenELIS upsert failed for MPI patient {master_id}")
-    except Exception as exc:
-        await audit.log_event(
-            "patient_sync_failed", "Patient", master_id, "mpi→oe", "failed",
-            describe(exc),
-        )
-        raise   # keeps the entry pending: the bus redelivers it
+
+async def _sent(master_id: str, _item: dict, oe_id: str) -> None:
     await _store_mapping(master_id, oe_id)
-    await audit.log_event(
-        "patient_synced", "Patient", master_id, "mpi→oe", "ok",
-        f"oe_id={oe_id} xrefs={len(xrefs)}",
-    )
-    log.info("MPI patient %s upserted into OpenELIS as %s", master_id, oe_id)
+    log.info("MPI patient %s is %s in OpenELIS", master_id, oe_id)
+
+
+KIND = "mpi-patients"
+delivery.ROUTES[KIND] = Route("Patient", "mpi→oe", "patient_synced", "patient_sync_failed",
+                              _send_to_openelis, _sent)
 
 
 _HANDLERS = {

@@ -43,7 +43,7 @@ re-implement or map:
 **`BusConsumer`** — constructor knobs and semantics (ADR-0005):
 
 - `BusConsumer(redis_url, group, consumer, handlers, batch=20,
-  block_ms=5_000, max_delivery=5, idle_ms=30_000, fallback_handler=None)`;
+  block_ms=5_000, max_delivery=120, idle_ms=30_000, fallback_handler=None)`;
   single public method `run()` (blocking loop, cancellation-aware).
 - **Ack-on-success**: XACK only after the handler returns; failures stay
   in the consumer group's PEL.

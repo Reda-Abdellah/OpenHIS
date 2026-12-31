@@ -22,7 +22,7 @@ def feed_status() -> dict:
 async def trigger_poll(bg: BackgroundTasks) -> dict:
     """Manually trigger a sync cycle (runs in background). Admin-only (T-06).
 
-    Also gives the items recorded as failed (`retry_exhausted`) a new chance.
+    Also tries now the items recorded as failed (`retry_continues`, `retry_exhausted`).
     """
     bg.add_task(poll_once, requeue_failed=True)
     return {"status": "triggered"}

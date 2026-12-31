@@ -163,7 +163,7 @@ def test_a_refused_value_says_why_and_can_be_sent_again(world, start):
         hub.poll()
         world.now += 300
     rows = hub.rows(resource_id="LAB-1", status="failed")
-    assert [r["event_type"] for r in rows] == ["retry_exhausted", "value_route_failed"]
+    assert [r["event_type"] for r in rows] == ["retry_continues", "value_route_failed"]
     assert "718-7 (HGB(Whole Blood))" in rows[1]["detail"]
     assert "Assigning decimal value is not allowed" in rows[1]["detail"]
 

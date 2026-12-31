@@ -29,10 +29,12 @@ from pathlib import Path
 
 import docker
 import docker.errors
+import httpx
 
 import hub
 import orthanc_client as oc
 from database import get_db, is_demonstration, rows_to_list
+from openhis_sdk.retry import with_retry
 
 log = logging.getLogger("runner")
 
@@ -98,6 +100,30 @@ def _register_artifact(job_id, direction, atype, filename, rel_path,
 
 # ── core runner ───────────────────────────────────────────────────────────────
 
+def unfinished_jobs() -> list[str]:
+    with get_db() as db:
+        return [r["id"] for r in db.execute(
+            "SELECT id FROM jobs WHERE status IN ('PENDING','RUNNING') ORDER BY created_at, rowid")]
+
+
+async def resume(job_ids: list[str]) -> None:
+    """Run again, one at a time, the jobs that the last stop of this service interrupted."""
+    for job_id in job_ids:
+        log.warning("Job %s was interrupted, it runs again", job_id)
+        await run_job(job_id)
+
+
+# Orthanc or the hub may be starting too: about 5 minutes.
+@with_retry(attempts=7, backoff=5.0, exceptions=(httpx.HTTPError,))
+async def _prepare(job_id: str, source_type: str) -> None:
+    with get_db() as db:
+        db.execute("DELETE FROM artifacts WHERE job_id=?", (job_id,))
+    if source_type == "imaging":
+        await _prepare_input(job_id)
+    else:
+        await _prepare_clinical_input(job_id)
+
+
 async def run_job(job_id: str):
     """Entry point – called from background task or bus consumer."""
     loop = asyncio.get_event_loop()
@@ -116,10 +142,7 @@ async def run_job(job_id: str):
     source_type = job.get("source_type") or job.get("pipeline_source_type") or "imaging"
 
     try:
-        if source_type == "imaging":
-            await _prepare_input(job_id)
-        else:
-            await _prepare_clinical_input(job_id)
+        await _prepare(job_id, source_type)
 
         _set_job_status(job_id, "RUNNING", started_at=_now_iso(), container_logs="")
         container_id, logs, exit_code = await loop.run_in_executor(
@@ -258,10 +281,18 @@ def _run_container_sync(job_id: str) -> tuple[str, str, int]:
             f"image not in allowlist: {img!r} (set POC_ALLOWED_IMAGES to extend)"
         )
 
-    client    = docker.from_env()
+    client = docker.from_env()
+    label  = "openhis.job"
+    # What an interrupted run of this job left.
+    for old in client.containers.list(all=True, filters={"label": f"{label}={job_id}"}):
+        old.remove(force=True)
+    for old in (Path(JOBS_DATA_DIR) / job_id / "output").glob("*"):
+        old.unlink()
+
     container = client.containers.run(
         image=img,
         environment={"JOB_ID": job_id},
+        labels={label: job_id},
         volumes={JOBS_VOLUME: {"bind": "/data/jobs", "mode": "rw"}},
         network=DOCKER_NETWORK,
         detach=True,

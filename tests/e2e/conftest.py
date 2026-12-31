@@ -197,6 +197,10 @@ def _ensure_sa_client(admin_tok: str, client_id: str, roles: list[str]) -> str:
         found = r.json()
 
     client_uuid = found[0]["id"]
+    # One token serves the whole session, longer than the 5 minutes of the realm.
+    httpx.put(f"{base}/clients/{client_uuid}", headers=hdrs, timeout=10, json={
+        **found[0], "attributes": {**found[0].get("attributes", {}), "access.token.lifespan": "3600"},
+    }).raise_for_status()
 
     # Assign realm roles to the client's service-account user (idempotent).
     sa_user_id = httpx.get(
@@ -477,7 +481,27 @@ def stack_secret():
 
 
 @pytest.fixture
+def openelis_orders(stack_secret):
+    """Function that searches an order (its OpenMRS uuid) in the list of
+    electronic orders of OpenELIS. The whole list comes by pages of 100.
+    """
+    auth = stack_secret("OPENELIS_USER", "admin"), stack_secret("OPENELIS_PASSWORD", "adminADMIN!")
+
+    def search(order: str) -> list[dict]:
+        r = httpx.get(f"{PORTAL}/OpenELIS-Global/rest/ElectronicOrders", timeout=30, auth=auth,
+                      params={"searchType": "IDENTIFIER", "searchValue": order, "useAllInfo": "true"})
+        assert r.status_code == 200, f"{r.status_code} {r.text[:200]}"
+        return r.json()["eOrders"] or []
+
+    return search
+
+
+@pytest.fixture
 def openmrs_patient() -> dict:
+    return new_openmrs_patient()
+
+
+def new_openmrs_patient() -> dict:
     """A new OpenMRS patient: `uuid`, `mrn` (its OpenMRS ID) and the `headers`
     to call the OpenMRS API with the hub's own machine identity (bearer path
     provisioned by openmrs-init). Skips when its secret is neither in .env nor
@@ -529,7 +553,11 @@ def openmrs_patient() -> dict:
 
 @pytest.fixture
 def place_openmrs_order(openmrs_patient):
-    """Function that orders a concept (its uuid) for `openmrs_patient`, as a
+    return openmrs_orders(openmrs_patient)
+
+
+def openmrs_orders(patient: dict):
+    """Function that orders a concept (its uuid) for `patient`, as a
     clinician does, and returns the uuid of the order. The FHIR API of OpenMRS
     cannot create orders, its REST API can.
     """
@@ -537,12 +565,12 @@ def place_openmrs_order(openmrs_patient):
 
     def create(resource: str, body: dict) -> str:
         r = httpx.post(f"{PORTAL}/openmrs/ws/rest/v1/{resource}", json=body, timeout=60,
-                       headers={"Authorization": openmrs_patient["headers"]["Authorization"]})
+                       headers={"Authorization": patient["headers"]["Authorization"]})
         assert r.status_code == 201, f"OpenMRS {resource}: {r.status_code} {r.text[:300]}"
         return r.json()["uuid"]
 
     encounter = create("encounter", {
-        "patient": openmrs_patient["uuid"],
+        "patient": patient["uuid"],
         "encounterType": "39da3525-afe4-45ff-8977-c53b7b359158",        # Order
         "encounterProviders": [{
             "provider": provider,
@@ -551,7 +579,7 @@ def place_openmrs_order(openmrs_patient):
 
     def place(concept: str, **fields) -> str:
         return create("order", {
-            "type": "testorder", "action": "NEW", "patient": openmrs_patient["uuid"],
+            "type": "testorder", "action": "NEW", "patient": patient["uuid"],
             "concept": concept, "encounter": encounter, "orderer": provider,
             "careSetting": "6f0c9a92-6f24-11e3-af88-005056821db0",      # Outpatient
             **fields})
