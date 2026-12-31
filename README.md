@@ -182,12 +182,12 @@ OPENHIS_PROFILES="" make up
 
 ## Profiles
 
-Profiles are Docker Compose overlays. Each adds a cohesive set of services. Unselected profiles consume zero resources. `base`, always there, takes 1.3 GB.
+Profiles are Docker Compose overlays. Each adds a cohesive set of services. Unselected profiles consume zero resources. `base`, always there, takes 1.5 GB.
 
 | Profile | What it adds | RAM estimate |
 |---|---|---|
-| `emr` | OpenMRS O3 (EMR + FHIR R4 API) | +2.5 GB |
-| `laboratory` | OpenELIS Global 2 (LIS + FHIR R4 API) | +2.3 GB |
+| `emr` | OpenMRS O3 (EMR + FHIR R4 API) | +2.4 GB |
+| `laboratory` | OpenELIS Global 2 (LIS + FHIR R4 API) | +2.5 GB |
 | `erp` | Odoo 17 with its Inventory app (pharmacy stock) | +0.5 GB |
 | `imaging` | Orthanc PACS + OHIF viewer + RIS + AI | +0.5 GB, and 2 GB for each running AI analysis |
 | `analytics` | Analytics dashboard + Patient Portal | +256 MB |

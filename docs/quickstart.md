@@ -144,9 +144,9 @@ consomme rien.
 
 | Profil | Services ajoutés | RAM estimée |
 |---|---|---|
-| `base` (toujours actif) | postgres, redis, nginx, keycloak, mpi, integration-hub, hl7, admin | 1,3 Go |
-| `emr` | OpenMRS O3 (dossier patient + API FHIR R4) | +2,5 Go |
-| `laboratory` | OpenELIS Global 2 (laboratoire + API FHIR R4) | +2,3 Go |
+| `base` (toujours actif) | postgres, redis, nginx, keycloak, mpi, integration-hub, hl7, admin | 1,5 Go |
+| `emr` | OpenMRS O3 (dossier patient + API FHIR R4) | +2,4 Go |
+| `laboratory` | OpenELIS Global 2 (laboratoire + API FHIR R4) | +2,5 Go |
 | `erp` | Odoo, avec l'application Inventaire (stock de la pharmacie) | +0,5 Go |
 | `imaging` | Orthanc PACS + visionneuse OHIF + RIS + IA | +0,5 Go, et 2 Go par analyse IA en cours |
 | `analytics` | Tableau de bord analytique + portail patient | +256 Mo |
@@ -157,7 +157,7 @@ consomme rien.
 OPENHIS_PROFILES=emr,laboratory,analytics
 ```
 
-soit 6,3 Go pour les services, le reste pour l'OS et Docker. Ajoutez 2 Go de
+soit 6,6 Go pour les services, le reste pour l'OS et Docker. Ajoutez 2 Go de
 swap, pour les moments chargés. Avec `imaging` ou `erp` en plus, prévoyez 16 Go.
 
 Ces valeurs sont mesurées avec les limites de mémoire de `.env` (`OPENMRS_MAX_HEAP`

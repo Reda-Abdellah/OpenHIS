@@ -95,9 +95,9 @@ def get_nginx_routes(profiles: list[str]) -> list[dict]:
 # Measured under load, with the limits of .env.example ("Memory of the Java applications").
 # The admin service has the same table (routers/platform.py).
 RAM_MB = {
-    "base": 1280,        # Keycloak 700, PostgreSQL 300, the other services 50 each
-    "emr": 2560,         # OpenMRS 2000, its database 550
-    "laboratory": 2304,  # OpenELIS 1100, its FHIR store 1100
+    "base": 1536,        # Keycloak 750, PostgreSQL 370, the other services 50 each
+    "emr": 2432,         # OpenMRS 1700, its database 570
+    "laboratory": 2560,  # OpenELIS 1270, its FHIR store 1140
     "erp": 512,
     "imaging": 512,      # and POC_MEM_LIMIT for each AI analysis while it runs
     "analytics": 256,
