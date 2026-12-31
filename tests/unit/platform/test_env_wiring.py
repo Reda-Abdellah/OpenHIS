@@ -374,3 +374,9 @@ def test_the_logging_settings_reach_every_service(profile, service):
     environment = compose["services"][service]["environment"]
     assert environment["LOG_LEVEL"] == "${LOG_LEVEL:-INFO}"
     assert environment["LOG_FORMAT"] == "${LOG_FORMAT:-json}"
+
+
+@pytest.mark.parametrize("service", ["admin", "mpi", "integration-hub"])
+def test_the_retention_of_the_audit_logs_reaches_the_services_that_have_one(service):
+    """T-21. Without a value, everything is kept: an upgrade must not delete a legal record."""
+    assert _base_service(service)["environment"]["AUDIT_RETENTION_DAYS"] == "${AUDIT_RETENTION_DAYS:-0}"
