@@ -148,6 +148,7 @@ services:
       # Each replaces one class of the pinned image: check them when moving the image.
       - ../infra/openelis/ClientRegistrations.class:/opt/patches/ClientRegistrations.class:ro
       - ../infra/openelis/DateUtil.class:/opt/patches/DateUtil.class:ro
+      - ../infra/openelis/FhirPersistanceServiceImpl.class:/opt/patches/FhirPersistanceServiceImpl.class:ro
       - ../infra/openelis/close-sessions.jsp:/opt/patches/close-sessions.jsp:ro
       - ../infra/openelis/web.xml:/opt/patches/web.xml:ro
       - ../infra/openelis/Catalina/localhost/OpenELIS-Global.xml:/usr/local/tomcat/conf/Catalina/localhost/OpenELIS-Global.xml:ro

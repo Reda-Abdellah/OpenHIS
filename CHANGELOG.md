@@ -30,6 +30,8 @@ it also says what to do today if you cannot upgrade.
 - **The right patient everywhere.** OpenELIS exchanged the day and the month of birth dates, and could give a patient the
   name of the person to contact. A name corrected in OpenMRS stayed as it was in the other applications. After the
   upgrade, the hub compares every patient with OpenMRS and corrects the others: read "What changes for you" in the guide.
+- **No result lost on the way.** A result validated while a part of OpenELIS was starting again never reached OpenMRS,
+  without any message. It now waits its turn. The upgrade guide says how to send those of the past.
 - **What the staff and the patients read.** An exam stopped in OpenMRS is no longer to be done in the RIS,
   and the RIS shows the hospital number. The patient portal shows the real appointments. **Patients may have asked
   for one in the old portal, where nobody saw it:** the upgrade guide says how to read these requests.
@@ -61,6 +63,7 @@ for clinical use: keep it inside a trusted network.
 - `make` gives the active profiles to the containers when `.env` does not name them
 
 ### Fixed
+- DEF-115: a patient or a result that OpenELIS saves while its FHIR store is starting again reaches OpenMRS later. It was lost, and nobody was told
 - DEF-114: OpenELIS has the right birth dates. It exchanged the day and the month, up to the 12th, of the patients that it received. The hub corrects those already there
 - DEF-113: in OpenELIS, filling in the person to contact no longer renames the patient, and a name corrected there is kept. OpenELIS stored each patient sent by the hub and the contact as one record
 - DEF-111: a name, a birth date or a sex corrected in OpenMRS reaches the MPI, OpenELIS, Odoo and the RIS. It stayed as it was there. New event `patient.corrected`

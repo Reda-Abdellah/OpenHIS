@@ -21,7 +21,6 @@ import subprocess
 import threading
 import time
 import uuid
-from http.cookiejar import DefaultCookiePolicy
 
 import httpx
 import pytest
@@ -134,29 +133,6 @@ with socketserver.TCPServer(("127.0.0.1", int(sys.argv[1])), Receiver) as server
     while not select.select([sys.stdin], [], [], 0)[0]:     # closed at the end of the test
         server.handle_request()
 """
-
-
-@pytest.fixture
-def openelis_pages(stack_secret, monkeypatch):
-    """(get, post): the requests of the pages of OpenELIS."""
-    # They keep their data in the session, and its cookie is "Secure".
-    monkeypatch.setattr(DefaultCookiePolicy, "return_ok_secure", lambda *_: True)
-    lab = httpx.Client(base_url=f"{PORTAL}/OpenELIS-Global/", timeout=60,
-                       headers={"X-CSRF-Token": "unused"},
-                       auth=(stack_secret("OPENELIS_USER", "admin"),
-                             stack_secret("OPENELIS_PASSWORD", "adminADMIN!")))
-
-    def get(path: str, **params) -> httpx.Response:
-        r = lab.get(path, params=params)
-        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
-        return r
-
-    def post(path: str, body: dict) -> None:
-        r = lab.post(path, json=body)
-        assert r.status_code == 200, f"{path}: {r.status_code} {r.text[:200]}"
-
-    with lab:
-        yield get, post
 
 
 @pytest.fixture

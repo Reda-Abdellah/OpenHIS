@@ -208,6 +208,14 @@ def test_openelis_reads_a_birth_date_in_the_order_of_the_site():
     assert b"isDayFirst" in source.with_suffix(".class").read_bytes()
 
 
+def test_openelis_keeps_what_its_fhir_store_has_not_received():
+    """DEF-115: a result validated while the store was starting never reached OpenMRS."""
+    _replaces_a_class_of_openelis("FhirPersistanceServiceImpl")
+    source = REPO_ROOT / "infra/openelis/FhirPersistanceServiceImpl.java"
+    assert source.read_text().count("send(transactionBundle)") == 4, "every write waits its turn"
+    assert b"clinlims.fhir_waiting" in source.with_suffix(".class").read_bytes()
+
+
 # ── opm init / opm set-address ───────────────────────────────────────────────
 
 needs_openssl = pytest.mark.skipif(not shutil.which("openssl"), reason="openssl missing")

@@ -2581,18 +2581,23 @@ read them: these patients are waiting for a call.
 
 ### DEF-111 — A patient corrected in OpenMRS keeps the old name everywhere else  *(FIXED 2026-12-31)*
 
-**Affected:** `services/integration-hub/app/worker.py`, `services/integration-hub/app/services/{openelis,odoo}.py`,
-`services/integration-hub/app/bus_consumer.py`, `services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
+**Affected:** `services/integration-hub/app/worker.py`, `delivery.py`, `services/{openelis,odoo}.py`, `bus_consumer.py`;
+`services/mpi/bus_consumer.py`, `services/ris/bus_consumer.py`
 **Symptom:** a name, a birth date or a sex changed in OpenMRS stayed as it was in the MPI, OpenELIS, Odoo and the RIS,
 for example a patient admitted under a provisional name and identified later.
 **Cause:** the hub sent each patient once, and every receiver left a record that it already had as it was.
 **Fix:** the hub keeps a digest of what it sent, and compares. OpenMRS does not change the date of a patient when only
-the name changes, so the hub also reads one page of all the patients at each cycle, over and over (100 patients a
-minute), and the patient of each order before the order. What changed goes to OpenELIS, through the requests of its
-patient page (an update by FHIR erases what only the laboratory knows), to Odoo, and to the MPI and the RIS with the new
-event `patient.corrected`. What OpenMRS does not know erases nothing. A patient changed in the MPI, and unknown to
-OpenMRS, is corrected in OpenELIS too.
+the name changes, so the hub also reads one page of all the patients at each cycle, over and over, and the patient of
+each order before the order. What changed goes to OpenELIS, through the requests of its patient page (an update by FHIR
+erases what only the laboratory knows), to Odoo, and to the MPI and the RIS with the new event `patient.corrected`. What
+OpenMRS does not know erases nothing. A patient changed in the MPI, and unknown to OpenMRS, is corrected in OpenELIS too.
 **On an existing site:** after the upgrade, the hub compares every patient once, and corrects the four applications.
+**To know:**
+- The RIS and Odoo know a patient by the hospital number only. When this number changes, or goes to another patient,
+  they are not corrected: the audit log of the hub says `patient_number_changed` or `patient_number_reused`.
+- A field that the patient page of OpenELIS refuses (a telephone number with a comma) stops the correction: the audit
+  log says to save the patient there once.
+
 **Tests:** `test_patient_corrections.py`, `test_bus_consumer_patient_synced.py`, `test_bus_consumer.py` of the MPI and
 of the RIS; e2e S1.11.
 
@@ -2628,8 +2633,27 @@ the American order first. Our tests did not see it: their patients were born on 
 **Fix:** the correction of OpenELIS, in the version that we use (3.2.1.4), by replacing one class.
 **On an existing site:** the hub gives OpenELIS the dates of OpenMRS (DEF-111), and those of the MPI for the patients
 that OpenMRS does not have.
+**To know:** in OpenELIS itself, the import of an order always writes the day first. A site set up with American dates
+(`en-US`) is not protected there.
 **Tests:** `test_public_address.py`, `test_patient_corrections.py`; e2e S1.10, S1.11, S2.7 and S2.9. Their patients are
 now born on 5 March.
+
+### DEF-115 — A patient or a result that OpenELIS saves while its FHIR store is down never reaches OpenMRS  *(FIXED 2026-12-31)*
+
+**Affected:** `infra/openelis/FhirPersistanceServiceImpl.java` (new), `services/integration-hub/app/services/openelis.py`
+**Symptom:** the full CI failed once: a patient registered one second before a power cut was missing in the FHIR store
+of OpenELIS, for good. The laboratory gets no order for such a patient. A validated result is lost in the same way: it is
+on the pages of OpenELIS, it never reaches OpenMRS, and nobody is told.
+**Cause:** OpenELIS answers, then writes in its FHIR store, once, in another thread. When the store, or nginx on the way
+to it, is starting again at that moment, the error is one line in its log. The hub took the answer for a success.
+**Fix:** in OpenELIS, what the store has to receive waits in the table `clinlims.fhir_waiting`, in order, until the store
+has it. The hub counts a patient as sent when the store has the record. When it tries again, it looks for the patient on
+the pages of OpenELIS first: it could create a second record.
+**On an existing site:** the hub repairs the patients when it compares them. For the results lost in the past, see the
+[upgrade guide](../upgrading-to-0.8.md).
+**To know:** a result validated in the very second of a power cut can still be missing in the store. What the store
+refuses stays in the table, with the reason in the column `refused`.
+**Tests:** `test_openelis_patient_link.py`, `test_order_routing.py`, `test_public_address.py`; e2e S6.4 and S6.5.
 
 ---
 

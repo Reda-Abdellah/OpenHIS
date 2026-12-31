@@ -127,20 +127,37 @@ async def _handle_patient_corrected(payload: dict) -> None:
     know, such as the day of birth when it only has the year.
 
     The record of a merged patient is left alone, and the one that replaced it: it
-    has its own patient in OpenMRS.
+    has its own patient in OpenMRS. So is a record that two patients of OpenMRS share
+    because one got the hospital number of the other.
     """
     mrn = (payload.get("mrn") or "").strip()
-    if not mrn:
-        return
     new = {f: payload.get(f) or "" for f in ("firstname", "lastname", "birthdate", "sex")}
     with get_db() as db:
+        xref = db.execute("SELECT master_id FROM cross_references WHERE system='openmrs'"
+                          " AND system_id=?", (payload["omrs_id"],)).fetchone()
         master = row_to_dict(db.execute(
-            "SELECT * FROM master_patients WHERE mrn=? FOR UPDATE", (mrn,)).fetchone())
-        if not master:      # patient.registered failed, maybe: both come back later
+            f"SELECT * FROM master_patients WHERE {'id' if xref else 'mrn'}=? FOR UPDATE",
+            (xref["master_id"] if xref else mrn,)).fetchone())
+        if not master:
+            if not mrn:
+                return
+            # patient.registered failed, maybe: both come back later
             raise LookupError(f"MRN {mrn} is not in the MPI yet")
+        shared = db.execute("SELECT 1 FROM cross_references WHERE master_id=? AND system='openmrs'"
+                            " AND system_id<>?", (master["id"], payload["omrs_id"])).fetchone()
+        merged = db.execute("SELECT 1 FROM master_patients WHERE merged_into=?",
+                            (master["id"],)).fetchone()
+        if shared and (master["mrn"] != mrn or not merged):
+            log.warning("MPI record %s is linked to several patients of OpenMRS: not corrected",
+                        master["id"])
+            return
         changes = {f: v for f, v in new.items() if v and v not in ("unknown", master[f])
                    and not (f == "birthdate" and (master[f] or "").startswith(v))}
-        if master["status"] != "active" or not changes:
+        if master["status"] != "active" or (master["corrected_at"] or 0) > payload["at"]:
+            return
+        db.execute("UPDATE master_patients SET corrected_at=? WHERE id=?",
+                   (payload["at"], master["id"]))
+        if not changes:
             return
         now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
         sets = ", ".join(f"{f}=?" for f in changes)
