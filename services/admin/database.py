@@ -1,5 +1,6 @@
 import sqlite3, os
 from contextlib import contextmanager
+from datetime import datetime
 
 DBPATH = os.environ.get('DB_PATH', 'data/admin.db')
 
@@ -89,6 +90,17 @@ def audit(admin_user: str, action: str,
             " VALUES(?,?,?,?,?)",
             (admin_user, action, target, detail, ip)
         )
+
+
+def delete_audit_before(date: datetime) -> int:
+    """Delete the audit rows older than a date; returns how many. A row about it stays in the log."""
+    with get_db() as db:
+        deleted = db.execute("DELETE FROM audit_log WHERE created_at < ?",
+                             (f"{date:%Y-%m-%d %H:%M:%S}",)).rowcount
+        if deleted:
+            db.execute("INSERT INTO audit_log(admin_user,action,detail) VALUES(?,?,?)",
+                       ("system", "audit-pruned", f"{deleted} row(s) before {date:%Y-%m-%d %H:%M} UTC"))
+    return deleted
 
 
 def init_db():

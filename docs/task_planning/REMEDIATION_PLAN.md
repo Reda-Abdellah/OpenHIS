@@ -931,6 +931,10 @@ Without these, Phase 3+ regressions can't be caught in CI. Do all of Phase 2 bef
 
 ### T-21: Implement data retention policies
 
+> **Done 2026-12-27, with two changes.** The default is 0 (keep everything) and not 90 days: an
+> upgrade would have deleted logs that many countries want kept for years. The deletion runs once a
+> day and not every hour. `PATIENT_DATA_RETENTION_YEARS` stays out: these data are in the applications.
+
 **Priority:** P1
 **Addresses:** F#76
 **Effort:** 3 h
@@ -1365,7 +1369,7 @@ Check tasks off as they land. Link the PR number after the title.
 - [ ] T-18: Fix FHIR translator edge cases
 - [x] T-19: Fix opm commands (config auth, upgrade wait, timeouts)
 - [ ] T-20: Fix opm add-service scaffold
-- [ ] T-21: Implement data retention policies
+- [x] T-21: Implement data retention policies
 
 ### Phase 4 — Hardening (P2)
 - [ ] T-22: nginx security headers + rate limits + path allowlist

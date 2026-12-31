@@ -59,6 +59,7 @@
 | R-02 | Docker images on GHCR and GitHub release of `v0.6.0-alpha`, by `release.yml` | EP-03 | 2026-07-10 | tag `v0.6.0-alpha` |
 | R-05 | `v0.7.0-alpha` cut — CHANGELOG frozen, [upgrade guide](../upgrading-to-0.7.md) replayed on a 0.6 site (`base` profile), opm 0.7.0-alpha.1 | EP-03 | 2026-12-27 | `release/0.7.0-alpha` |
 | T-19 | `opm status`, `config` and `upgrade` do what they say; time limits on the calls to Docker | EP-04 | 2026-12-27 | `fix/T-19-opm-commands` |
+| T-21 | `AUDIT_RETENTION_DAYS`: how long the three audit logs are kept (default: for ever) | EP-04 | 2026-12-27 | `feat/T-21-retention` |
 
 ---
 

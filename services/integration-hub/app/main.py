@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.config import ROOT_PATH
 from app.routers import health, feed, events, audit, fhir, context
-from app.db.audit import init_audit_db
+from app.db.audit import delete_before, init_audit_db
 from app import worker, registry
 from app.log_config import configure as _configure_logging
+from openhis_sdk.retention import audit_retention_days, prune_audit_log
 
 _configure_logging("integration-hub")
 
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     await worker.bus.ensure_stream()
     from app.bus_consumer import consume_loop
     tasks = [
+        asyncio.create_task(prune_audit_log(audit_retention_days(), delete_before)),
         asyncio.create_task(worker.poll_loop()),
         asyncio.create_task(consume_loop()),
     ]

@@ -1,6 +1,7 @@
 import os
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 
 import psycopg2
 import psycopg2.extras
@@ -120,6 +121,16 @@ def init_db():
     with get_db() as db:
         for stmt in _SCHEMA_STMTS:
             db.execute(stmt)
+
+
+def delete_audit_before(date: datetime) -> int:
+    """Delete the audit rows older than a date; returns how many. A row about it stays in the log."""
+    with get_db() as db:
+        deleted = db.execute("DELETE FROM audit_log WHERE createdat::timestamptz < ?", (date,)).rowcount
+        if deleted:
+            db.execute("INSERT INTO audit_log(action,performed_by,details) VALUES(?,?,?)",
+                       ("audit-pruned", "system", f"{deleted} row(s) before {date:%Y-%m-%d %H:%M} UTC"))
+    return deleted
 
 
 def new_id():

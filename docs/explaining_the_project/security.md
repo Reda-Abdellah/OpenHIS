@@ -50,8 +50,8 @@ clinical environment with real patient data.
 
 ### Audit
 
-There is no common audit log. Each of these keeps its own, and nothing deletes them
-(see [data-retention.md](data-retention.md)):
+There is no common audit log. Each of these keeps its own, for ever unless you set
+`AUDIT_RETENTION_DAYS` (see [data-retention.md](data-retention.md)):
 
 - [ ] the exchanges between systems: `/integration-hub/api/audit`
 - [ ] the changes to the patients of the MPI: *Audit* in the page of the MPI
