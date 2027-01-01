@@ -27,8 +27,9 @@ from typing import Annotated, Awaitable
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from openhis_sdk.auth import require_roles
+from redis.exceptions import RedisError
 
-from app import lab_results
+from app import lab_results, worker
 from app.concepts import Refused
 from app.config import is_deployed
 from app.db import audit
@@ -76,7 +77,7 @@ async def _read_patient(what: str, source: str, openmrs_id: str, claims: dict,
     caller = claims.get("preferred_username") or claims.get("sub")
     try:
         found = await read
-    except (httpx.HTTPError, ValueError, LookupError) as exc:
+    except (httpx.HTTPError, RedisError, ValueError, LookupError) as exc:
         log.warning("%s of Patient/%s not read: %s", what, openmrs_id, describe(exc))
         await audit.log_event("context_read_failed", *row, "failed",
                               f"{what} for {caller}: {describe(exc)}")
@@ -92,11 +93,16 @@ def _name(code: dict) -> str | None:
     return code.get("text") or (code.get("coding") or [{}])[0].get("display")
 
 
+async def _lab_reports(openmrs_id: str) -> list[dict]:
+    merged = await worker.merged_records(await openmrs.get_resource("Patient", openmrs_id))
+    return await openelis.get_patient_reports(openmrs_id, merged)
+
+
 @router.get("/patients/{openmrs_id}/lab-reports")
 async def get_patient_lab_reports(openmrs_id: RecordId, claims: PatientReader) -> dict:
     """Final lab reports of one patient, and how many are still preliminary."""
     found = await _read_patient("lab reports", "oe", openmrs_id, claims,
-                                openelis.get_patient_reports(openmrs_id))
+                                _lab_reports(openmrs_id))
     final = [dr for dr in found if dr["status"] == "final"]
     return {
         "reports": [

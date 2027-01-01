@@ -1,5 +1,8 @@
 """DEF-123: the imaging reports of a patient that OpenMRS merges stay in the record that is gone.
-DEF-127: the MPI did not know of the merge."""
+DEF-127: the MPI did not know of the merge. DEF-129: the patient portal showed nothing of what the
+laboratory had under the record that is gone."""
+import importlib
+
 import httpx
 import pytest
 
@@ -124,3 +127,47 @@ def test_the_mpi_is_told_on_a_site_without_imaging(world, filed, ris, monkeypatc
     filed.poll()
     assert len(told_to_the_mpi(filed)) == 1
     assert ris.call_count == before and not filed.rows(event_type="merge_not_followed")
+
+
+@pytest.fixture
+def laboratory(world, filed):
+    """The laboratory has one result for each record. Returns what the portal reads."""
+    [first], [result] = world.oe_patients, world.oe_reports.values()        # of PAT-9
+    world.oe_patients += [
+        {**first, "id": f"oe-{n}", "identifier": [{**first["identifier"][0], "value": who}]}
+        for n, who in ((8, "PAT-KEPT"), (7, "PAT-LAST"))]
+    world.oe_reports = {f"LAB-{n}": {**result, "id": f"LAB-{n}", "subject": {"reference": f"Patient/oe-{n}"},
+                                     "issued": f"2026-12-1{n}T08:00:00Z"} for n in (7, 8, 9)}
+    context = importlib.import_module("app.routers.context")
+
+    def read(patient):
+        world.patient = patient
+        answer = filed.run(context.get_patient_lab_reports, patient["id"], {"sub": "portal"})
+        return [r["id"] for r in answer["reports"]]
+    return read
+
+
+def test_the_portal_shows_the_results_of_both_records(world, filed, laboratory):
+    assert laboratory(KEPT) == ["LAB-8"]
+    world.merge(KEPT)
+    assert laboratory(KEPT) == ["LAB-9", "LAB-8"]           # the latest first
+    see(world, KEPT)
+    filed.poll()
+    world.merge(LAST, "Merged with patient #7", 7, gone="PAT-KEPT")
+    assert laboratory(LAST) == ["LAB-9", "LAB-8", "LAB-7"]
+
+
+def test_the_laboratory_merged_them_too_or_never_had_the_first_one(world, laboratory):
+    world.merge(KEPT)
+    world.oe_patients[0]["active"] = False
+    assert laboratory(KEPT) == ["LAB-9", "LAB-8"]
+    del world.oe_patients[0]
+    assert laboratory(KEPT) == ["LAB-8"]
+
+
+def test_the_first_owner_of_the_number_was_merged_into_somebody_else(world, laboratory):
+    """Neither shown nor left out in silence."""
+    world.merge(KEPT, "Merged with patient #66")
+    with pytest.raises(Exception) as refused:
+        laboratory(KEPT)
+    assert refused.value.status_code == 409

@@ -401,23 +401,46 @@ async def _own_number(p: dict) -> str:
     return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
 
 
-async def _follow_merges(p: dict) -> None:
-    """The record that is kept in a merge has the hospital numbers of the others too."""
+async def _first_owners(p: dict) -> dict[str, list[str]]:
+    """Who else had a number of this patient first: {OpenMRS id: these numbers}."""
     numbers = [i["value"] for i in p.get("identifier", []) if i.get("value")]
     r = _get_redis()
     if r is None or len(numbers) < 2:
-        return
+        return {}
     had: dict[str, list[str]] = {}
     for mrn, first in zip(numbers, await r.hmget(_NUMBERS, numbers)):
         if first and first != p["id"]:
             had.setdefault(first, []).append(mrn)
-    for first, mrns in had.items():
+    return had
+
+
+async def _follow_merges(p: dict) -> None:
+    """The record that is kept in a merge has the hospital numbers of the others too."""
+    for first, mrns in (await _first_owners(p)).items():
         both = f"{first} into {p['id']}"        # which may be merged in its turn
         todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
                 if used and not await _is_delivered(kind, both)]
         if todo and await openmrs.merged_into(first) is not None:
             for kind in todo:
                 await _deliver_new(kind, {"id": both, "mrns": mrns})
+
+
+async def merged_records(p: dict) -> list[str]:
+    """OpenMRS ids of the records that were merged into this one, step by step or at once.
+    Raises LookupError when one of them went into another record."""
+    into = {first: n for first in await _first_owners(p)
+            if (n := await openmrs.merged_into(first)) is not None}     # else the number moved
+    found: list[str] = []
+    same = {await openmrs.get_internal_number(p["id"])} if into else set()
+    while into:
+        here = [first for first, n in into.items() if n in same]
+        if not here:
+            raise LookupError("a record that had a number of this patient was merged into another one")
+        for first in here:
+            del into[first]
+            same.add(await openmrs.get_internal_number(first))
+        found += here
+    return found
 
 
 async def _sync_patients() -> int:

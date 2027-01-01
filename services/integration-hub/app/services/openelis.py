@@ -18,7 +18,7 @@ import re
 import time
 import uuid
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Iterable, Optional
 import httpx
 from app.services import created_id, mrn_identifier, next_page, patient_mrn
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
@@ -441,14 +441,21 @@ def patient_number(patient: dict) -> str:
                  if i.get("system") == _NUMBER), "")
 
 
-async def get_patient_reports(openmrs_id: str) -> list[dict]:
-    """Final and preliminary lab reports of an OpenMRS patient, the 200 newest.
-
-    OpenELIS dates the results and not the report: `issued` is then the date of
-    the latest result.
+async def get_patient_reports(openmrs_id: str, merged: Iterable[str] = ()) -> list[dict]:
+    """Final and preliminary lab reports of an OpenMRS patient, and of the records that
+    OpenMRS has `merged` into this one: OpenELIS keeps theirs apart.
     Raises LookupError when it is not certain who the patient is in OpenELIS.
     """
-    patient_id = (await get_linked_patient(openmrs_id))["id"]
+    reports = await _reports_of((await get_linked_patient(openmrs_id))["id"])
+    for gone in merged:
+        if theirs := await _find_linked_patient(gone):
+            reports += await _reports_of(theirs["id"])
+    return sorted(reports, key=lambda dr: dr["issued"] or "", reverse=True) if merged else reports
+
+
+async def _reports_of(patient_id: str) -> list[dict]:
+    """The 200 newest. OpenELIS dates the results and not the report: `issued` is then the
+    date of the latest result."""
     async with httpx.AsyncClient(timeout=15) as c:
         r = await c.get(f"{_STORE}/DiagnosticReport",
                         params={"patient": patient_id, "status": "final,preliminary",

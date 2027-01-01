@@ -16,6 +16,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ### Fixed
 - DEF-128: a patient whose name has a letter that French does not have (`José Íñiguez`, `Nguyễn`, any name in Arabic), or a digit, never reached OpenELIS, and neither did the orders. The patients refused during the last week go by themselves after the upgrade; for the older ones, call `POST /integration-hub/api/atomfeed/trigger` once
+- DEF-129: after the merge of two patients in OpenMRS, the patient portal only showed the laboratory results of the record that was kept, without saying so
 
 ---
 

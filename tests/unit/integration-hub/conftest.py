@@ -191,7 +191,8 @@ class World:
         """OpenMRS removes PAT-9, whose number goes to `kept`, its patient number 8. In a merge,
         it copies the values under new ids and leaves the reports where they are, without values."""
         self.kept = kept
-        self.gone[gone] = {"voided": True, "auditInfo": {"voidReason": reason}}
+        self.gone[gone] = {"patientId": 9, **self.gone.get(gone, {}), "voided": True,
+                           "auditInfo": {"voidReason": reason}}
         self.gone[kept["id"]] = {"voided": False, "auditInfo": {}, "patientId": number}
         for old, value in list(self.values.items()):
             self.gone[old] = {
@@ -497,7 +498,9 @@ class World:
             return self._bundle(*(p for p in stored
                                   if {"system": system, "value": value} in p["identifier"]))
         if kind == "DiagnosticReport":
-            return self._bundle(*self.oe_reports.values())
+            about = req.url.params.get("patient")
+            return self._bundle(*(r for r in self.oe_reports.values()
+                                  if about in (None, r["subject"]["reference"].split("/")[-1])))
         return self._search_results(req)       # "fhir" is the next page of a search
 
     # Odoo's XML-RPC proxy

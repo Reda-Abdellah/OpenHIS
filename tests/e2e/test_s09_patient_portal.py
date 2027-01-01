@@ -31,7 +31,10 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from .conftest import PORTAL
+from . import test_s04_sso_rbac as sso
+from .conftest import PORTAL, new_openmrs_patient
+
+browser = sso.browser
 
 
 pytestmark = pytest.mark.e2e
@@ -250,6 +253,40 @@ class TestS9_PatientPortalRecord:
         assert {e["direction"] for e in events
                 if (e["event_type"], e["resource_id"]) == ("context_read", owner[0])
                 } == {"oe→hub", "ris→hub"}
+
+    def test_s9_12_the_record_of_a_patient_merged_in_openmrs(
+            self, portal_api, hub_api, ris_api, openelis_store, openmrs_patient,
+            place_openmrs_order, browser):
+        """DEF-129: the results filed under the record that is gone were missing."""
+        gone, kept = openmrs_patient, new_openmrs_patient()
+        place_openmrs_order("12AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")       # a chest X-ray
+        gone_in_openelis = self._openelis_id(hub_api, openelis_store, gone["uuid"])
+        self._openelis_id(hub_api, openelis_store, kept["uuid"])
+        report = str(uuid.uuid4())
+        self._put(openelis_store, {
+            "resourceType": "DiagnosticReport", "id": report, "status": "final",
+            "subject": {"reference": f"Patient/{gone_in_openelis}"}, "code": {"text": "Hemoglobin"}})
+        deadline = time.monotonic() + 60
+        while not (exams := ris_api.get("/orders", params={"mrn": gone["mrn"]}).json()):
+            assert time.monotonic() < deadline, "no order in the RIS"
+            time.sleep(3)
+        ris_api.post("/reports", json={"order_id": exams[0]["id"], "status": "FINAL",
+                                       "impression": "No fracture."}).raise_for_status()
+
+        def read(what: str) -> list[str]:
+            login = portal_api.post("/auth/login", json={"mrn": kept["mrn"], "birthdate": "1985-03-05"})
+            assert login.status_code == 200, login.text
+            r = portal_api.get(f"/me/{what}", timeout=60, headers={
+                "Authorization": f"Bearer {login.json()['token']}"})
+            assert r.status_code == 200, f"/me/{what}: {r.status_code} {r.text[:200]}"
+            return [x["id"] for x in r.json()]
+
+        try:
+            assert (read("results"), read("imaging")) == ([], [])
+            sso.merge_in_openmrs(browser, kept, gone)
+            assert (read("results"), read("imaging")) == ([report], [exams[0]["id"]])
+        finally:
+            httpx.delete(f"{openelis_store}/DiagnosticReport/{report}", timeout=15)
 
 
 class TestS9_PatientSession:

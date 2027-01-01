@@ -2825,6 +2825,19 @@ script, digits (`Unknown 2`) and `. , ' ’ ( ) / -`. A list that the site has c
 
 ---
 
+### DEF-129 — After a merge in OpenMRS, results are missing on the patient portal  *(FIXED 2027-01-02)*
+
+**Affected:** `services/integration-hub/app/routers/context.py`, `worker.py`, `services/openelis.py`
+**Symptom:** two records of one patient are merged in OpenMRS. The laboratory tab of the portal only shows what was filed under
+the record that was kept, and nothing says that the rest is missing. The imaging tab is right.
+**Cause:** OpenELIS still has two patients. The hub read the one of the record that was kept.
+**Fix:** the hub reads the reports of every record merged into this one, directly or step by step. It knows them by their
+hospital numbers, and asks OpenMRS for each where it went. When one went into yet another record, the tab says that it could not
+load, and the audit log has the reason.
+**Tests:** `test_merged_reports.py`; e2e S9.12.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the
