@@ -31,6 +31,9 @@ x-logging: &logging
 networks:
   openhis-net:
     driver: bridge
+  # Whoever can call the Docker socket proxy can take the server (DEF-125).
+  docker-api:
+    internal: true
 
 volumes:
   orthanc-data:
@@ -134,7 +137,7 @@ services:
       IMAGES: 1
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks: [openhis-net]
+    networks: [docker-api]      # with ai-controller, and nobody else
     restart: unless-stopped
     logging: *logging
 
@@ -179,7 +182,7 @@ services:
     volumes:
       - ai-jobs:/data/jobs
       - ai-controller-db:/data
-    networks: [openhis-net]
+    networks: [openhis-net, docker-api]
     restart: unless-stopped
     logging: *logging
     healthcheck:

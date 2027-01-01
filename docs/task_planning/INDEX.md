@@ -202,6 +202,7 @@
 | DEF-122 | The old number of a merged patient leads nowhere in the MPI | `FIXED 2026-12-31` | `fix/right-chart` |
 | DEF-123 | After a merge in OpenMRS, the imaging reports are missing | `FIXED 2027-01-01` | `fix/right-chart` |
 | DEF-124 | A result sent by HL7 can have no laboratory number | `FIXED 2027-01-01` | `fix/specimen-first` |
+| DEF-125 | Any program of the platform can take the server through the Docker socket proxy | `FIXED 2027-01-01` | `security/docker-relay` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
