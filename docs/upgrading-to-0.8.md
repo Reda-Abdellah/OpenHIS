@@ -155,8 +155,17 @@ make up-build
 make health
 ```
 
-No setting and no database changes. To go back, do the same with `v0.8.0-beta`: nothing is lost, and no backup is
-needed.
+No setting and no database changes.
+
+To go back, do the same with `v0.8.0-beta`: nothing is lost, and the backup is not needed. Then run this command.
+0.8.0 cannot follow a merge, and one that still waits would stop everything else that the hub has to send again:
+
+```bash
+docker compose -f compose/base.yml exec -T integration-hub python -c "import sqlite3
+c = sqlite3.connect('/data/hub-audit.db')
+print(c.execute('DELETE FROM retry_queue WHERE kind=?', ['merged-patients']).rowcount, 'removed')
+c.commit()"
+```
 
 ### What changes since 0.8.0
 
