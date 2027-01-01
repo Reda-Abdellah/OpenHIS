@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.23 · **Last updated:** 2027-01-01
+**Version:** 2.24 · **Last updated:** 2027-01-01
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -145,6 +145,7 @@ orders → OpenELIS, OpenELIS results → OpenMRS and → HL7 (ORU^R01)
 | S2.8 | Create a haemoglobin order in OpenMRS, wait for the hub, stop it in OpenMRS, wait again, then read its `Task` in the FHIR store of OpenELIS | `order_stopped` in the hub audit and the `Task` is `cancelled`. If OpenELIS had read it first (it reads every 2 min), `order_not_stopped`: the laboratory must be told | Neither row (DEF-108) |
 | S2.9 | On the patient page of OpenELIS, fill in the person to contact of a patient sent by the hub, born on 5 March, and save; save again with an occupation; then correct the family name | The patient keeps the same name and birth date after each save, and the contact has its own name. The corrected name is on the page and in the FHIR store | The patient has the name of the contact (**critical**, DEF-113), or is born on 3 May (**critical**, DEF-114) |
 | S2.10 | Create two records of one patient in OpenMRS, wait until OpenELIS has the first, write a final report for it in the FHIR store of OpenELIS (13.2 g/dL) and wait for the hub. Merge this record into the second one in OpenMRS (*Merge patients*). Correct the result to 11.4, and write another report, 9.6 | In the record that was kept: 11.4 (report `amended`) and 9.6 (`final`) | `result_route_failed` in the hub audit, `HTTP 410`: the result never arrives. 13.2 is still there (**critical**, DEF-121) |
+| S2.11 | In the FHIR store of OpenELIS, write a final report that names a sample, read it with `GET /integration-hub/api/context/lab-results/{id}`, then write the sample and read it again | 503, "not written yet"; then the result, with the number of the sample | The result without this number: this is what the other software of the site receives (DEF-124) |
 
 ---
 

@@ -4,6 +4,7 @@ The receiver has neither OpenELIS nor OpenMRS. What it is told must be complete
 and certain, or the answer says why it is not.
 """
 import asyncio
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -46,6 +47,26 @@ def test_a_result_with_all_that_a_receiver_needs(world, start):
         "results": [{"code": "718-7", "name": "HGB(Whole Blood)", "value": "7.9", "unit": "g/dl",
                      "date": "2026-12-27"}]}
     assert hub.rows(event_type="context_read", resource_id="LAB-1", status="ok")
+
+
+def test_a_result_written_before_its_sample(world, start):
+    """DEF-124: it left without the number of the laboratory, for good. OpenELIS writes both
+    at the same moment: a sample that never comes does not hold the result back."""
+    world.oe_reports["LAB-1"] = {
+        **world.oe_reports["LAB-1"],
+        "meta": {"lastUpdated": datetime.fromtimestamp(world.now, timezone.utc).isoformat()}}
+    specimens, world.specimens = world.specimens, []
+    hub = start()
+    r = read(hub)
+    assert r.status_code == 503 and "specimen" in r.json()["detail"]    # the gateway tries again
+
+    world.now += 15
+    world.specimens = specimens
+    assert read(hub).json()["specimen"]["number"] == "DEV01260000000000016-1"
+
+    world.specimens = []
+    world.now += 600
+    assert read(hub).json()["specimen"] == {"number": "", "type": ""}
 
 
 def test_a_patient_that_openmrs_does_not_have(world, start):
