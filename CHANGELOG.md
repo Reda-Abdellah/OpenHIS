@@ -7,6 +7,29 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+---
+
+## [0.8.1-beta] — 2027-01-01
+
+Ten corrections, and nothing else. **Every site should upgrade without waiting:** a report, a result or a
+correction could go to the record of another patient, and with the `imaging` profile, a flaw in one application gave the
+whole server (DEF-125). Follow the
+[upgrade guide](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.1-beta/docs/upgrading-to-0.8.md#from-080-beta):
+a few minutes, and no setting to change.
+
+- **The right patient.** An imaging report goes to the patient of its order, and an HL7 message to the patient of its
+  hospital number, after a comparison of the name and the birth date. In the RIS, a report can no longer be signed on
+  the exam of another patient. The upgrade does not move what is already in the wrong record: the guide says where to look.
+- **Two records merged in OpenMRS.** The laboratory results and the imaging reports follow the patient, for the merges
+  of the past too.
+- **The server.** Only the AI controller can ask Docker for a container. Any program of the platform could, and so reach the
+  whole disk.
+- **Nothing left out without a word.** The recommendation of the radiologist is in OpenMRS. The answer to an HL7 result
+  says what OpenMRS does not have. A result sent to another software has the number of its sample.
+
+"Beta" and the known limits are those of 0.8.0-beta, below. One more: the MPI, the RIS, OpenELIS and Odoo keep both
+records after a merge made in OpenMRS. The MPI and OpenELIS have a page to merge them.
+
 ### Security
 - DEF-125: with the `imaging` profile, any program of the platform could ask Docker for a container that reads and writes the whole disk of the server: a flaw in one application, or an AI image, was enough to take the server. Only the AI controller can now
 
