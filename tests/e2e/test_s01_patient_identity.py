@@ -316,3 +316,26 @@ class TestS1_PatientIdentity:
             time.sleep(3)
         assert (pair[0]["requested_by"], pair[0]["requested_survivor"]) == ("OpenMRS", survivor)
         assert mpi_api.get(f"/patients/{gone}").json()["status"] == "active"
+
+    def test_s1_13_names_that_are_not_french(self, http, hub_api, stack_secret):
+        """DEF-128: OpenELIS refused every name with a letter that French does not have."""
+        needs_route("/ris/")
+        lab = (stack_secret("OPENELIS_USER", "admin"),
+               stack_secret("OPENELIS_PASSWORD", "adminADMIN!"))
+        names = [("مريم", "بن علي"), ("Thị Ánh", "Nguyễn"), ("João", "Conceição"),
+                 ("İbrahim", "Yıldız"), ("ÉLODIE", "N’Guessan")]
+        patients = {new_openmrs_patient(given=given, family=family)["uuid"]: (given, family)
+                    for given, family in names}
+
+        def in_openelis(uuid: str) -> list[tuple]:
+            found = http.get("/OpenELIS-Global/fhir/Patient", auth=lab, headers={
+                "Cache-Control": "no-cache"}, params={"identifier": uuid}).json().get("entry", [])
+            return [(" ".join(n["given"]), n["family"])
+                    for n in (e["resource"]["name"][0] for e in found)]
+
+        deadline, seen = time.monotonic() + 90, {}
+        while seen != {u: [n] for u, n in patients.items()} and time.monotonic() < deadline:
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(3)
+            seen = {uuid: in_openelis(uuid) for uuid in patients}
+        assert seen == {u: [n] for u, n in patients.items()}

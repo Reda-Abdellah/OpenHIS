@@ -1366,9 +1366,7 @@ patients; an older one is sent when it is next modified in OpenMRS.
   made by the hub, and the portal shows the results of that one only: earlier
   results are missing from the list without a warning. OpenELIS can merge two
   records, but leaves the reports already in its FHIR store under the old one.
-- OpenELIS refuses names with characters outside `firstNameCharset` and
-  `lastNameCharset` (its site settings). By default this includes Arabic script.
-  The hub now reports it, but the setting must be changed in OpenELIS.
+- OpenELIS refused names with letters that French does not have: see DEF-128.
 - OpenELIS writes neither a conclusion nor the values in its report: the tab
   shows the name, date and status of each test.
 - Results written before DEF-053 was fixed are lost for the lab tab if the FHIR
@@ -2808,6 +2806,22 @@ them when their names look alike.
 As for HL7 (DEF-021), nothing is merged before an administrator confirms.
 **To know:** merges made before the upgrade are proposed too, when the hub reads the patient that was kept.
 **Tests:** `test_merged_reports.py`, `test_bus_consumer.py` of the MPI; e2e S1.12.
+
+---
+
+### DEF-128 — A patient whose name is not French never reaches the laboratory  *(FIXED 2027-01-02)*
+
+**Affected:** `compose/profiles/laboratory.yml`, `infra/openelis/before-start/`
+**Symptom:** a patient named `José Íñiguez`, `João Conceição`, `Nguyễn Thị Ánh` or `مريم بن علي` is in the MPI, the RIS and Odoo,
+but not in OpenELIS: neither are their orders. Found on a site left running for eight hours, where the hub tried four
+patients again and again.
+**Cause:** OpenELIS has the list of the letters that it accepts in a name (`firstNameCharset`, `lastNameCharset`), and it is the
+one of French, without digits. The hub did write the refusal in its audit log, and retried for a week.
+**Fix:** `openelis-before-start` replaces this list before OpenELIS starts, which is when it reads it: every letter of every
+script, digits (`Unknown 2`) and `. , ' ’ ( ) / -`. A list that the site has changed itself stays as it is.
+**Existing sites:** the patients refused during the last week go by themselves, at the next try. For the older ones, call
+`POST /integration-hub/api/atomfeed/trigger` once: it tries them all at once.
+**Tests:** `test_env_wiring.py`; e2e S1.13; the laboratory scenario (S2) played with a patient named in Arabic.
 
 ---
 

@@ -387,6 +387,20 @@ def test_openelis_keeps_the_link_to_openmrs():
     assert {"/init/20-openmrs-link.sql", "/init/30-patient-contact.sql"} <= scripts      # DEF-113
 
 
+def test_openelis_accepts_the_names_of_every_country_before_it_starts():
+    """DEF-128: it reads its rule for names when it starts only, and the one of the image is
+    for French names."""
+    services = yaml.safe_load((REPO_ROOT / "compose/profiles/laboratory.yml").read_text())["services"]
+    assert (services["openelis"]["depends_on"]["openelis-before-start"]["condition"]
+            == "service_completed_successfully")
+    script = services["openelis-before-start"]["entrypoint"][-1]
+    assert set(re.findall(r"/before-start/(\S+)", script)) == {
+        f.name for f in (REPO_ROOT / "infra/openelis/before-start").iterdir()}
+    sql = (REPO_ROOT / "infra/openelis/before-start/names.sql").read_text()
+    assert r"\p{L}\p{M}0-9" in sql
+    assert "AND value = '.''a-zàâçéèêëîïôûùüÿñæœ -'" in sql      # never the choice of a site
+
+
 def test_patient_portal_reads_the_laboratory_and_the_ris_through_the_hub():
     """DEF-043: it has no address, and no right, to reach them directly."""
     env = _profile_service("analytics", "patient-portal")["environment"]
