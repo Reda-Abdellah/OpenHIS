@@ -5,7 +5,7 @@ Flow per job:
   Imaging:
     1. Resolve series → download all DICOM instances to /data/jobs/{id}/input/
     2. Write input.json with DICOM metadata
-    3. docker run with the shared ai-jobs volume
+    3. docker run, with the files of this job only
     4. Parse /data/jobs/{id}/output/result.json
     5. Register output artifacts in DB
     6. Apply auto-saveback if rule says so
@@ -31,6 +31,8 @@ from pathlib import Path
 import docker
 import docker.errors
 import httpx
+from docker.types import Mount
+from docker.utils import version_lt
 
 import hub
 import orthanc_client as oc
@@ -315,6 +317,16 @@ async def _prepare_clinical_input(job_id: str):
     )
 
 
+def _files_of(job_id: str, client: docker.DockerClient) -> dict:
+    """The container sees the files of its own job in /data/jobs, and no other (DEF-130).
+    Docker can give it a part of a volume since its version 26 (API 1.45)."""
+    if version_lt(client.api.api_version, "1.45"):
+        log.warning("Job %s can read and change the files of the others: update Docker "
+                    "to version 26 or later", job_id)
+        return {"volumes": {JOBS_VOLUME: {"bind": "/data/jobs", "mode": "rw"}}}
+    return {"mounts": [Mount(f"/data/jobs/{job_id}", JOBS_VOLUME, subpath=job_id)]}
+
+
 def _run_container_sync(job_id: str) -> tuple[str, str, int]:
     _validate_job_id(job_id)
     with get_db() as db:
@@ -340,7 +352,6 @@ def _run_container_sync(job_id: str) -> tuple[str, str, int]:
         image=img,
         environment={"JOB_ID": job_id},
         labels={label: job_id},
-        volumes={JOBS_VOLUME: {"bind": "/data/jobs", "mode": "rw"}},
         network=POC_NETWORK,
         detach=True,
         remove=False,
@@ -350,6 +361,7 @@ def _run_container_sync(job_id: str) -> tuple[str, str, int]:
         nano_cpus=int(POC_CPU_LIMIT * 1e9),
         security_opt=["no-new-privileges"],
         cap_drop=["ALL"],
+        **_files_of(job_id, client),
     )
     try:
         result = container.wait(timeout=CONTAINER_TIMEOUT)

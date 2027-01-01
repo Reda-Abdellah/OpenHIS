@@ -72,6 +72,7 @@ def test_allowlisted_image_runs_with_resource_limits(fresh_db):
     container.wait.return_value = {"StatusCode": 0}
     container.logs.return_value = b"pipeline ok"
     client = MagicMock()
+    client.api.api_version = "1.45"
     client.containers.run.return_value = container
 
     with patch.object(runner.docker, "from_env", return_value=client):
@@ -88,10 +89,25 @@ def test_allowlisted_image_runs_with_resource_limits(fresh_db):
     assert kwargs["security_opt"] == ["no-new-privileges"]
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["network"] == "none"          # DEF-126
+    [files] = kwargs["mounts"]                  # DEF-130
+    assert (files["Target"], files["Source"]) == (f"/data/jobs/{job_id}", runner.JOBS_VOLUME)
+    assert files["VolumeOptions"]["Subpath"] == job_id
+    assert "volumes" not in kwargs
 
     # Logs are bounded and the container is always removed.
     container.logs.assert_called_once_with(tail=runner.CONTAINER_LOG_TAIL)
     container.remove.assert_called_once_with(force=True)
+
+
+def test_an_old_docker_still_runs_the_analyses(fresh_db, caplog):
+    """Before version 26, it cannot give a part of a volume."""
+    import runner
+
+    client = MagicMock()
+    client.api.api_version = "1.44"
+    assert runner._files_of("job-1", client) == {
+        "volumes": {runner.JOBS_VOLUME: {"bind": "/data/jobs", "mode": "rw"}}}
+    assert "update Docker" in caplog.text
 
 
 # ── job_id path-traversal validation ──────────────────────────────────────────
