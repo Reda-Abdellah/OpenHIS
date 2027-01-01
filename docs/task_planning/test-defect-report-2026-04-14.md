@@ -2773,6 +2773,19 @@ prepared before its validation and written after it would go back to "not valida
 longer than the laboratory does between the two: never seen, even with 0.4 processor and a validation that follows at once.
 **Tests:** `test_lab_results_context.py`; e2e S2.7 and S2.11.
 
+### DEF-125 — Any program of the platform can take the server through the Docker socket proxy  *(FIXED 2027-01-01)*
+
+**Affected:** `compose/profiles/imaging.yml`, on the sites with the `imaging` profile, since 0.6
+**Symptom:** from the container of the RIS, one HTTP call to `docker-socket-proxy:2375` created a container with a folder
+of the server in it. It could have been the whole disk. OpenMRS, OpenELIS, Odoo, Orthanc and the images of the AI pipelines
+could do the same: a flaw in one of them was enough to read and change everything, backups and passwords included.
+**Cause:** the AI controller starts the pipelines through this proxy, which filters the kind of request and not its content.
+It was on the network that all the services share.
+**Fix:** the proxy has a network of its own, `docker-api`, with the AI controller only.
+**To know:** a flaw in the AI controller itself would still give the server. Nothing outside the server could call the proxy.
+**Until the upgrade:** stop the container `openhis-docker-socket-proxy-1`. The AI analyses then fail; the rest works.
+**Tests:** `test_env_wiring.py`; e2e S4.29.
+
 ---
 
 ## Test Adaptations Applied

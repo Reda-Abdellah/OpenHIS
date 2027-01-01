@@ -500,3 +500,18 @@ def test_the_logs_of_every_container_have_a_limit(path):
     limits = {name: (service.get("logging") or {}).get("options", {}) for name, service in services.items()}
     assert limits
     assert [name for name, options in limits.items() if not {"max-size", "max-file"} <= options.keys()] == []
+
+
+def test_only_the_ai_controller_can_ask_docker_for_a_container():
+    """DEF-125: whoever can, gets the disk of the server."""
+    imaging = yaml.safe_load((REPO_ROOT / "compose/profiles/imaging.yml").read_text())
+    assert imaging["networks"]["docker-api"] == {"internal": True}
+    assert imaging["services"]["docker-socket-proxy"]["networks"] == ["docker-api"]
+    neighbours = {
+        (name, network)
+        for file in (REPO_ROOT / "compose").rglob("*.yml")
+        for name, service in (yaml.safe_load(file.read_text()).get("services") or {}).items()
+        for network in service.get("networks", []) if network != "openhis-net"}
+    assert neighbours == {("docker-socket-proxy", "docker-api"), ("ai-controller", "docker-api")}
+    # The pipelines are started in this one.
+    assert imaging["services"]["ai-controller"]["environment"]["DOCKER_NETWORK"] == "openhis_openhis-net"
