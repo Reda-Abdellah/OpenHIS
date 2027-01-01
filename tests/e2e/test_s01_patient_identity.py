@@ -10,21 +10,14 @@ Current coverage:
   ✅ S1.4 — fetch patient with `?include=xref,audit` and assert the cross-
             reference is visible from the patient detail view
   ✅ S1.5 — MPI-side audit_log records the "created" action
+  ✅ S1.6 — a patient created in the MPI is in OpenELIS (DEF-010)
+  ✅ S1.7 — the admin audit log has a row `patient.synced` (DEF-002)
   ✅ S1.8 — a patient registered in OpenMRS is in the MPI under its MRN
   ✅ S1.9 — a patient registered in OpenMRS is in Odoo (DEF-065)
   ✅ S1.10 — a patient whose sex is not known is in OpenELIS (DEF-069)
   ✅ S1.11 — a patient corrected in OpenMRS is corrected everywhere (DEF-111)
   ✅ S1.12 — two patients merged in OpenMRS wait for a person in the MPI (DEF-127)
-
-Known gaps (intentional xfails, tied to open defects — will flip to PASSED
-when the defect is fixed):
-  ❌ S1.6 — OpenELIS round-trip (DEF-006 redirect loop resolved and hub
-            adapter URL/auth corrected; remaining blocker is DEF-010 —
-            the hub polls OpenMRS for patient sync but does NOT subscribe
-            to `patient.synced` on the bus, so MPI-created patients are
-            not pushed to OpenELIS)
-  ❌ S1.7 — admin /api/audit records `patient.synced` (blocked by DEF-002:
-            admin registry/identity mutations not audited)
+  ✅ S1.13 — a patient whose name is not French is in OpenELIS (DEF-128)
 """
 import random
 import string
@@ -135,8 +128,6 @@ class TestS1_PatientIdentity:
             row.get("master_id") == pid and row.get("action") == "created"
             for row in rows
         ), f"no 'created' audit row for {pid} in {rows}"
-
-    # ── Known-defect xfails (flip to PASS when fixed) ────────────────────────
 
     def test_s1_6_openelis_roundtrip(self, hub_api, request, stack_secret):
         """Patient created in MPI reaches OpenELIS via the hub (DEF-010).

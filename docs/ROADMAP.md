@@ -3,7 +3,8 @@
 *Rédigé le 2026-06-12, à l'issue de l'audit complet du projet. Complète
 les plans d'exécution existants (`docs/task_planning/`) : ce document ne
 liste pas des tâches, il définit où le projet doit aller pour avoir le
-plus d'impact et ce qui le différencie durablement.*
+plus d'impact et ce qui le différencie durablement. Ce qui est coché a été
+vérifié sur une pile réelle (mis à jour le 2027-01-02).*
 
 ---
 
@@ -42,22 +43,21 @@ Objectif : un site pilote peut tourner sans qu'un développeur soit de garde.
   credentials externalisés, guard nginx signé (RS256), socket-proxy,
   Redis AUTH, realm templating + secrets générés par `opm init`, lockdown
   ai-controller/admin/RIS/MPI/hub/simulateur, MLLP interne par défaut.
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
 - [x] Événements `lab_order.routed` / `lab_result.ready` publiés par le hub
   (OBJ 3) — condition explicite de l'ADR-0004 ; contrats de payload
   verrouillés par tests unitaires.
-  *(livré 2026-06-12 — validation live e2e en attente)*
-- [x] DEF-001, DEF-002, DEF-007, DEF-008 fermés dans le code (plus DEF-010
-  côté publication MPI ; le consommateur hub → OpenELIS reste ouvert).
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
+- [x] DEF-001, DEF-002, DEF-007, DEF-008 et DEF-010 fermés.
+  *(livré 2026-07-10)*
 - [x] Sauvegardes : `make backup` / `make restore` (dump Postgres + AOF
   Redis + volumes), avec auto-test de complétude piloté par les fichiers
   compose. **Sans restauration testée, aucun pilote clinique.**
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
 - [x] Observabilité minimale : `/metrics` Prometheus sur tous les services
   natifs via `openhis_sdk.metrics`, jauge `openhis_dlq_depth` et règle
   d'alerte d'exemple sur la profondeur de la DLQ (`openhis:events:dlq`).
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
 
 ### Horizon 2 — « Crédible » (3–6 mois)
 Objectif : une DSI peut défendre le choix OpenHIS devant un comité.
@@ -66,19 +66,19 @@ Objectif : une DSI peut défendre le choix OpenHIS devant un comité.
   `/api/context/*` (rôle machine `internal-sync`) remplace tout accès
   FHIR direct d'un service natif à OpenELIS/OpenMRS — la règle de
   l'adaptateur est désormais structurelle.
-  *(livré 2026-07-09 — validation live e2e en attente)*
+  *(livré 2026-07-09)*
 - Conformité : [x] CapabilityStatement FHIR (`GET /fhir/metadata` du hub)
-  *(livré 2026-06-12 — validation live e2e en attente)* ; restent la
-  politique de rétention et l'export d'audit unifié (OBJ 5) — exigences de
-  tout appel d'offres public.
+  *(livré 2026-06-12)* ; politique de
+  rétention (`AUDIT_RETENTION_DAYS`) *(livré 2026-12)* ; reste l'export
+  d'audit unifié (OBJ 5) — exigence de tout appel d'offres public.
 - [x] Benchmark MPI sur corpus de noms réels (diacritiques,
   translittérations arabes/françaises) ; précision/rappel publiés dans
   `docs/benchmarks/mpi-matching.md` avec planchers de régression en CI.
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
 - [x] OPM empaqueté PyPI-ready (`openhis-opm`, commande `opm`) +
   quickstart français « VPS 8 Go → hôpital qui tourne » dans
   `docs/quickstart.md` — reste à filmer.
-  *(livré 2026-06-12 — validation live e2e en attente)*
+  *(livré 2026-06-12)*
 
 ### Horizon 3 — « Référence » (6–18 mois)
 Objectif : OpenHIS devient l'option par défaut de sa niche.

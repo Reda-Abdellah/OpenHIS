@@ -1,19 +1,13 @@
 """
 Scenario 8 — Analytics Service
 
-Added 2026-04-19 after the portal walkthrough exposed DEF-007: every analytics
-feature endpoint returns 503 "Identity provider not configured (KEYCLOAK_URL
-missing)" because the analytics container is missing required env vars.
-
-When DEF-007 is fixed these tests flip from xfail → PASS automatically.
-
 Covers:
   ✅ S8.1 — analytics SPA loads
-  ✅ S8.2 — /analytics/api/health returns ok (misleadingly green — see DEF-007)
-  ❌ S8.3 — /api/metrics/summary returns KPI object (DEF-007)
-  ❌ S8.4 — /api/metrics/trends returns time series (DEF-007)
-  ❌ S8.5 — /api/metrics/refresh accepts a snapshot request (DEF-007)
-  ❌ S8.6 — /api/export/{domain} returns CSV (DEF-007)
+  ✅ S8.2 — /analytics/api/health returns ok
+  ✅ S8.3 — /api/metrics/summary returns KPI object (DEF-007)
+  ✅ S8.4 — /api/metrics/trends returns time series (DEF-007)
+  ✅ S8.5 — /api/metrics/refresh accepts a snapshot request (DEF-007)
+  ✅ S8.6 — /api/export/{domain} returns CSV (DEF-007)
   ✅ S8.7 — every source of a deployed module can be read (DEF-049)
 """
 import time

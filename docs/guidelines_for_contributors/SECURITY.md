@@ -4,7 +4,7 @@
 
 | Version | Supported |
 |---|---|
-| `main` branch | ✅ Active |
+| `master` branch | ✅ Active |
 | Latest release tag | ✅ Active |
 | Older releases | ❌ No patches |
 
@@ -42,11 +42,8 @@ Operators are responsible for:
 - Network-level access controls (firewall, VPN)
 - TLS termination at the load balancer or nginx layer
 - Regular patching of host OS and Docker engine
-- Replacing all `CHANGEME_BEFORE_DEPLOY` defaults in `.env`
+- Replacing all `CHANGE_ME_BEFORE_DEPLOY` defaults in `.env`
 
 ## Known Hardening Requirements (pre-production)
 
-See [docs/explaining_the_project/security.md](../explaining_the_project/security.md) for the full checklist, including:
-- MLLP TLS configuration
-- Redis AOF persistence
-- JWT fail-open fix
+The checklist is in [docs/explaining_the_project/security.md](../explaining_the_project/security.md).
