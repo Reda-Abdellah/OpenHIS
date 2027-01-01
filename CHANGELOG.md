@@ -11,6 +11,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - T-24: the services run without the rights of root. The files of an existing site change owner at the first start, by themselves, and older versions can still read them. An AI pipeline of yours needs no change, whatever the account of its image; the two supplied ones have no right either
 - DEF-126: an AI image no longer has a network. It was in the one of the services, and could read the images and the laboratory results of every patient, and change them. **Before the upgrade:** if a pipeline of yours calls another computer, read `POC_NETWORK` in `.env.example`
 
+### Fixed
+- DEF-127: two patients merged in OpenMRS stayed two patients in the MPI, and nobody knew. The pair now waits in the review queue of the MPI, where an administrator decides
+- After a return to an older version, one waiting delivery that it does not know no longer stops all the others
+
 ---
 
 ## [0.8.1-beta] — 2027-01-01

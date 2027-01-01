@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.27 · **Last updated:** 2027-01-01
+**Version:** 2.28 · **Last updated:** 2027-01-01
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -120,6 +120,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.9 | Create a patient in OpenMRS, wait for the hub, read its audit | Row `omrs→odoo` with `status=ok`; self-skips without the `erp` profile | `failed` or `retry_scheduled` (DEF-065) |
 | S1.10 | Create a patient without a sex in the MPI, wait for the hub, read its audit, then `GET /OpenELIS-Global/fhir/Patient?family=…` | Row `mpi→oe` with `status=ok`; one patient, `gender=unknown`, with the same birth date | `failed` (DEF-069) |
 | S1.11 | Create a patient in OpenMRS with an imaging order, wait for the hub; then change the family name and the birth date in OpenMRS, and wait again | The MPI, the RIS and OpenELIS have the first name and date, then the new ones | An application keeps the old ones (DEF-111), or has the day and the month exchanged (**critical**, DEF-114) |
+| S1.12 | Create two patients in OpenMRS, wait until the MPI has both, merge the first into the second in OpenMRS (*Merge patients*), wait for the hub, then `GET /mpi/api/matching/candidates` | The pair is there, asked for by OpenMRS, with the patient to keep. Both are still active: a person decides | No pair: the MPI goes on with two patients, and nobody knows (DEF-127) |
 
 ---
 

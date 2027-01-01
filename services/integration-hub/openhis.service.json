@@ -9,6 +9,7 @@
     "publishes": [
       "patient.registered",
       "patient.corrected",
+      "patient.merge_seen",
       "lab_order.routed",
       "imaging_order.routed",
       "imaging_order.stopped",

@@ -14,6 +14,7 @@ Current coverage:
   ✅ S1.9 — a patient registered in OpenMRS is in Odoo (DEF-065)
   ✅ S1.10 — a patient whose sex is not known is in OpenELIS (DEF-069)
   ✅ S1.11 — a patient corrected in OpenMRS is corrected everywhere (DEF-111)
+  ✅ S1.12 — two patients merged in OpenMRS wait for a person in the MPI (DEF-127)
 
 Known gaps (intentional xfails, tied to open defects — will flip to PASSED
 when the defect is fixed):
@@ -32,10 +33,12 @@ import time
 import httpx
 import pytest
 
-from .conftest import PORTAL, needs_route
+from . import test_s04_sso_rbac as sso
+from .conftest import PORTAL, needs_route, new_openmrs_patient
 
 
 pytestmark = pytest.mark.e2e
+browser = sso.browser
 
 
 class TestS1_PatientIdentity:
@@ -290,3 +293,26 @@ class TestS1_PatientIdentity:
                 **openmrs_patient["headers"], "Content-Type": "application/json"})
             assert r.status_code == 200, r.text[:200]
         wait_for(family, "1990-01-02")
+
+    def test_s1_12_patients_merged_in_openmrs(self, hub_api, mpi_api, openmrs_patient, browser):
+        """DEF-127: the MPI went on with two patients, and nobody knew."""
+        kept = new_openmrs_patient()
+
+        def in_mpi(patient: dict) -> str:
+            deadline = time.monotonic() + 90
+            while not (found := mpi_api.get("/patients", params={"q": patient["mrn"]}).json()):
+                assert time.monotonic() < deadline, "not in the MPI"
+                hub_api.post("/atomfeed/trigger")
+                time.sleep(3)
+            return found[0]["id"]
+
+        survivor, gone = in_mpi(kept), in_mpi(openmrs_patient)
+        sso.merge_in_openmrs(browser, kept, openmrs_patient)
+        deadline = time.monotonic() + 90
+        while not (pair := [c for c in mpi_api.get("/matching/candidates").json()
+                            if {c["master_id_a"], c["master_id_b"]} == {survivor, gone}]):
+            assert time.monotonic() < deadline, "the pair is not in the review queue of the MPI"
+            hub_api.post("/atomfeed/trigger")
+            time.sleep(3)
+        assert (pair[0]["requested_by"], pair[0]["requested_survivor"]) == ("OpenMRS", survivor)
+        assert mpi_api.get(f"/patients/{gone}").json()["status"] == "active"

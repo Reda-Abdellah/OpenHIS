@@ -205,6 +205,7 @@
 | DEF-124 | A result sent by HL7 can have no laboratory number | `FIXED 2027-01-01` | `fix/specimen-first` |
 | DEF-125 | Any program of the platform can take the server through the Docker socket proxy | `FIXED 2027-01-01` | `security/docker-relay` |
 | DEF-126 | An AI image can read and change the images and the results of every patient | `FIXED 2027-01-01` | `security/ai-images-without-network` |
+| DEF-127 | The MPI does not know that two patients were merged in OpenMRS | `FIXED 2027-01-01` | `fix/follow-openmrs-merges` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

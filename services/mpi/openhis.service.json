@@ -7,7 +7,7 @@
   "health_path": "/api/health",
   "bus": {
     "publishes": ["patient.synced", "patient.merged"],
-    "subscribes": ["patient.registered", "patient.corrected"]
+    "subscribes": ["patient.registered", "patient.corrected", "patient.merge_seen"]
   },
   "depends_on": ["redis", "postgres"],
   "env": {

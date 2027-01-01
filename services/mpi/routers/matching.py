@@ -56,17 +56,43 @@ class MergeRequest(BaseModel):
     requested_by:  str   # the application that asks, shown to the reviewer
 
 
+def propose_merge(db, survivor: dict, retired: dict, requested_by: str, performed_by: str) -> int:
+    """
+    Another system says that two patients are one. Merges nothing: the pair goes
+    to the review queue, where a person decides. A pair that was marked as
+    different goes back to the queue, and the audit log keeps who had decided.
+    """
+    pair = (min(survivor["id"], retired["id"]), max(survivor["id"], retired["id"]))
+    before = db.execute(
+        "SELECT * FROM match_candidates WHERE master_id_a=? AND master_id_b=? "
+        "AND status<>'pending'", pair
+    ).fetchone()
+    cid = db.execute(
+        "INSERT INTO match_candidates"
+        "(master_id_a,master_id_b,score,requested_by,requested_survivor) VALUES(?,?,?,?,?)"
+        " ON CONFLICT(master_id_a,master_id_b) DO UPDATE SET status='pending',"
+        " reviewed_by=NULL, reviewedat=NULL,"
+        " requested_by=excluded.requested_by, requested_survivor=excluded.requested_survivor"
+        " RETURNING id",
+        (*pair, compute_match_score(survivor, retired), requested_by, survivor["id"])
+    ).fetchone()["id"]
+    details = f"{requested_by} asks to merge {retired['id']} into {survivor['id']}"
+    if before:
+        details += (f"; reopened, was {before['status']} by {before['reviewed_by']}"
+                    f" on {before['reviewedat']}")
+    db.execute(
+        "INSERT INTO audit_log(master_id,action,performed_by,details) VALUES(?,?,?,?)",
+        (survivor["id"], "merge-requested", performed_by, details)
+    )
+    return cid
+
+
 @router.post("/requests", status_code=201)
 def request_merge(
     body: MergeRequest, response: Response,
     claims: dict = Depends(require_roles("internal-sync", "admin")),
 ):
-    """
-    Another system says that two patients are one (HL7 ADT^A40). Merges nothing:
-    the pair goes to the review queue, where a person decides. A pair that was
-    marked as different goes back to the queue, and the audit log keeps who had
-    decided.
-    """
+    """An HL7 ADT^A40 says that two patients are one: see propose_merge()."""
     with get_db() as db:
         survivor = surviving_record(db, body.surviving_mrn)
         retired  = surviving_record(db, body.retired_mrn)
@@ -75,28 +101,8 @@ def request_merge(
         if survivor["id"] == retired["id"]:
             response.status_code = 200
             return {"status": "already_merged"}
-        pair = (min(survivor["id"], retired["id"]), max(survivor["id"], retired["id"]))
-        before = db.execute(
-            "SELECT * FROM match_candidates WHERE master_id_a=? AND master_id_b=? "
-            "AND status<>'pending'", pair
-        ).fetchone()
-        cid = db.execute(
-            "INSERT INTO match_candidates"
-            "(master_id_a,master_id_b,score,requested_by,requested_survivor) VALUES(?,?,?,?,?)"
-            " ON CONFLICT(master_id_a,master_id_b) DO UPDATE SET status='pending',"
-            " reviewed_by=NULL, reviewedat=NULL,"
-            " requested_by=excluded.requested_by, requested_survivor=excluded.requested_survivor"
-            " RETURNING id",
-            (*pair, compute_match_score(survivor, retired), body.requested_by, survivor["id"])
-        ).fetchone()["id"]
-        details = f"{body.requested_by} asks to merge {retired['id']} into {survivor['id']}"
-        if before:
-            details += (f"; reopened, was {before['status']} by {before['reviewed_by']}"
-                        f" on {before['reviewedat']}")
-        db.execute(
-            "INSERT INTO audit_log(master_id,action,performed_by,details) VALUES(?,?,?,?)",
-            (survivor["id"], "merge-requested", claims.get("preferred_username", "unknown"), details)
-        )
+        cid = propose_merge(db, survivor, retired, body.requested_by,
+                            claims.get("preferred_username", "unknown"))
     return {"status": "pending", "id": cid}
 
 

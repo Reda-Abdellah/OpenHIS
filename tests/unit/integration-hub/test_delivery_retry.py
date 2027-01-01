@@ -415,3 +415,22 @@ def test_audit_detail_does_not_leak_the_query_string(world, start, orthanc):
     (row,) = hub.rows(event_type="fhir_push_failed")
     assert "HTTP 503" in row["detail"]
     assert "MRN-1" not in row["detail"]
+
+
+def test_an_item_of_a_newer_version_does_not_stop_the_others(world, start):
+    """A site that goes back to this version may have some in its queue."""
+    hub = start()
+    queue, delivery = hub.worker.retry_queue, hub.worker.delivery
+    sent = []
+
+    async def scenario():
+        async def send(payload):
+            sent.append(payload)
+            return "done"
+        delivery.ROUTES["k"] = delivery.Route("X", "x→y", "sent", "not_sent", send)
+        await queue.put("of-a-newer-version", "1", {"v": 1}, 3, world.now - 20)
+        await queue.put("k", "2", {"v": 2}, 1, world.now - 10)
+        await delivery.drain()
+        return await queue.due(world.now + 60), await queue.depth()
+    assert hub.run(scenario) == ([], 1)         # kept for the next upgrade
+    assert sent == [{"v": 2}]
