@@ -21,15 +21,18 @@ def old_and_new(admin_env, monkeypatch):
         db.execute("UPDATE audit_log SET created_at=datetime('now', '-3 days') WHERE action='old'")
 
 
-def _start():
+def _start(wait=0.3):
+    """Start the service, until the deletion is in the log or for this time."""
     from main import app
+    deadline = time.monotonic() + wait
     with TestClient(app):
-        time.sleep(0.3)
+        while time.monotonic() < deadline and "audit-pruned" not in [r[1] for r in _rows()]:
+            time.sleep(0.02)
 
 
 def test_the_old_rows_go_and_the_deletion_leaves_a_trace(old_and_new, monkeypatch):
     monkeypatch.setenv("AUDIT_RETENTION_DAYS", "1")
-    _start()
+    _start(wait=30)
     (kept, trace) = _rows()
     assert kept[1] == "new"
     assert trace[:2] == ("system", "audit-pruned") and trace[2].startswith("1 row")
