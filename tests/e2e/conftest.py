@@ -537,7 +537,8 @@ def new_openmrs_number() -> str:
     return base + alpha[(30 - total % 30) % 30]
 
 
-def new_openmrs_patient(mrn: str | None = None) -> dict:
+def new_openmrs_patient(mrn: str | None = None, given: str = "Endtoend",
+                        family: str = "Probe") -> dict:         # OpenELIS: no digit
     """A new OpenMRS patient: `uuid`, `mrn` (its OpenMRS ID) and the `headers`
     to call the OpenMRS API with the hub's own machine identity (bearer path
     provisioned by openmrs-init). Skips when its secret is neither in .env nor
@@ -563,7 +564,7 @@ def new_openmrs_patient(mrn: str | None = None) -> dict:
         f"{PORTAL}/openmrs/ws/fhir2/R4/Patient",
         json={
             "resourceType": "Patient",
-            "name": [{"family": "Probe", "given": ["Endtoend"]}],   # OpenELIS: no digit
+            "name": [{"family": family, "given": [given]}],
             "gender": "female", "birthDate": "1985-03-05",      # DEF-114: not 05-05
             "identifier": [{"use": "official", "type": {"text": "OpenMRS ID"}, "value": mrn}],
         },

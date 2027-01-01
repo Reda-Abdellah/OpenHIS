@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2026-12-31** (EP-06: what "stable" means).
+> PR as the work. Last updated: **2027-01-02** (DEF-128).
 
 ---
 
@@ -207,6 +207,7 @@
 | DEF-125 | Any program of the platform can take the server through the Docker socket proxy | `FIXED 2027-01-01` | `security/docker-relay` |
 | DEF-126 | An AI image can read and change the images and the results of every patient | `FIXED 2027-01-01` | `security/ai-images-without-network` |
 | DEF-127 | The MPI does not know that two patients were merged in OpenMRS | `FIXED 2027-01-01` | `fix/follow-openmrs-merges` |
+| DEF-128 | A patient whose name is not French never reaches the laboratory | `FIXED 2027-01-02` | `fix/openelis-names` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
