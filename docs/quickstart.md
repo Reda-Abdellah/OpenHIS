@@ -239,7 +239,7 @@ sont des défauts connus et tracés — seul un `FAILED` est une régression.
 
 ## 6. Exploitation au quotidien
 
-Pour passer un site de la version 0.7 à la 0.8 : [upgrading-to-0.8.md](upgrading-to-0.8.md) (en anglais).
+Pour passer un site à la version 0.8.1, depuis la 0.7 ou la 0.8.0 : [upgrading-to-0.8.md](upgrading-to-0.8.md) (en anglais).
 Ne relancez jamais `opm init` sur un site existant : il remplace tous les mots de passe.
 
 ```bash

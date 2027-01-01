@@ -1,7 +1,8 @@
-# Upgrading an existing site from 0.7 to 0.8
+# Upgrading an existing site to 0.8
 
-For the person who runs the server. A new site follows the [quickstart](quickstart.md) instead. From
-0.6, do the [upgrade to 0.7](upgrading-to-0.7.md) first.
+For the person who runs the server. A new site follows the [quickstart](quickstart.md) instead. This page is
+for 0.7. From 0.8.0, go to [From 0.8.0-beta](#from-080-beta), at the end. From 0.6, do the
+[upgrade to 0.7](upgrading-to-0.7.md) first.
 
 **Never run `opm init` on an existing site:** it replaces every password, and the databases keep
 the old ones.
@@ -39,7 +40,7 @@ Run every command in the folder of the platform, with its Python environment act
 
    ```bash
    git checkout -- infra/nginx/nginx.conf
-   git fetch --tags && git checkout v0.8.0-beta
+   git fetch --tags && git checkout v0.8.1-beta
    pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
    ```
 
@@ -64,6 +65,8 @@ Run every command in the folder of the platform, with its Python environment act
    the disk space of the old images with `docker image prune`.
 
 ## What changes for you
+
+Read also [what changes since 0.8.0](#what-changes-since-080).
 
 - **Appointment requests of the patient portal** (`analytics` profile). Until 0.7, patients could send one, and no
   page showed it to the staff (DEF-110). The form is gone. **Read those already sent, and call these patients:**
@@ -127,3 +130,63 @@ opm nginx --no-reload
 make build
 make restore BACKUP=backups/<date>
 ```
+
+## From 0.8.0-beta
+
+Upgrade without waiting: in 0.8.0 and before, a report, a result or a correction could go to the record of another
+patient (DEF-116 to DEF-118). With the `imaging` profile, a flaw in one application, or an AI image, was enough to
+take the whole server (DEF-125). If you cannot upgrade today, run `docker stop openhis-docker-socket-proxy-1`: the AI
+analyses then fail, and the rest works.
+
+Before you start, ask for two or three messages of each software that sends HL7 to the platform, and look at `PID-3`.
+Several numbers there need a type (fifth component): `MR` for the hospital number, else `PI`. Without it, 0.8.1
+refuses the message, because it cannot know which number is the patient's. A number that is alone needs nothing.
+
+In the folder of the platform, with its Python environment active:
+
+```bash
+make backup
+git checkout -- infra/nginx/nginx.conf
+git fetch --tags && git checkout v0.8.1-beta
+pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
+opm render-infra
+opm nginx --no-reload
+make up-build
+make health
+```
+
+No setting and no database changes. To go back, do the same with `v0.8.0-beta`: nothing is lost, and no backup is
+needed.
+
+### What changes since 0.8.0
+
+- **Two records merged in OpenMRS.** In the minutes after the upgrade, the hub files the imaging reports of the past merges
+  in the record that was kept. Its audit log has a row `patient_merged` for each one.
+- **An update (A08) that changes both the name and the birth date** of a patient is refused, unless the patient is
+  registered as `UNKNOWN` or `INCONNU`: correct the patient in OpenMRS.
+- **Comments and tests without a result** in an HL7 result: the answer to the sender says that OpenMRS does not have them.
+- **The results sent by HL7 to another software** may leave later, 10 minutes at most: they wait for the number of their
+  sample.
+
+### Documents already in the wrong record
+
+The upgrade does not move them. Two searches say which records to look at, in OpenMRS.
+
+**HL7 messages.** This command lists those filed with another number than the patient's:
+
+```bash
+docker compose -f compose/base.yml exec -T hl7 python <<'END'
+from database import get_db
+from parser import parse
+with get_db() as db:
+    for m in db.execute("SELECT * FROM messages WHERE direction='inbound' AND status='processed'"):
+        number = parse(m["raw"])["mrn"]
+        if number != m["patient_id"]:
+            print(m["created_at"], m["msg_type"], "- message", m["id"], "- filed for", m["patient_id"],
+                  "- should be", number or "one of several numbers: see PID-3")
+END
+```
+
+**Imaging reports.** One can be wrong when the hospital number of a patient was corrected, then given to somebody else. In
+the audit log of the integration-hub, look for `patient_number_changed` and `patient_number_reused`, and compare the exams
+of these patients in the RIS with their reports in OpenMRS.
