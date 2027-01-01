@@ -89,6 +89,7 @@ class World:
         self.gone: dict[str, dict] = {}        # what the REST API still says of what is gone
         self.registry: list[dict] = []         # all of them, read a page at a time
         self.broken_records: set[str] = set()  # the REST API fails on these
+        self.purged: set[str] = set()          # deleted for good: it does not know them
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
         self.partners: dict[int, dict] = {}    # of Odoo
@@ -269,8 +270,8 @@ class World:
                 numbers = [i["value"] for i in self.kept["identifier"]]
                 return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
             if parent in ("patient", "obs"):
-                if kind in self.broken_records:
-                    return httpx.Response(500)
+                if kind in self.broken_records | self.purged:
+                    return httpx.Response(404 if kind in self.purged else 500)
                 return httpx.Response(200, json=self.gone.get(kind) or {
                     "voided": False, "auditInfo": {}, "patientId": 1000 + sum(kind.encode())})
             if self.kept and kind == "PAT-9":

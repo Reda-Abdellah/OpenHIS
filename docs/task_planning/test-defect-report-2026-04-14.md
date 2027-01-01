@@ -2839,9 +2839,10 @@ patient #8", an internal number: the hub notes who has each of them (`hub:intern
 patients, for those that OpenMRS no longer lists: a number can be changed just before a merge, or removed after it. It asks
 OpenMRS again each time it reads them: a merge can be undone. For the RIS, it also asks for the previous numbers of the patient.
 **When it is not certain**, the tab says that it could not load, and the audit log has the reason: a record went into one that
-the hub has not seen yet, or the laboratory merged it into the one of somebody else.
+the hub has not seen yet, or the laboratory merged it into the one of somebody else. The pair waits too: the MPI is not told of it.
 **To know:** an exam that OpenMRS did not order, under a previous number, is shown if the RIS has the same name and the same full
-birth date; else it is left out, with a warning in the log of the hub.
+birth date; else it is left out, with a warning in the log of the hub. 1 January does not count as a full birth date: OpenMRS
+writes it when only the year is known. Its report is still in the RIS.
 **Tests:** `test_merged_reports.py`; e2e S9.12.
 
 ---

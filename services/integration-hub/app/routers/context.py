@@ -145,7 +145,7 @@ async def _imaging_orders(openmrs_id: str) -> list[dict]:
     mrns = await openmrs.get_patient_identifiers(openmrs_id) or [openmrs_id]
     # It keeps the number of the day of the exam.
     merged = await worker.merged_records(await openmrs.get_resource("Patient", openmrs_id))
-    before = set(await worker.first_numbers(openmrs_id, *merged)) - set(mrns)
+    before = await worker.past_numbers(openmrs_id, *merged) - set(mrns)
     return [o for mrn in [*mrns, *sorted(before)] for o in await ris.get_completed_orders(mrn)
             if await _is_about(o, openmrs_id, mrn not in before)]
 

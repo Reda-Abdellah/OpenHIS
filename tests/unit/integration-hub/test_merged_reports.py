@@ -34,6 +34,7 @@ def ris(keycloak):
         assert exam["report_status"] == "FINAL"
         return httpx.Response(200, json={
             "id": exam["id"] + 100, "order_id": exam["id"], "status": "FINAL", "mrn": exam["mrn"], **who,
+            "openmrs_order_id": exam.get("openmrs_order_id"),
             "radiologist": "r.test", "findings": "", "impression": f"Report of {exam['id']}.", "recommendation": "",
             "finalized_at": "2026-12-25 10:00:00", "updated_at": "2026-12-25 10:00:00"})
     ris = keycloak.route(host="ris").mock(side_effect=answer)
@@ -52,6 +53,7 @@ def filed(world, start, ris):
         hub.poll()
         hub.run(hub.worker.delivery.deliver, "report-final", str(order), {"order_id": order})
     assert subjects(world) == ["Patient/PAT-9"] * 2
+    hub.ris = ris
     return hub
 
 
@@ -252,8 +254,10 @@ def test_a_long_history_is_whole(world, laboratory):
 
 
 def test_a_record_that_openmrs_cannot_read_does_not_stop_the_others(world, filed):
-    world.broken_records = {"PAT-BAD"}
-    world.registry = [{**KEPT, "id": who, "identifier": [{"value": who}]} for who in ("PAT-BAD", "PAT-OK")]
+    """PAT-9 had a number of the second one first."""
+    world.broken_records = {"PAT-BAD", "PAT-9"}
+    world.registry = [{**KEPT, "id": who, "identifier": [{"value": who}, {"value": "HOSP-9"}]}
+                      for who in ("PAT-BAD", "PAT-KEPT", "PAT-OK")]
     filed.poll()
     assert filed.rows(event_type="patient_synced", resource_id="PAT-OK", status="ok")
 
@@ -286,3 +290,112 @@ def test_the_portal_shows_the_exams_of_the_previous_numbers(world, filed, exams)
     filed.poll()
     assert exams({**KEPT, "identifier": [{"value": "MRN-8"}]}) == [41, 42, 43]      # removed after it
     assert exams({**LAST, "name": [{"family": "Ba", "given": ["Ali"]}], "identifier": [{"value": "MRN-7"}]}) == []
+
+
+def has(*numbers):
+    return {**KEPT, "identifier": [{"value": n} for n in numbers]}
+
+
+def into(number):
+    return {"voided": True, "auditInfo": {"voidReason": f"Merged with patient #{number}"}}
+
+
+def test_the_first_owner_of_the_number_was_deleted_for_good(world, filed, laboratory, exams):
+    filed.run(lambda: filed.worker._get_redis().delete("hub:internal-numbers"))     # as after an upgrade
+    world.purged = {"PAT-9"}
+    assert (laboratory(KEPT), exams(KEPT)) == (["LAB-8"], [42, 43, 41])
+
+
+def test_deleted_patients_do_not_stop_the_search_for_merges(world, filed, laboratory):
+    for n in range(3):
+        see(world, {**KEPT, "id": f"PAT-T{n}", "identifier": [{"value": f"T-{n}"}]})
+        filed.poll()
+    filed.run(lambda: filed.worker._get_redis().delete("hub:internal-numbers"))     # as after an upgrade
+    world.purged = {f"PAT-T{n}" for n in range(3)}
+    kept = has("MRN-8", "NEW-9")
+    world.merge(kept)
+    world.registry = [kept]
+    see(world, kept)
+    filed.poll()
+    assert laboratory(kept) == ["LAB-9", "LAB-8"]
+    assert not filed.rows(event_type="poll_error")
+
+
+def test_the_hub_lost_its_memory_and_the_record_where_it_went_is_gone_too(world, filed, laboratory):
+    """PAT-9 went into #66, which went into #70: the MPI knows them. HOSP-9 had moved before."""
+    world.gone |= {"PAT-9": {**into(66), "patientId": 9}, "PAT-66": {**into(70), "patientId": 66},
+                   "PAT-70": {"voided": False, "auditInfo": {}, "patientId": 70}}
+    world.redis_server = fakeredis.FakeServer()
+    world.mpi_links = [{"system_id": who, "first_mrn": mrn} for who, mrn in (
+        ("PAT-9", "HOSP-9"), ("PAT-66", "MRN-66"), ("PAT-KEPT", "MRN-8"), ("PAT-70", "MRN-70"))]
+    mine = has("MRN-8", "HOSP-9")
+    world.registry = [mine, {**KEPT, "id": "PAT-70", "identifier": [{"value": "MRN-70"}]}]
+    see(world, mine)
+    filed.poll()
+    filed.poll()
+    assert laboratory(mine) == ["LAB-8"]
+    assert {"surviving_omrs_id": "PAT-KEPT", "retired_omrs_id": "PAT-9"} not in told_to_the_mpi(filed)
+
+
+def test_the_hub_lost_its_memory_after_the_number_was_removed(world, filed, laboratory):
+    world.merge(KEPT)
+    world.registry = [has("MRN-8")]
+    see(world, has("MRN-8"))
+    world.redis_server = fakeredis.FakeServer()
+    world.mpi_links = [{"system_id": "PAT-9", "first_mrn": "MRN-9"}, {"system_id": "PAT-KEPT", "first_mrn": "MRN-8"}]
+    filed.poll()
+    assert laboratory(has("MRN-8")) == ["LAB-9", "LAB-8"]
+
+
+def test_the_mpi_is_not_told_of_a_pair_that_is_not_certain(world, filed):
+    """The hub has not seen #66 yet. To confirm this pair would merge two people."""
+    world.gone["PAT-9"] = {**into(66), "patientId": 9}
+    see(world, has("MRN-8", "HOSP-9"))
+    filed.poll()
+    assert told_to_the_mpi(filed) == []
+
+
+def test_the_first_read_after_the_second_merge(world, filed, laboratory):
+    world.merge(KEPT)
+    see(world, KEPT)
+    filed.poll()
+    last = {**LAST, "identifier": [{"value": "MRN-7"}, {"value": "MRN-8"}]}
+    world.merge(last, "Merged with patient #7", 7, gone="PAT-KEPT")
+    assert laboratory(last) == ["LAB-9", "LAB-8", "LAB-7"]
+
+
+def test_a_record_restored_then_merged_into_another_one(world, filed, laboratory):
+    world.merge(KEPT)
+    world.registry = [KEPT]
+    see(world, KEPT)
+    filed.poll()
+    world.gone["PAT-9"] |= {"voided": False, "auditInfo": {}}
+    world.registry = [KEPT, {**FIRST, "identifier": [{"value": "NEW-9"}]}]
+    filed.poll()
+    world.gone["PAT-9"] |= into(7)
+    last = {**LAST, "identifier": [{"value": "MRN-7"}]}
+    world.registry = [KEPT, last]
+    filed.poll()
+    assert laboratory(last) == ["LAB-9", "LAB-7"]
+
+
+def test_a_number_that_somebody_else_had_first(world, filed, ris, exams):
+    """The hub asks for a number of their own: the exams done before must stay."""
+    see(world, has("HOSP-9"))
+    filed.poll()
+    ris.exams += [{"id": 60, "mrn": "HOSP-9", "report_status": ""}]
+    see(world, has("OWN-8"))
+    filed.poll()
+    assert 60 in exams(has("OWN-8"))
+
+
+def test_the_reports_under_the_first_number_of_the_record_that_is_gone(world, filed):
+    """OpenMRS only gives HOSP-9 to the record that is kept: it was corrected from MRN-9."""
+    world.add_order("XRAY", concept_class="Radiology/Imaging Procedure")
+    filed.ris.exams[1]["openmrs_order_id"] = "XRAY"
+    kept = has("MRN-8", "HOSP-9")
+    world.merge(kept)
+    world.orders[-1]["subject"]["reference"] = "Patient/PAT-KEPT"
+    see(world, kept)
+    filed.poll()
+    assert subjects(world) == ["Patient/PAT-KEPT"] * 2

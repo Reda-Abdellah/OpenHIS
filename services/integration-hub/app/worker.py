@@ -252,7 +252,7 @@ async def _stop_imaging_order(order: dict) -> str | None:
 async def _send_reports_again(merged: dict) -> str:
     """OpenMRS leaves the imaging reports of a patient that it merges in the record that is
     gone. Sent again, each one goes to the patient who has its order now."""
-    for mrn in merged["mrns"]:
+    for mrn in {*merged["mrns"], *await past_numbers(merged["id"].split(" into ")[0])}:
         for order in await ris.get_completed_orders(mrn):
             if order["report"]:
                 await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
@@ -337,9 +337,9 @@ async def _take_in(p: dict) -> bool:
         await _get_redis().hset(_SENT, pid, version)
     try:
         await _note_number(pid)
+        await _follow_merges(p)
     except httpx.HTTPStatusError as exc:        # never holds back the other patients
         log.warning("Patient %s: %s", pid, delivery.describe(exc))
-    await _follow_merges(p)
     return sent
 
 
@@ -358,6 +358,8 @@ async def _send_or_correct(new: str, correction: str, p: dict, changed: bool) ->
 _SENT = "hub:patient-identity"
 # Who had each hospital number first.
 _NUMBERS = "hub:hospital-numbers"
+# Followed by an OpenMRS id: the numbers of this patient that somebody else had first.
+_REUSED = "hub:reused-numbers:"
 # {OpenMRS id: internal number} of each patient, and the other way round. A record that was
 # merged only says the internal number of the one it went into.
 _RECORDS = "hub:internal-numbers"
@@ -402,7 +404,10 @@ async def _own_number(p: dict) -> str:
         return mrn
     await _recall_numbers(r)
     await r.hsetnx(_NUMBERS, mrn, p["id"])
-    return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
+    if await r.hget(_NUMBERS, mrn) == p["id"]:
+        return mrn
+    await r.sadd(_REUSED + p["id"], mrn)
+    return ""
 
 
 async def _recall_numbers(r) -> None:
@@ -430,13 +435,14 @@ async def _first_owners(p: dict) -> dict[str, list[str]]:
     return had
 
 
-async def first_numbers(*ids: str) -> list[str]:
-    """The hospital numbers that these patients had first, even if they have others now."""
+async def past_numbers(*ids: str) -> set[str]:
+    """The hospital numbers that these patients have, or had before."""
     r = _get_redis()
     if r is None:
-        return []
+        return set()
     await _recall_numbers(r)
-    return [mrn for mrn, first in (await r.hgetall(_NUMBERS)).items() if first in ids]
+    first = {mrn for mrn, who in (await r.hgetall(_NUMBERS)).items() if who in ids}
+    return first.union(*[await r.smembers(_REUSED + who) for who in ids])
 
 
 async def _follow_merges(p: dict) -> None:
@@ -449,16 +455,23 @@ async def _follow_merge(gone: str, kept: str, mrns: list[str]) -> None:
     both = f"{gone} into {kept}"        # which may be merged in its turn
     todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
             if used and not await _is_delivered(kind, both)]
-    if todo and await _went_into(gone, kept):
-        for kind in todo:
-            await _deliver_new(kind, {"id": both, "mrns": mrns})
+    if not todo:
+        return
+    try:
+        if await _who_has(gone) != kept:
+            return
+    except LookupError:
+        # Each imaging report goes to the patient who has its order: no risk. But a person
+        # would confirm this pair in the MPI. It goes once the hub knows.
+        todo = [kind for kind in todo if kind != "merges-mpi"]
+    for kind in todo:
+        await _deliver_new(kind, {"id": both, "mrns": mrns})
 
 
 async def _note_number(*ids: str) -> None:
     r = _get_redis()
     for pid in ids if r is not None else ():
-        if not await r.hexists(_RECORDS, pid):
-            number = await openmrs.get_internal_number(pid)
+        if not await r.hexists(_RECORDS, pid) and (number := await openmrs.get_internal_number(pid)):
             await r.hset(_RECORDS, mapping={pid: number, number: pid})
 
 
@@ -478,13 +491,6 @@ async def _who_has(record: str) -> str:
     return steps[-1]
 
 
-async def _went_into(gone: str, kept: str) -> bool:
-    try:
-        return await _who_has(gone) == kept
-    except LookupError:     # most likely: a person decides in the MPI, and each imaging
-        return True         # report goes to the patient who has its order
-
-
 async def merged_records(p: dict) -> list[str]:
     """OpenMRS ids of the records that were merged into this one, step by step or at once.
     Raises LookupError when it is not certain that one of them was."""
@@ -493,6 +499,8 @@ async def merged_records(p: dict) -> list[str]:
         return []
     owners = (await _first_owners(p)).keys()        # merged into this one, or the number moved
     await _note_number(p["id"], *owners)
+    for first in owners:
+        await _who_has(first)       # notes the steps: others may have gone into the same ones
     merged, family = await r.hgetall(_MERGED), {p["id"]}
     while more := {gone for gone, kept in merged.items() if kept in family} - family:
         family |= more
@@ -534,18 +542,20 @@ async def _find_merges(end: float) -> None:
     r = _get_redis()
     if r is None:
         return
-    sent = await r.hgetall(_SENT)
-    for gone in sent.keys() - _listed - set(await r.hkeys(_MERGED)):
+    if restored := _listed.intersection(await r.hkeys(_MERGED)):
+        await r.hdel(_MERGED, *restored)
+    # What the MPI knows is in _NUMBERS too, when Redis was lost.
+    known = {*await r.hkeys(_SENT), *await r.hvals(_NUMBERS)}
+    for gone in known - _listed - set(await r.hkeys(_MERGED)):
         if time.monotonic() > end:
             return      # the next review goes on
-        await _note_number(gone)
         try:
+            await _note_number(gone)
             kept = await _who_has(gone)
-        except LookupError as exc:
-            log.warning("Patient %s: %s", gone, exc)
-            continue
-        if kept != gone:
-            await _follow_merge(gone, kept, [sent[gone].split(" ", 1)[1] or gone])
+            if kept != gone:
+                await _follow_merge(gone, kept, [gone])     # the RIS has the id, without a number
+        except (LookupError, httpx.HTTPStatusError) as exc:
+            log.warning("Patient %s: %s", gone, delivery.describe(exc))
 
 
 # Time of the latest item seen. The next cycle starts a little before it, for an
