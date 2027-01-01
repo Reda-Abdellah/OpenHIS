@@ -106,7 +106,7 @@ def make_token(
     *,
     username: str = "auth-harness",
     audience: str = TEST_AUDIENCE,
-    expires_in_s: int = 300,
+    expires_in_s: int = 86_400,      # some are made when the whole suite starts
     _pem: Optional[str] = None,
     _kid: Optional[str] = None,
     **extra_claims,
