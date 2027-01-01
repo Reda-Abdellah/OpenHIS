@@ -13,17 +13,20 @@ Covers:
   ✅ S6.2 — integration-hub restart: audit log persists across the restart
   ✅ S6.3 — MPI restart: master-patient rows persist across the restart
   ✅ S6.5 — what the laboratory saves while its FHIR store is down reaches it later
+  ✅ S6.6 — the services run without the rights of root
 """
 import random
 import string
 import subprocess
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 
 
 pytestmark = [pytest.mark.e2e, pytest.mark.resilience]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _docker(*args: str, timeout: int = 30) -> subprocess.CompletedProcess:
@@ -180,3 +183,20 @@ class TestS6_Resilience:
                  (["1990-02-01"], ["1990-02-01"]), 240)
         assert in_store(first) == []
         assert len(in_pages(second)) == 1, "created twice"
+
+    def test_s6_6_the_services_run_without_root(self):
+        """T-24. Their files too: those of a site of before belonged to root."""
+        running = _docker("ps", "--filter", "label=com.docker.compose.project=openhis", "--format",
+                          '{{.Label "com.docker.compose.service"}} {{.Names}}').stdout.split("\n")
+        ours = {f.parent.name for f in (REPO_ROOT / "services").glob("*/openhis.service.json")}
+        containers = [line.split()[1] for line in running if line and line.split()[0] in ours]
+        assert containers
+        for name in containers:
+            status = dict(line.split(":\t", 1) for line in
+                          _docker("exec", name, "cat", "/proc/1/status").stdout.splitlines())
+            assert set(status["Uid"].split()) == {"10001"}, name
+            assert int(status["CapEff"], 16) == int(status["CapBnd"], 16) == 0, name
+            # Each pipeline writes its results with an account of its own.
+            foreign = _docker("exec", name, "find", "/data", "-path", "/data/jobs", "-prune",
+                              "-o", "!", "-user", "10001", "-print")
+            assert (foreign.returncode, foreign.stdout) == (0, ""), name

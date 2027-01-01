@@ -83,6 +83,10 @@ above covers what *you* still have to do per deployment:
   own, where nobody else can call it. Never add a service to `docker-api`;
   pipeline containers are restricted to the `POC_ALLOWED_IMAGES` allowlist
   and run with memory/CPU/pids caps plus `no-new-privileges`.
+- **No root in the services**: each one of `services/` starts as root, gives the files of its volume to the account
+  10001, then runs with this account, without any Linux capability: a flaw in a service is harder to use. An existing
+  site has nothing to do, and can go back to an older version. The applications of other projects keep the account
+  that their image has.
 - **`opm init` generates strong secrets** — every required secret is
   auto-generated (weak supplied passwords are rejected) and the Keycloak
   realm is rendered from `infra/keycloak/openhis-realm.json.j2` with those

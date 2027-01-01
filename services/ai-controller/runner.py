@@ -122,7 +122,20 @@ def remove_old_images() -> None:
 
 
 def remove_files(job_id: str) -> None:
-    shutil.rmtree(Path(JOBS_DATA_DIR) / _validate_job_id(job_id), ignore_errors=True)
+    folder = Path(JOBS_DATA_DIR) / _validate_job_id(job_id)
+    shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists():     # a pipeline made a folder of its own, with another account
+        log.error("Job %s is deleted, but not all its files: see %s", job_id, folder)
+
+
+def _make_folders(job_id: str) -> Path:
+    """The folder for what the pipeline reads, and another for its result."""
+    job_dir = Path(JOBS_DATA_DIR) / job_id
+    (job_dir / "input").mkdir(parents=True, exist_ok=True)
+    (job_dir / "output").mkdir(exist_ok=True)
+    # Each image has its own account, and its root has no privilege here (cap_drop).
+    (job_dir / "output").chmod(0o777)
+    return job_dir / "input"
 
 
 # ── core runner ───────────────────────────────────────────────────────────────
@@ -216,11 +229,7 @@ async def _prepare_input(job_id: str):
     with get_db() as db:
         job = dict(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
-    job_dir   = Path(JOBS_DATA_DIR) / job_id
-    input_dir = job_dir / "input"
-    output_dir = job_dir / "output"
-    input_dir.mkdir(parents=True, exist_ok=True)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    input_dir = _make_folders(job_id)
 
     orthanc_series_id = job.get("orthanc_series_id")
     if not orthanc_series_id:
@@ -278,11 +287,7 @@ async def _prepare_clinical_input(job_id: str):
             db.execute("SELECT * FROM pipelines WHERE id=?", (job["pipeline_id"],)).fetchone()
         )
 
-    job_dir   = Path(JOBS_DATA_DIR) / job_id
-    input_dir  = job_dir / "input"
-    output_dir = job_dir / "output"
-    input_dir.mkdir(parents=True, exist_ok=True)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    input_dir = _make_folders(job_id)
 
     source_type = job.get("source_type", "lab_result")
     event_payload = json.loads(job.get("event_payload") or "{}")

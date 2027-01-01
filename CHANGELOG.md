@@ -7,6 +7,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Security
+- T-24: the services run without the rights of root. The files of an existing site change owner at the first start, by themselves, and older versions can still read them. An AI pipeline of yours needs no change, whatever the account of its image; the two supplied ones have no right either
+
 ---
 
 ## [0.8.1-beta] — 2027-01-01

@@ -10,4 +10,5 @@ RUN mkdir -p /data
 EXPOSE 8002
 HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8002/api/health || exit 1
+ENTRYPOINT ["/openhis_sdk/without-root.sh"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8002"]
