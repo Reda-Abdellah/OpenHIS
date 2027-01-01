@@ -41,7 +41,6 @@ log = logging.getLogger("runner")
 
 JOBS_DATA_DIR    = os.environ.get("JOBS_DATA_DIR", "/data/jobs")
 JOBS_VOLUME      = os.environ.get("JOBS_VOLUME_NAME", "openhis_ai-jobs")
-DOCKER_NETWORK   = os.environ.get("DOCKER_NETWORK", "openhis_openhis-net")
 CONTAINER_TIMEOUT = int(os.environ.get("CONTAINER_TIMEOUT_S", "300"))
 SERIES_POLL_S    = 5
 
@@ -58,6 +57,8 @@ POC_ALLOWED_IMAGES: frozenset[str] = frozenset(
     ).split(",")
     if img.strip()
 )
+# Never the one of the services: Orthanc and the FHIR store of OpenELIS trust it (DEF-126).
+POC_NETWORK      = os.environ.get("POC_NETWORK", "none")
 POC_MEM_LIMIT    = os.environ.get("POC_MEM_LIMIT", "2g")
 POC_PIDS_LIMIT   = int(os.environ.get("POC_PIDS_LIMIT", "256"))
 POC_CPU_LIMIT    = float(os.environ.get("POC_CPU_LIMIT", "2"))
@@ -340,7 +341,7 @@ def _run_container_sync(job_id: str) -> tuple[str, str, int]:
         environment={"JOB_ID": job_id},
         labels={label: job_id},
         volumes={JOBS_VOLUME: {"bind": "/data/jobs", "mode": "rw"}},
-        network=DOCKER_NETWORK,
+        network=POC_NETWORK,
         detach=True,
         remove=False,
         mem_limit=POC_MEM_LIMIT,

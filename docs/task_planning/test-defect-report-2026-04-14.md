@@ -2786,6 +2786,18 @@ It was on the network that all the services share.
 **Until the upgrade:** stop the container `openhis-docker-socket-proxy-1`. The AI analyses then fail; the rest works.
 **Tests:** `test_env_wiring.py`; e2e S4.29.
 
+### DEF-126 — An AI image can read and change the images and the results of every patient  *(FIXED 2027-01-01)*
+
+**Affected:** `services/ai-controller/runner.py`, `compose/profiles/imaging.yml`, on the sites with the `imaging` profile
+**Symptom:** on a trial site, a container started like a pipeline listed the patients of Orthanc, read the reports in the FHIR
+store of OpenELIS, and wrote in it. A result written there goes to the record of the patient in OpenMRS.
+**Cause:** the pipelines were in the network of the services, where Orthanc and this store ask for no password: nginx is their
+only guard, and it is not on this path. A pipeline does not need any network: it reads files and writes others.
+**Fix:** a pipeline has no network. A site whose pipeline calls another computer chooses with `POC_NETWORK`.
+**To know:** a pipeline still sees the files of the other analyses that are in progress, and the results of the past ones.
+**Until the upgrade:** only allow images that you trust in `POC_ALLOWED_IMAGES`. The two supplied ones call nobody.
+**Tests:** `test_runner_limits.py`, `test_env_wiring.py`; e2e S3.12.
+
 ---
 
 ## Test Adaptations Applied
