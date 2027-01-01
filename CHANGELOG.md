@@ -7,6 +7,26 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+---
+
+## [0.8.2-beta] — 2027-01-02
+
+Two corrections, and services with fewer rights. **With the `imaging` profile and an AI image that is not one of the two
+supplied ones, upgrade without waiting** (DEF-126). Follow the
+[upgrade guide](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.2-beta/docs/upgrading-to-0.8.md#from-081-beta):
+a few minutes, and no setting to change, unless a pipeline of yours calls another computer.
+
+- **AI images.** They have no network any more. They could read the images and the laboratory results of every patient,
+  and change them.
+- **Two patients merged in OpenMRS.** The MPI proposes to merge them too, for the merges of the past as well. An
+  administrator decides.
+- **The services** run without the rights of root: a flaw in one of them gives less.
+
+"Beta" and the known limits are those of 0.8.0-beta, below. Three more: the RIS, OpenELIS and Odoo keep both records after a
+merge made in OpenMRS. An AI image still sees the files of the other analyses. The history of `master` was rewritten on
+1 January 2027, with the same files: a copy of the repository that follows `master` needs `git fetch`, then
+`git reset --hard origin/master`. The released versions did not change.
+
 ### Security
 - T-24: the services run without the rights of root. The files of an existing site change owner at the first start, by themselves, and older versions can still read them. An AI pipeline of yours needs no change, whatever the account of its image; the two supplied ones have no right either
 - DEF-126: an AI image no longer has a network. It was in the one of the services, and could read the images and the laboratory results of every patient, and change them. **Before the upgrade:** if a pipeline of yours calls another computer, read `POC_NETWORK` in `.env.example`

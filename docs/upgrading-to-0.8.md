@@ -1,7 +1,7 @@
 # Upgrading an existing site to 0.8
 
 For the person who runs the server. A new site follows the [quickstart](quickstart.md) instead. This page is
-for 0.7. From 0.8.0, go to [From 0.8.0-beta](#from-080-beta), at the end. From 0.6, do the
+for 0.7. From 0.8.0 or 0.8.1, go to [From 0.8.1-beta](#from-081-beta) or [From 0.8.0-beta](#from-080-beta), at the end. From 0.6, do the
 [upgrade to 0.7](upgrading-to-0.7.md) first.
 
 **Never run `opm init` on an existing site:** it replaces every password, and the databases keep
@@ -40,7 +40,7 @@ Run every command in the folder of the platform, with its Python environment act
 
    ```bash
    git checkout -- infra/nginx/nginx.conf
-   git fetch --tags && git checkout v0.8.1-beta
+   git fetch --tags && git checkout v0.8.2-beta
    pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
    ```
 
@@ -131,6 +131,34 @@ make build
 make restore BACKUP=backups/<date>
 ```
 
+## From 0.8.1-beta
+
+With the `imaging` profile and an AI image of your own, or of somebody else, upgrade without waiting: this image could read
+the images and the laboratory results of every patient, and change them (DEF-126). If you cannot upgrade today, keep only
+the images that you trust in `POC_ALLOWED_IMAGES`. The two supplied ones call nobody.
+
+Before you start, if one of your pipelines calls another computer, read `POC_NETWORK` in `.env.example` of the new version:
+by default, an AI image has no network any more.
+
+The commands are those of [From 0.8.0-beta](#from-080-beta). No database changes.
+
+To go back, do the same with `v0.8.1-beta`: nothing is lost, and the backup is not needed. Then run this command. 0.8.1 does
+not know one of the deliveries of 0.8.2, and one that still waits would stop everything else that the hub has to send again:
+
+```bash
+docker compose -f compose/base.yml exec -T integration-hub python -c "import sqlite3
+c = sqlite3.connect('/data/hub-audit.db')
+print(c.execute('DELETE FROM retry_queue WHERE kind=?', ['merges-mpi']).rowcount, 'removed')
+c.commit()"
+```
+
+### What changes since 0.8.1
+
+- **Two patients merged in OpenMRS.** The pair is in the review queue of the MPI (*Match Review*), the past merges too, in the
+  minutes after the upgrade. Nothing is merged there before an administrator confirms.
+- **The services run without the rights of root.** Their files change owner at the first start, by themselves. If a program
+  of yours reads the volumes of Docker, it must run as root, or as the account 10001.
+
 ## From 0.8.0-beta
 
 Upgrade without waiting: in 0.8.0 and before, a report, a result or a correction could go to the record of another
@@ -139,7 +167,7 @@ take the whole server (DEF-125). If you cannot upgrade today, run `docker stop o
 analyses then fail, and the rest works.
 
 Before you start, ask for two or three messages of each software that sends HL7 to the platform, and look at `PID-3`.
-Several numbers there need a type (fifth component): `MR` for the hospital number, else `PI`. Without it, 0.8.1
+Several numbers there need a type (fifth component): `MR` for the hospital number, else `PI`. Without it, the new version
 refuses the message, because it cannot know which number is the patient's. A number that is alone needs nothing.
 
 In the folder of the platform, with its Python environment active:
@@ -147,7 +175,7 @@ In the folder of the platform, with its Python environment active:
 ```bash
 make backup
 git checkout -- infra/nginx/nginx.conf
-git fetch --tags && git checkout v0.8.1-beta
+git fetch --tags && git checkout v0.8.2-beta
 pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
 opm render-infra
 opm nginx --no-reload
@@ -155,7 +183,7 @@ make up-build
 make health
 ```
 
-No setting and no database changes.
+No database changes. Read also [what changes since 0.8.1](#what-changes-since-081).
 
 To go back, do the same with `v0.8.0-beta`: nothing is lost, and the backup is not needed. Then run this command.
 0.8.0 cannot follow a merge, and one that still waits would stop everything else that the hub has to send again:
@@ -163,7 +191,7 @@ To go back, do the same with `v0.8.0-beta`: nothing is lost, and the backup is n
 ```bash
 docker compose -f compose/base.yml exec -T integration-hub python -c "import sqlite3
 c = sqlite3.connect('/data/hub-audit.db')
-print(c.execute('DELETE FROM retry_queue WHERE kind=?', ['merged-patients']).rowcount, 'removed')
+print(c.execute('DELETE FROM retry_queue WHERE kind IN (?,?)', ['merged-patients', 'merges-mpi']).rowcount, 'removed')
 c.commit()"
 ```
 
