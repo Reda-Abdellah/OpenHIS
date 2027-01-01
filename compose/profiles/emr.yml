@@ -33,7 +33,7 @@ volumes:
 services:
 
   openmrs-db:
-    image: mysql:8.0
+    image: mysql:8.4
     command: >
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_general_ci
@@ -63,7 +63,7 @@ services:
   # matching the token's preferred_username. Idempotent, runs after
   # OpenMRS has built its schema; exits when done.
   openmrs-init:
-    image: mysql:8.0
+    image: mysql:8.4
     depends_on:
       openmrs:
         condition: service_healthy
