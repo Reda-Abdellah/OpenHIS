@@ -36,8 +36,17 @@ def bus(client, monkeypatch):
                 pass
             for event_type, payload in events:
                 await r.xadd(sdk.STREAM, {"type": event_type, "payload": json.dumps(payload)})
+            # Not for a fixed time: the garbage collector can stop a long test run for 0.6 s.
+            read, nothing_left = r.xreadgroup, asyncio.Event()
+
+            async def read_or_stop(**kwargs):
+                if found := await read(**{**kwargs, "block": None}):
+                    return found
+                nothing_left.set()
+                await asyncio.Event().wait()
+            r.xreadgroup = read_or_stop
             task = asyncio.create_task(bus_consumer.consume_loop())
-            await asyncio.sleep(0.2)
+            await asyncio.wait_for(nothing_left.wait(), 30)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             return (await r.xpending(sdk.STREAM, "ris"))["pending"]
