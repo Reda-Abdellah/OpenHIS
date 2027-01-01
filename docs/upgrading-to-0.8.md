@@ -196,6 +196,18 @@ with get_db() as db:
 END
 ```
 
-**Imaging reports.** One can be wrong when the hospital number of a patient was corrected, then given to somebody else. In
-the audit log of the integration-hub, look for `patient_number_changed` and `patient_number_reused`, and compare the exams
-of these patients in the RIS with their reports in OpenMRS.
+**Imaging reports.** One can be wrong when the hospital number of a patient was corrected, then given to somebody else. This
+command lists the patients whose number changed, or had belonged to another patient:
+
+```bash
+docker compose -f compose/base.yml exec -T integration-hub python <<'END'
+import sqlite3
+for line in sqlite3.connect("/data/hub-audit.db").execute(
+        "SELECT ts, event_type, resource_id FROM audit_events "
+        "WHERE event_type IN ('patient_number_changed', 'patient_number_reused') ORDER BY id"):
+    print(*line)
+END
+```
+
+The last column opens the patient: `<address of the site>/openmrs/spa/patient/<last column>/chart`. Compare the reports there
+with the exams of the patient in the RIS.
