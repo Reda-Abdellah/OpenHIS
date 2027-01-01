@@ -9,4 +9,5 @@ COPY services/integration-hub/app/ ./app/
 EXPOSE 8012
 HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -f http://localhost:8012/api/health || exit 1
+ENTRYPOINT ["/openhis_sdk/without-root.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8012"]

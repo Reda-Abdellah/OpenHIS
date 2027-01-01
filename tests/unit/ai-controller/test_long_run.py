@@ -91,3 +91,17 @@ async def test_a_morning_of_images_does_not_start_every_container_at_once(runner
     from database import get_db
     with get_db() as db:
         assert [r[0] for r in db.execute("SELECT DISTINCT status FROM jobs")] == ["COMPLETED"]
+
+
+@pytest.mark.asyncio
+async def test_a_pipeline_of_any_account_can_write_its_result(runner, tmp_path, monkeypatch):
+    """T-24: the service is no longer root, and the image of a pipeline has an account of its own."""
+    modes = {}
+
+    def run(job_id: str) -> tuple[str, str, int]:
+        modes.update({f.name: f.stat().st_mode & 0o007 for f in (tmp_path / job_id).iterdir()})
+        return pipeline(tmp_path)(job_id)
+    monkeypatch.setattr(runner, "_run_container_sync", run)
+    add_job("job-1")
+    await runner.run_job("job-1")
+    assert modes == {"input": 0o005, "output": 0o007}

@@ -61,6 +61,7 @@ def test_its_files_are_those_of_the_other_services(new_service):
 
     dockerfile = (folder / "Dockerfile").read_text()
     assert "FROM python:3.11-slim" in dockerfile and dockerfile.count("constraints.txt") == 2
+    assert 'ENTRYPOINT ["/openhis_sdk/without-root.sh"]' in dockerfile
 
     compose = yaml.safe_load((REPO_ROOT / "compose/profiles/analytics.yml").read_text())
     snippet = output[output.index("  bed-board:"):output.index("    2. ")]
