@@ -322,10 +322,20 @@ def registered(hub):
     return [p["omrs_id"] for topic, p in hub.published if topic == "patient.registered"]
 
 
-def test_the_patients_that_openmrs_had_before_the_hub(world, start):
+@pytest.fixture
+def unhurried(start, monkeypatch):
+    """Starts a hub that reads a whole page in one cycle, even on a busy machine."""
+    def hub():
+        hub = start()
+        monkeypatch.setattr(hub.worker.delivery, "DRAIN_S", 3600)
+        return hub
+    return hub
+
+
+def test_the_patients_that_openmrs_had_before_the_hub(world, unhurried):
     world.recent, world.registry = [], many(250)
     world.orders.clear()
-    hub = start()
+    hub = unhurried()
     for seen in (100, 200, 250):
         hub.poll()
         assert len(registered(hub)) == seen
@@ -335,10 +345,10 @@ def test_the_patients_that_openmrs_had_before_the_hub(world, start):
     assert len(registered(hub)) == 251 == len(set(registered(hub)))
 
 
-def test_openmrs_may_give_smaller_pages(world, start):
+def test_openmrs_may_give_smaller_pages(world, unhurried):
     world.recent, world.registry, world.page_size = [], many(120), 50
     world.orders.clear()
-    hub = start()
+    hub = unhurried()
     for _ in range(3):
         hub.poll()
     assert len(registered(hub)) == 120

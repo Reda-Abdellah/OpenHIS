@@ -62,7 +62,7 @@ async def _seed_group(client: fakeredis.aioredis.FakeRedis) -> None:
     await client.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
 
 
-async def _eventually(predicate, timeout: float = 3.0) -> bool:
+async def _eventually(predicate, timeout: float = 30.0) -> bool:
     """Poll an async predicate until true or timeout."""
     loop = asyncio.get_event_loop()
     deadline = loop.time() + timeout

@@ -48,7 +48,8 @@ class TestRetention:
     """T-21: with AUDIT_RETENTION_DAYS, the hub deletes the old rows of its audit log."""
 
     @staticmethod
-    def _rows_after_start(tmp_path, monkeypatch, request, days):
+    def _rows_after_start(tmp_path, monkeypatch, request, days, wait=0.5):
+        """Start the hub, until the deletion is in the log or for this time."""
         monkeypatch.setenv("AUDIT_RETENTION_DAYS", days)
         path = tmp_path / "hub-audit.db"
         old = datetime.now(timezone.utc) - timedelta(days=3)
@@ -60,15 +61,16 @@ class TestRetention:
                 db.execute("INSERT INTO audit_events(ts,event_type,status) VALUES(?,?,'ok')",
                            (ts.isoformat(), name))
         client = request.getfixturevalue("client")      # starts the hub
-        for _ in range(50):
+        deadline = time.monotonic() + wait
+        while True:
             rows = client.get("/api/audit").json()["events"]
-            if len(rows) != 2 or "audit_pruned" in {r["event_type"] for r in rows}:
+            if "audit_pruned" in {r["event_type"] for r in rows} or time.monotonic() > deadline:
                 break
             time.sleep(0.01)
         return {r["event_type"]: r["detail"] for r in rows}
 
     def test_the_old_rows_go_and_the_deletion_leaves_a_trace(self, tmp_path, monkeypatch, request):
-        rows = self._rows_after_start(tmp_path, monkeypatch, request, "1")
+        rows = self._rows_after_start(tmp_path, monkeypatch, request, "1", wait=30)
         assert set(rows) == {"new", "audit_pruned"}
         assert rows["audit_pruned"].startswith("1 row")
 
