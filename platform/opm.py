@@ -858,6 +858,7 @@ RUN pip install --no-cache-dir -c /openhis_sdk/constraints.txt -r requirements.t
 
 COPY services/@NAME@/ .
 
+ENTRYPOINT ["/openhis_sdk/without-root.sh"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "@PORT@"]
 '''
 

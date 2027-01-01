@@ -115,6 +115,11 @@ Update the `x-openhis.nginx_routes` block in that profile file to add the nginx 
 
 ---
 
+In its `Dockerfile`, `ENTRYPOINT ["/openhis_sdk/without-root.sh"]` comes before `CMD`: the service then runs without the
+rights of root. It can write in `/data` (its volume) and `/tmp` only.
+
+---
+
 ## 7. Scaffold with OPM
 
 `opm add-service <name>` creates a service that follows this contract, and prints what to add to the compose file. See [adding-a-module.md](adding-a-module.md).
