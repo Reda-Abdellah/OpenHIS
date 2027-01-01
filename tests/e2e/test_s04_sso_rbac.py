@@ -375,10 +375,12 @@ class TestS4_OdooAccess:
 
 # ── Users made in the dashboard (DEF-073) ────────────────────────────────────
 
+_DASHBOARD = ("/keycloak/realms/openhis/protocol/openid-connect/auth?client_id=openhis-spa&response_type=code"
+              f"&scope=openid&redirect_uri={PUBLIC_URL}/admin/"
+              "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
+
+
 def test_s4_19_life_of_a_user_made_in_the_dashboard(browser, staff, admin_api):
-    start = ("/keycloak/realms/openhis/protocol/openid-connect/auth?client_id=openhis-spa&response_type=code"
-             f"&scope=openid&redirect_uri={PUBLIC_URL}/admin/"
-             "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256")
     name = f"e2e-{uuid.uuid4().hex[:10]}"
     user = {"username": name, "email": f"{name}@example.org", "first_name": "E2E", "last_name": "Staff",
             "roles": ["clinician"], "temporary_password": "given-by-the-admin"}
@@ -390,7 +392,7 @@ def test_s4_19_life_of_a_user_made_in_the_dashboard(browser, staff, admin_api):
     assert admin_api.get(f"/identity/users/{user_id}").json()["roles"] == ["clinician"]
 
     # The first sign-in asks for a password that only the user knows.
-    page = _sign_in(browser, start, name, user["temporary_password"])
+    page = _sign_in(browser, _DASHBOARD, name, user["temporary_password"])
     form = re.search(r'id="kc-passwd-update-form"[^>]*action="([^"]+)"', page.text)
     assert form, page.url
     done = browser.post(html.unescape(form[1]), data={
@@ -400,7 +402,19 @@ def test_s4_19_life_of_a_user_made_in_the_dashboard(browser, staff, admin_api):
 
     assert admin_api.delete(f"/identity/users/{user_id}").status_code == 200
     assert staff.api.get(f"users/{user_id}/sessions").json() == []
-    assert "kc-form-login" in browser.get(f"{PUBLIC_URL}{start}").text, "still signed in"
+    assert "kc-form-login" in browser.get(f"{PUBLIC_URL}{_DASHBOARD}").text, "still signed in"
+
+
+def test_s4_30_keycloak_keeps_a_log_of_the_sign_ins(browser, staff):
+    name = staff.add("clinician")
+    form = re.search(r'id="kc-form-login"[^>]*action="([^"]+)"', browser.get(f"{PUBLIC_URL}{_DASHBOARD}").text)
+    browser.post(html.unescape(form[1]), data={"username": name, "password": "not this one"})
+    _sign_in(browser, _DASHBOARD, name, Staff.password)
+    log = staff.api.get("events", params={"user": staff.ids[name]}).json()
+    assert [e["type"] for e in log] == ["LOGIN", "LOGIN_ERROR"], "an older site: see the upgrade guide"
+    assert all(e["ipAddress"] for e in log)
+    changes = staff.api.get("admin-events", params={"resourcePath": f"users/{staff.ids[name]}*"}).json()
+    assert "CREATE" in {c["operationType"] for c in changes}
 
 
 # ── Rights in OpenELIS and OpenMRS (DEF-074) ─────────────────────────────────

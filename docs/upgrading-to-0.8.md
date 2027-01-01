@@ -239,3 +239,15 @@ END
 
 The last column opens the patient: `<address of the site>/openmrs/spa/patient/<last column>/chart`. Compare the reports there
 with the exams of the patient in the RIS.
+
+## The log of the sign-ins
+
+Since version 0.8.3, a new site keeps a log of the sign-ins, the refused ones too, and of the changes to the accounts
+(*Events* in the Keycloak console). An existing site has the settings of its first day. To turn it on there, once, with the
+password of the Keycloak console (`KEYCLOAK_ADMIN_PASSWORD` in `.env`):
+
+```bash
+KC="docker compose -f compose/base.yml exec keycloak /opt/keycloak/bin/kcadm.sh"
+$KC config credentials --server http://localhost:8080/keycloak --realm master --user admin
+$KC update events/config -r openhis -s eventsEnabled=true -s adminEventsEnabled=true -s 'enabledEventTypes=["LOGIN","LOGIN_ERROR","LOGOUT","UPDATE_CREDENTIAL","UPDATE_CREDENTIAL_ERROR","REMOVE_CREDENTIAL","UPDATE_EMAIL","IMPERSONATE","USER_DISABLED_BY_TEMPORARY_LOCKOUT","USER_DISABLED_BY_PERMANENT_LOCKOUT"]'
+```

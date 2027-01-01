@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.30 · **Last updated:** 2027-01-02
+**Version:** 2.31 · **Last updated:** 2027-01-02
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -228,6 +228,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.27 | Without a sign-in, open the database manager of Odoo (`/web/database/manager`, `/odoo/web/database/manager`), then ask for a copy of the database with the public master password. Self-skips without the `erp` profile | 404; `AccessDenied` | The page, or the database (**critical**, DEF-103) |
 | S4.28 | Sign in to Odoo with `demo`, `portal` and `admin`, each with its name as password. Self-skips without the `erp` profile | Refused | A demonstration account is open: it reads and writes the contacts of the patients (**critical**, DEF-104) |
 | S4.29 | From the container of the RIS, call the Docker socket proxy, by its name and by its address. Self-skips without the `imaging` profile | No answer; the AI controller gets one | Any service can ask for a container with the disk of the server in it (**critical**, DEF-125) |
+| S4.30 | Sign in with a wrong password, then with the right one, then read *Events* in the Keycloak console | Both are there, with the address of the computer, and the creation of the account in *Admin events* | Nothing: nobody can say who signed in. On an older site, the log must be turned on once (upgrade guide) |
 
 ---
 

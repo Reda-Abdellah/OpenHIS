@@ -55,7 +55,8 @@ There is no common audit log. Each of these keeps its own, for ever unless you s
 - [ ] the exchanges between systems: `/integration-hub/api/audit`
 - [ ] the changes to the patients of the MPI: *Audit* in the page of the MPI
 - [ ] the administration, users included: *Audit* in the admin page
-- [ ] the sign-ins: turn on *Realm settings → Events* in the Keycloak console
+- [ ] the sign-ins, the refused ones too, and the changes to the accounts: *Events* in the Keycloak console. On a site
+      installed before version 0.8.3, turn it on first ([how](../upgrading-to-0.8.md#the-log-of-the-sign-ins))
 - [ ] the clinical applications: OpenMRS, OpenELIS and Odoo have their own logs
 
 ### Imaging

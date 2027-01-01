@@ -260,6 +260,18 @@ def test_only_the_admin_service_can_manage_the_accounts(tmp_path):
             ] == ["openhis-platform"]
 
 
+def test_keycloak_keeps_a_log_of_the_sign_ins(tmp_path):
+    CliRunner().invoke(opm.cli, ["demo-render", "--out-dir", str(tmp_path)])
+    realm = json.loads((tmp_path / "keycloak" / "openhis-realm.json").read_text())
+    assert realm["eventsEnabled"] and realm["adminEventsEnabled"]
+    # Not those of the services, which get a token every few minutes.
+    assert {"LOGIN", "LOGIN_ERROR"} <= set(realm["enabledEventTypes"])
+    assert not {"CLIENT_LOGIN", "REFRESH_TOKEN"} & set(realm["enabledEventTypes"])
+    # An existing site gets the same with the command of the guide.
+    guide = (REPO_ROOT / "docs/upgrading-to-0.8.md").read_text()
+    assert f"'enabledEventTypes={json.dumps(realm['enabledEventTypes'], separators=(',', ':'))}'" in guide
+
+
 def test_cli_demo_render_consumer_config_matches_dev_realm(tmp_path):
     """Demo-rendered OpenMRS/OpenELIS config carries the historical dev-only
     secrets — the values the demo realm's openmrs / openelis-oidc clients get,

@@ -37,6 +37,7 @@ AUDIT_RETENTION_DAYS=2190     # 6 years
 | Audit log of the MPI | PostgreSQL (`pg-data`) | `AUDIT_RETENTION_DAYS`, no limit by default |
 | Audit log of the exchanges between systems | SQLite (`hub-audit`) | `AUDIT_RETENTION_DAYS`, no limit by default |
 | Audit log of the administration | SQLite (`admin-data`) | `AUDIT_RETENTION_DAYS`, no limit by default |
+| Sign-ins and changes to the accounts, with the address of the computer | PostgreSQL (`pg-data`) | no limit by default; *Realm settings → Events* in the Keycloak console sets one |
 | HL7 messages, with their content | SQLite (`hl7-data`) | no limit |
 | Imaging orders and reports | SQLite (`ris-data`) | no limit |
 | AI jobs and the files of their results | `ai-controller-db`, `ai-jobs` | no limit; deleting a job deletes its files. The images of an analysis are deleted when it ends |

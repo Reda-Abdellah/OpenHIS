@@ -201,6 +201,25 @@ def test_results_wait_for_the_receiver_in_order(site, fault):
     assert [r["error_msg"] for r in site.rows()] == [None] * 3
 
 
+def test_a_silent_receiver_does_not_fill_the_log(site, caplog):
+    """Off for eight hours, it had 1,680 lines: soon nothing else would be left in the log."""
+    def said():
+        return [r.levelname for r in caplog.records if r.name == "hl7.results_out"]
+    caplog.set_level("INFO")
+    site.listening = False
+    site.event()
+    for _ in range(3):
+        site.send()
+    assert said() == ["WARNING"]
+    site.out.SAY_AGAIN_S = 0            # an hour later
+    site.send()
+    assert said() == ["WARNING"] * 2
+    site.listening = True
+    site.send()
+    site.send()
+    assert said() == ["WARNING"] * 2 + ["INFO"] and site.statuses() == ["sent"]
+
+
 def test_a_refusal_is_shown_and_does_not_hold_the_others_back(site):
     site.answer = "AE"
     site.event()
