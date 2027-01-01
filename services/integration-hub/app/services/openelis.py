@@ -405,18 +405,29 @@ async def get_rejected_orders(count: int = 50) -> list[str]:
         return [e["resource"]["id"] for e in r.json().get("entry", [])]
 
 
-async def get_report(oe_id: str) -> dict[str, list[dict]]:
-    """A report with its results, patient and specimen, by type of resource.
-    Empty when it does not exist."""
+async def _read(rtype: str, rid: str) -> Optional[dict]:
+    """None when the store does not have it."""
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/DiagnosticReport", headers=_FRESH, params={
-            "_id": oe_id, "_include": ["DiagnosticReport:result", "DiagnosticReport:subject",
-                                       "DiagnosticReport:specimen"]})
+        r = await c.get(f"{_STORE}/{rtype}/{rid}", headers=_FRESH)
+        if r.status_code in (404, 410):
+            return None
         r.raise_for_status()
-    found: dict[str, list[dict]] = {}
-    for resource in (e["resource"] for e in r.json().get("entry", [])):
-        found.setdefault(resource["resourceType"], []).append(resource)
-    return found
+        return r.json()
+
+
+async def get_report(oe_id: str) -> Optional[dict]:
+    """A report as it is now. None when it does not exist.
+
+    What it refers to is read by id too, never with `_include`: the store does not
+    link a report to what it receives after it, even when it has both.
+    """
+    return await _read("DiagnosticReport", oe_id)
+
+
+async def get_specimen(report: dict) -> Optional[dict]:
+    """The sample of a report. None when it names none, or one not written yet."""
+    named = report.get("specimen")
+    return await _read("Specimen", named[0]["reference"].split("/")[-1]) if named else None
 
 
 def is_linked(patient: dict) -> bool:

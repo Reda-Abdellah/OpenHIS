@@ -9,6 +9,9 @@ retry sends the latest version.
 A value that OpenMRS cannot hold does not hold back its report. It is audited and
 retried on its own ("lab-values"): the site may have to complete its dictionary.
 """
+import time
+from datetime import datetime
+
 import httpx
 from openhis_sdk.identity import same_person
 
@@ -20,6 +23,9 @@ from app.delivery import NotSupported, Route
 from app.services import demographics, openelis, openmrs, patient_mrn
 from app.translators.observation import plain_number
 
+# OpenELIS writes the sample and its result at the same moment, in any order. Without the
+# sample after this time, the result goes without the number of the laboratory.
+_SPECIMEN_WAIT_S = 600
 _CORRECTING = "the laboratory is correcting this result: it will be sent once validated"
 
 
@@ -132,19 +138,23 @@ async def read_report(report_id: str) -> dict | None:
     about, and its results as the laboratory gave them. None if it is gone.
 
     Raises NotSupported while the laboratory corrects it, Refused or LookupError
-    when the patient, a value or a unit is not certain.
+    when the patient, a value or a unit is not certain, ValueError when OpenELIS has
+    not written all of it yet.
     """
-    found = await openelis.get_report(report_id)
-    if "DiagnosticReport" not in found:
+    report = await openelis.get_report(report_id)
+    if report is None:
         return None
-    observations = sorted((o for o in found.get("Observation", []) if o["status"] != "cancelled"),
-                          key=lambda o: o["id"])
+    observations = sorted(await openelis.get_observations(report), key=lambda o: o["id"])
     if any(o["status"] != "final" for o in observations):
         raise NotSupported(_CORRECTING)
     if not observations:
         raise Refused("this report has no result")
 
-    [report], [patient] = found["DiagnosticReport"], found["Patient"]
+    specimen = await openelis.get_specimen(report)
+    if report.get("specimen") and not specimen and time.time() < _SPECIMEN_WAIT_S + \
+            datetime.fromisoformat(report["meta"]["lastUpdated"]).timestamp():
+        raise ValueError("OpenELIS has not written the specimen of this report yet")
+    patient = await openelis.get_patient_of(report)
     if openelis.is_linked(patient) and is_deployed("emr"):
         patient, _ = await _openmrs_patient(report)
         mrn = patient_mrn(patient)
@@ -158,7 +168,7 @@ async def read_report(report_id: str) -> dict | None:
         coding, (value, unit) = o["code"]["coding"][0], await _read_value(o)
         results.append({"code": coding.get("code"), "name": coding["display"],
                         "value": value, "unit": unit, "date": o["effectiveDateTime"][:10]})
-    specimen = next(iter(found.get("Specimen", [])), {})
+    specimen = specimen or {}
     return {
         "report_id": report_id,
         "version":   ",".join(version_key(o) for o in observations),

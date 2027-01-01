@@ -71,6 +71,7 @@ RESULT  = {"resourceType": "DiagnosticReport", "id": "LAB-1", "status": "final",
            "code": {"coding": [{"system": "http://loinc.org", "code": "718-7"}]},
            "subject": {"reference": "Patient/oe-9"},
            "basedOn": [{"reference": "ServiceRequest/LAB-1"}],
+           "specimen": [{"reference": "Specimen/spec-1"}],
            "result": [{"reference": "Observation/obs-1"}]}
 HB = "HGB(Whole Blood)"     # the name OpenELIS gives to the test 718-7
 
@@ -484,8 +485,10 @@ class World:
                                   if t["status"] == req.url.params["status"]
                                   and t["owner"]["reference"] == req.url.params["owner"]))
         stored = [p for p in self.oe_patients if p["id"] not in self.not_in_store]
-        if parent == "Patient":
-            one = [p for p in stored if p["id"] == kind]
+        by_id = {"Patient": stored, "DiagnosticReport": self.oe_reports.values(),
+                 "Specimen": self.specimens}
+        if parent in by_id:
+            one = [r for r in by_id[parent] if r["id"] == kind]
             return httpx.Response(200, json=one[0]) if one else httpx.Response(404)
         if kind == "Patient" and "_id" in req.url.params:
             return self._bundle(*(p for p in stored if p["id"] == req.url.params["_id"]))
@@ -493,14 +496,6 @@ class World:
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in stored
                                   if {"system": system, "value": value} in p["identifier"]))
-        if kind == "DiagnosticReport" and "_id" in req.url.params:
-            assert set(req.url.params.get_list("_include")) == {
-                f"DiagnosticReport:{what}" for what in ("result", "subject", "specimen")}
-            report = self.oe_reports.get(req.url.params["_id"])
-            wanted = [report["subject"], *report["result"]] if report else []
-            known = {**self.results, **{p["id"]: p for p in self.oe_patients}}
-            return self._bundle(*filter(None, [report, *(self.specimens if report else []), *(
-                known[ref["reference"].split("/")[-1]] for ref in wanted)]))
         if kind == "DiagnosticReport":
             return self._bundle(*self.oe_reports.values())
         return self._search_results(req)       # "fhir" is the next page of a search

@@ -46,6 +46,7 @@ CALLS = [
     ("openelis", "get_unit", ("718-7", "HGB")),
     ("openelis", "get_rejected_orders", ()),
     ("openelis", "get_report", ("dr-1",)),
+    ("openelis", "get_specimen", ({"specimen": [{"reference": "Specimen/s-1"}]},)),
     ("openmrs", "close_sessions", ("alice",)),
     ("openelis", "close_sessions", ("alice",)),
     ("openmrs", "count_resources", ("Patient",)),

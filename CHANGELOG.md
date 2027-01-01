@@ -16,6 +16,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-121: a laboratory result, or its correction, follows a patient whose record was merged in OpenMRS
 - DEF-122: in the MPI, the old number of a merged patient leads to the record that was kept
 - DEF-123: the imaging reports follow a patient whose record was merged in OpenMRS, for the past merges too: OpenMRS left them in the record that is gone
+- DEF-124: a laboratory result sent by HL7 to another software always has the number of its sample. On a slow server, it could leave without it
 
 ---
 
