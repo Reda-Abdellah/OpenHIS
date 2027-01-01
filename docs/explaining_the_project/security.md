@@ -82,7 +82,9 @@ above covers what *you* still have to do per deployment:
   container, even one that mounts the disk of the server: it has a network of its
   own, where nobody else can call it. Never add a service to `docker-api`;
   pipeline containers are restricted to the `POC_ALLOWED_IMAGES` allowlist
-  and run with memory/CPU/pids caps plus `no-new-privileges`.
+  and run with memory/CPU/pids caps plus `no-new-privileges`, and without any network
+  (`POC_NETWORK`): inside `openhis-net`, Orthanc and the FHIR store of OpenELIS ask for
+  no password. So never connect a program that you do not trust to this network.
 - **No root in the services**: each one of `services/` starts as root, gives the files of its volume to the account
   10001, then runs with this account, without any Linux capability: a flaw in a service is harder to use. An existing
   site has nothing to do, and can go back to an older version. The applications of other projects keep the account

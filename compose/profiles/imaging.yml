@@ -158,7 +158,6 @@ services:
       DB_PATH: /data/ai-controller.db
       JOBS_DATA_DIR: /data/jobs
       JOBS_VOLUME_NAME: openhis_ai-jobs
-      DOCKER_NETWORK: openhis_openhis-net
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       POC_XRAY_IMAGE: openhis/poc-xray:latest
       POC_CT_IMAGE: openhis/poc-ct:latest
@@ -175,6 +174,7 @@ services:
       # Default covers all four seeded pipelines, incl. the bus-triggered
       # clinical POCs (lab-risk, emr-alert).
       POC_ALLOWED_IMAGES: ${POC_ALLOWED_IMAGES:-openhis/poc-xray:latest,openhis/poc-ct:latest,openhis/poc-lab-risk:latest,openhis/poc-emr-alert:latest}
+      POC_NETWORK: ${POC_NETWORK:-none}
       POC_MEM_LIMIT: ${POC_MEM_LIMIT:-2g}
       POC_CPU_LIMIT: ${POC_CPU_LIMIT:-2}
       POC_PIDS_LIMIT: ${POC_PIDS_LIMIT:-256}
