@@ -16,6 +16,7 @@ Covers:
   ✅ S2.8 — an order stopped in OpenMRS is taken back, or the hub says it was not
   ✅ S2.9 — the laboratory completes the record of a patient, and nothing else changes
   ✅ S2.10 — a result follows a patient merged in OpenMRS before it was validated (DEF-121)
+  ✅ S2.11 — a result written before its sample waits for it (DEF-124)
 """
 import json
 import re
@@ -409,6 +410,22 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert sorted(self._values(kept)) == [(9.6, "g/dL"), (11.4, "g/dL")]
         assert sorted(r["status"] for r in self._in_openmrs(kept, "DiagnosticReport")) == ["amended", "final"]
 
+    def test_s2_11_a_report_written_before_its_sample(
+            self, hub_api, openmrs_patient, openelis_store):
+        """DEF-124: on a slow server, OpenELIS writes the report first. The store then
+        never links them, and the result left the site without its laboratory number."""
+        self.store, sample = openelis_store, str(uuid.uuid4())
+        report = self._validated(self._in_openelis(hub_api, openmrs_patient),
+                                 specimen=[{"reference": f"Specimen/{sample}"}])
+        r = hub_api.get(f"/context/lab-results/{report}")
+        assert r.status_code == 503 and "specimen" in r.json()["detail"], r.text[:200]
+
+        number = f"E2E-{sample[:8]}"
+        self._put({"resourceType": "Specimen", "accessionIdentifier": {"value": number}}, sample, 201)
+        r = hub_api.get(f"/context/lab-results/{report}")
+        assert r.status_code == 200, r.text[:200]
+        assert r.json()["specimen"]["number"] == number
+
     def _in_openelis(self, hub_api, patient: dict) -> str:
         """Id in OpenELIS of an OpenMRS patient, once the hub has sent it."""
         deadline = time.monotonic() + 90
@@ -421,7 +438,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         assert len(found) == 1, f"OpenELIS records of this OpenMRS patient: {found}"
         return found[0]["id"]
 
-    def _validated(self, openelis_id: str, value: float = 13.2, corrects: str = "") -> str:
+    def _validated(self, openelis_id: str, value: float = 13.2, corrects: str = "", **report) -> str:
         """Write a final result, in g/dL, in the store. Returns the id of its report."""
         about = {"status": "final", "subject": {"reference": f"Patient/{openelis_id}"},
                  "code": {"coding": [{"system": "http://loinc.org", "code": "718-7",
@@ -430,7 +447,7 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         result = self._put({**about, "resourceType": "Observation",
                             "effectiveDateTime": "2026-12-27T00:00:00+00:00",
                             "valueQuantity": {"value": value, "unit": "g/dL"}}, known.split("/")[-1])
-        return corrects or self._put({**about, "resourceType": "DiagnosticReport",
+        return corrects or self._put({**about, **report, "resourceType": "DiagnosticReport",
                                       "result": [{"reference": f"Observation/{result}"}]})
 
     def _container(self, service: str) -> str:
@@ -459,9 +476,9 @@ class TestS2_BetweenOpenMRSAndOpenELIS:
         r.raise_for_status()
         return [e["resource"] for e in r.json().get("entry", [])]
 
-    def _put(self, resource: dict, rid: str = "") -> str:
+    def _put(self, resource: dict, rid: str = "", status: int = 200) -> str:
         """Write a new resource, or a new version of the one that has this id."""
-        new, rid = 200 if rid else 201, rid or str(uuid.uuid4())
+        new, rid = status if rid else 201, rid or str(uuid.uuid4())
         r = httpx.put(f"{self.store}/{resource['resourceType']}/{rid}",
                       json={**resource, "id": rid}, timeout=15,
                       headers={"Content-Type": "application/fhir+json"})

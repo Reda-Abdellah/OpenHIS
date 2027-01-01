@@ -2757,6 +2757,22 @@ list of patients.
 page to merge them.
 **Tests:** `test_merged_reports.py`; e2e S3.16.
 
+### DEF-124 — A result sent by HL7 can have no laboratory number  *(FIXED 2027-01-01)*
+
+**Affected:** `services/integration-hub/app/lab_results.py`
+**Symptom:** the full CI failed once, in S2.7 with the FHIR store of OpenELIS stopped: the result sent to the other software
+of the site had no `SPM` segment, so neither the number of the laboratory nor the type of the sample. It is sent once.
+**Cause:** OpenELIS writes each step (sample, result, validation) in its store from a thread of its own. On a slow machine, or
+when the store starts again, the report can be there before its sample. Seen with OpenELIS limited to 0.4 processor. The store
+then never links them: a search of the report with `_include` does not return the sample, even when it has both.
+**Fix:** the hub reads the report, then its results, its patient and its sample by their ids. While the store does not have the
+sample that the report names, it answers "not yet", and the gateway tries again every 15 seconds. After 10 minutes, the result
+goes without it.
+**To know:** OpenELIS reads its database when it prepares each step, so a late step normally has the latest state. Only a result
+prepared before its validation and written after it would go back to "not validated" in the store. The writing would have to take
+longer than the laboratory does between the two: never seen, even with 0.4 processor and a validation that follows at once.
+**Tests:** `test_lab_results_context.py`; e2e S2.7 and S2.11.
+
 ---
 
 ## Test Adaptations Applied
