@@ -16,11 +16,15 @@ _RIS = "http://ris:8002/api"
 _PUBLISHED = ("FINAL", "ADDENDUM")
 
 
-def is_about(record: dict, patient: dict) -> bool:
-    """Is an order or a report of the RIS about the OpenMRS patient who has its MRN? Someone
-    else may have it by now. When OpenMRS no longer has the order, it must be certain."""
-    same = same_person({"lastname": record.get("patient_name"), "birthdate": record.get("birth_date")},
-                       demographics(patient))
+def is_about(record: dict, patient: dict, has_number: bool = True) -> bool:
+    """Is an order or a report of the RIS about this OpenMRS patient, who `has_number`: its
+    MRN? Someone else may have it by now. When OpenMRS no longer has the order, it must be
+    certain. A number that the patient only had before proves nothing: a namesake may have it."""
+    one = {"lastname": record.get("patient_name"), "birthdate": record.get("birth_date")}
+    other = demographics(patient)
+    if not has_number:
+        return all(same_person({**one, what: None}, {**other, what: None}) for what in ("birthdate", "lastname"))
+    same = same_person(one, other)
     return same is True if record.get("openmrs_order_id") else same is not False
 
 

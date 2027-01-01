@@ -77,7 +77,7 @@ async def _read_patient(what: str, source: str, openmrs_id: str, claims: dict,
     caller = claims.get("preferred_username") or claims.get("sub")
     try:
         found = await read
-    except (httpx.HTTPError, RedisError, ValueError, LookupError) as exc:
+    except (httpx.HTTPError, RedisError, RuntimeError, ValueError, LookupError) as exc:
         log.warning("%s of Patient/%s not read: %s", what, openmrs_id, describe(exc))
         await audit.log_event("context_read_failed", *row, "failed",
                               f"{what} for {caller}: {describe(exc)}")
@@ -143,17 +143,20 @@ async def _imaging_orders(openmrs_id: str) -> list[dict]:
     # The RIS files a patient under one of the OpenMRS identifiers, not always
     # the one used to sign in, or under the OpenMRS id when there is none.
     mrns = await openmrs.get_patient_identifiers(openmrs_id) or [openmrs_id]
-    orders = [o for mrn in mrns for o in await ris.get_completed_orders(mrn)]
-    return [o for o in orders if await _is_about(o, openmrs_id)]
+    # It keeps the number of the day of the exam.
+    merged = await worker.merged_records(await openmrs.get_resource("Patient", openmrs_id))
+    before = set(await worker.first_numbers(openmrs_id, *merged)) - set(mrns)
+    return [o for mrn in [*mrns, *sorted(before)] for o in await ris.get_completed_orders(mrn)
+            if await _is_about(o, openmrs_id, mrn not in before)]
 
 
-async def _is_about(order: dict, openmrs_id: str) -> bool:
-    """The RIS keeps the number of the day of the order. Someone else may have it now."""
+async def _is_about(order: dict, openmrs_id: str, has_number: bool) -> bool:
+    """Someone else may have this number now, or have had it."""
     order_id = order.get("openmrs_order_id")
     if order_id and (ordered_for := await openmrs.get_order_patient(order_id)):
         about = ordered_for == openmrs_id
     else:
-        about = ris.is_about(order, await openmrs.get_resource("Patient", openmrs_id))
+        about = ris.is_about(order, await openmrs.get_resource("Patient", openmrs_id), has_number)
     if not about:
         log.warning("RIS order %s left out: it is not about Patient/%s", order["id"], openmrs_id)
     return about

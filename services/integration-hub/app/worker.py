@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Awaitable, Callable
 
+import httpx
 import redis.asyncio as aioredis
 
 from app.config import POLL_INTERVAL_S, REDIS_URL, is_deployed
@@ -334,6 +335,10 @@ async def _take_in(p: dict) -> bool:
     if changed and await bus.publish("patient.corrected", {
             "omrs_id": pid, "at": time.time(), **_identity(p), "mrn": await _own_number(p)}):
         await _get_redis().hset(_SENT, pid, version)
+    try:
+        await _note_number(pid)
+    except httpx.HTTPStatusError as exc:        # never holds back the other patients
+        log.warning("Patient %s: %s", pid, delivery.describe(exc))
     await _follow_merges(p)
     return sent
 
@@ -353,6 +358,11 @@ async def _send_or_correct(new: str, correction: str, p: dict, changed: bool) ->
 _SENT = "hub:patient-identity"
 # Who had each hospital number first.
 _NUMBERS = "hub:hospital-numbers"
+# {OpenMRS id: internal number} of each patient, and the other way round. A record that was
+# merged only says the internal number of the one it went into.
+_RECORDS = "hub:internal-numbers"
+# {OpenMRS id of a record that was merged: of the one it went into}, as it was last seen.
+_MERGED = "hub:merged-records"
 
 
 def _identity(p: dict) -> dict:
@@ -390,15 +400,20 @@ async def _own_number(p: dict) -> str:
     r, mrn = _get_redis(), patient_mrn(p)
     if r is None or not mrn:
         return mrn
-    if not await r.exists(_NUMBERS):
-        # Version 0.7 did not note it: the MPI knows, the oldest patient comes last.
-        known = await bus_consumer._mpi_get("/api/crossref?system=openmrs")
-        if known is None:
-            raise RuntimeError("the MPI does not say who had each hospital number")
-        if known:
-            await r.hset(_NUMBERS, mapping={x["first_mrn"]: x["system_id"] for x in known})
+    await _recall_numbers(r)
     await r.hsetnx(_NUMBERS, mrn, p["id"])
     return mrn if await r.hget(_NUMBERS, mrn) == p["id"] else ""
+
+
+async def _recall_numbers(r) -> None:
+    """Version 0.7 did not note them, and Redis may have lost them: the MPI knows."""
+    if await r.exists(_NUMBERS):
+        return
+    known = await bus_consumer._mpi_get("/api/crossref?system=openmrs")
+    if known is None:
+        raise RuntimeError("the MPI does not say who had each hospital number")
+    if known:       # the oldest patient comes last
+        await r.hset(_NUMBERS, mapping={x["first_mrn"]: x["system_id"] for x in known})
 
 
 async def _first_owners(p: dict) -> dict[str, list[str]]:
@@ -407,6 +422,7 @@ async def _first_owners(p: dict) -> dict[str, list[str]]:
     r = _get_redis()
     if r is None or len(numbers) < 2:
         return {}
+    await _recall_numbers(r)
     had: dict[str, list[str]] = {}
     for mrn, first in zip(numbers, await r.hmget(_NUMBERS, numbers)):
         if first and first != p["id"]:
@@ -414,41 +430,82 @@ async def _first_owners(p: dict) -> dict[str, list[str]]:
     return had
 
 
+async def first_numbers(*ids: str) -> list[str]:
+    """The hospital numbers that these patients had first, even if they have others now."""
+    r = _get_redis()
+    if r is None:
+        return []
+    await _recall_numbers(r)
+    return [mrn for mrn, first in (await r.hgetall(_NUMBERS)).items() if first in ids]
+
+
 async def _follow_merges(p: dict) -> None:
     """The record that is kept in a merge has the hospital numbers of the others too."""
     for first, mrns in (await _first_owners(p)).items():
-        both = f"{first} into {p['id']}"        # which may be merged in its turn
-        todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
-                if used and not await _is_delivered(kind, both)]
-        if todo and await openmrs.merged_into(first) is not None:
-            for kind in todo:
-                await _deliver_new(kind, {"id": both, "mrns": mrns})
+        await _follow_merge(first, p["id"], mrns)
+
+
+async def _follow_merge(gone: str, kept: str, mrns: list[str]) -> None:
+    both = f"{gone} into {kept}"        # which may be merged in its turn
+    todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
+            if used and not await _is_delivered(kind, both)]
+    if todo and await _went_into(gone, kept):
+        for kind in todo:
+            await _deliver_new(kind, {"id": both, "mrns": mrns})
+
+
+async def _note_number(*ids: str) -> None:
+    r = _get_redis()
+    for pid in ids if r is not None else ():
+        if not await r.hexists(_RECORDS, pid):
+            number = await openmrs.get_internal_number(pid)
+            await r.hset(_RECORDS, mapping={pid: number, number: pid})
+
+
+async def _who_has(record: str) -> str:
+    """OpenMRS id of the patient who has what was in this record: itself if it was not
+    merged. Raises LookupError when it went into one that the hub does not know."""
+    r, steps = _get_redis(), [record]
+    while (number := await openmrs.merged_into(steps[-1])) is not None:
+        kept = await r.hget(_RECORDS, number)
+        if kept is None or kept in steps:
+            raise LookupError(f"a record was merged into the patient #{number} of OpenMRS, "
+                              "whom the hub has not seen yet")
+        steps.append(kept)
+    await r.hdel(_MERGED, steps[-1])
+    if steps[1:]:
+        await r.hset(_MERGED, mapping=dict(zip(steps, steps[1:])))
+    return steps[-1]
+
+
+async def _went_into(gone: str, kept: str) -> bool:
+    try:
+        return await _who_has(gone) == kept
+    except LookupError:     # most likely: a person decides in the MPI, and each imaging
+        return True         # report goes to the patient who has its order
 
 
 async def merged_records(p: dict) -> list[str]:
     """OpenMRS ids of the records that were merged into this one, step by step or at once.
-    Raises LookupError when one of them went into another record."""
-    into = {first: n for first in await _first_owners(p)
-            if (n := await openmrs.merged_into(first)) is not None}     # else the number moved
-    found: list[str] = []
-    same = {await openmrs.get_internal_number(p["id"])} if into else set()
-    while into:
-        here = [first for first, n in into.items() if n in same]
-        if not here:
-            raise LookupError("a record that had a number of this patient was merged into another one")
-        for first in here:
-            del into[first]
-            same.add(await openmrs.get_internal_number(first))
-        found += here
-    return found
+    Raises LookupError when it is not certain that one of them was."""
+    r = _get_redis()
+    if r is None:
+        return []
+    owners = (await _first_owners(p)).keys()        # merged into this one, or the number moved
+    await _note_number(p["id"], *owners)
+    merged, family = await r.hgetall(_MERGED), {p["id"]}
+    while more := {gone for gone, kept in merged.items() if kept in family} - family:
+        family |= more
+    return [gone for gone in sorted((family | owners) - {p["id"]}) if await _who_has(gone) == p["id"]]
 
 
 async def _sync_patients() -> int:
     return sum([await _take_in(p) for p in await openmrs.get_recent_patients()])
 
 
-# Where the next page of the review starts.
+# Where the next page of the review starts, and who was on the previous ones.
 _review_at = 0
+_listed: set[str] = set()
 
 
 async def _review_patients() -> int:
@@ -456,14 +513,39 @@ async def _review_patients() -> int:
     got while it was stopped, and those whose name alone changed. Returns 1 if a part
     of the page is left for the next cycle."""
     global _review_at
+    if not _review_at:
+        _listed.clear()
     page, following = await openmrs.get_patients(_review_at)
     end = time.monotonic() + delivery.DRAIN_S
     for p in page:
         if time.monotonic() > end:
             return 1    # read again: an old copy would undo a newer correction
         await _take_in(p)
+        _listed.add(p["id"])
     _review_at = following
+    if not following:
+        await _find_merges(end)
     return 0
+
+
+async def _find_merges(end: float) -> None:
+    """After a review: a patient that OpenMRS no longer lists was merged, or deleted. The
+    number of this patient may say nothing: changed just before, or removed after."""
+    r = _get_redis()
+    if r is None:
+        return
+    sent = await r.hgetall(_SENT)
+    for gone in sent.keys() - _listed - set(await r.hkeys(_MERGED)):
+        if time.monotonic() > end:
+            return      # the next review goes on
+        await _note_number(gone)
+        try:
+            kept = await _who_has(gone)
+        except LookupError as exc:
+            log.warning("Patient %s: %s", gone, exc)
+            continue
+        if kept != gone:
+            await _follow_merge(gone, kept, [sent[gone].split(" ", 1)[1] or gone])
 
 
 # Time of the latest item seen. The next cycle starts a little before it, for an

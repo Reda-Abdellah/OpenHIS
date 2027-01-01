@@ -2827,13 +2827,21 @@ script, digits (`Unknown 2`) and `. , ' ’ ( ) / -`. A list that the site has c
 
 ### DEF-129 — After a merge in OpenMRS, results are missing on the patient portal  *(FIXED 2027-01-02)*
 
-**Affected:** `services/integration-hub/app/routers/context.py`, `worker.py`, `services/openelis.py`
+**Affected:** `services/integration-hub/app/routers/context.py`, `worker.py`, `services/openelis.py`, `services/ris.py`
 **Symptom:** two records of one patient are merged in OpenMRS. The laboratory tab of the portal only shows what was filed under
-the record that was kept, and nothing says that the rest is missing. The imaging tab is right.
-**Cause:** OpenELIS still has two patients. The hub read the one of the record that was kept.
-**Fix:** the hub reads the reports of every record merged into this one, directly or step by step. It knows them by their
-hospital numbers, and asks OpenMRS for each where it went. When one went into yet another record, the tab says that it could not
-load, and the audit log has the reason.
+the record that was kept, and nothing says that the rest is missing. Same in the imaging tab for the exams of a number that was
+corrected, or removed from the record after the merge. Same for the oldest reports of a patient who has more than 200.
+**Cause:** OpenELIS still has two patients. The hub read the one of the record that was kept. The RIS keeps the number of the day
+of the exam, and the hub only asked for the numbers of today. It read one page of reports.
+**Fix:** the hub reads the reports of every record merged into this one, directly or step by step. OpenMRS only says "merged with
+patient #8", an internal number: the hub notes who has each of them (`hub:internal-numbers`), and where each record went
+(`hub:merged-records`). It looks for a merge when a patient has the number of somebody else, and after each review of all the
+patients, for those that OpenMRS no longer lists: a number can be changed just before a merge, or removed after it. It asks
+OpenMRS again each time it reads them: a merge can be undone. For the RIS, it also asks for the previous numbers of the patient.
+**When it is not certain**, the tab says that it could not load, and the audit log has the reason: a record went into one that
+the hub has not seen yet, or the laboratory merged it into the one of somebody else.
+**To know:** an exam that OpenMRS did not order, under a previous number, is shown if the RIS has the same name and the same full
+birth date; else it is left out, with a warning in the log of the hub.
 **Tests:** `test_merged_reports.py`; e2e S9.12.
 
 ---

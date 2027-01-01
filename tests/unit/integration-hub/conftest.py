@@ -88,6 +88,7 @@ class World:
         self.kept: dict | None = None          # who has the number of PAT-9, that is gone
         self.gone: dict[str, dict] = {}        # what the REST API still says of what is gone
         self.registry: list[dict] = []         # all of them, read a page at a time
+        self.broken_records: set[str] = set()  # the REST API fails on these
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
         self.partners: dict[int, dict] = {}    # of Odoo
@@ -268,7 +269,10 @@ class World:
                 numbers = [i["value"] for i in self.kept["identifier"]]
                 return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
             if parent in ("patient", "obs"):
-                return httpx.Response(200, json=self.gone.get(kind, {"voided": False, "auditInfo": {}}))
+                if kind in self.broken_records:
+                    return httpx.Response(500)
+                return httpx.Response(200, json=self.gone.get(kind) or {
+                    "voided": False, "auditInfo": {}, "patientId": 1000 + sum(kind.encode())})
             if self.kept and kind == "PAT-9":
                 return httpx.Response(410)
             if kind == "Patient":
@@ -497,10 +501,15 @@ class World:
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in stored
                                   if {"system": system, "value": value} in p["identifier"]))
-        if kind == "DiagnosticReport":
-            about = req.url.params.get("patient")
-            return self._bundle(*(r for r in self.oe_reports.values()
-                                  if about in (None, r["subject"]["reference"].split("/")[-1])))
+        if kind == "DiagnosticReport" or "reports-of" in req.url.params.get("_getpages", ""):
+            about = req.url.params.get("patient") or req.url.params["_getpages"].split(":")[1]
+            start = int(req.url.params.get("_getpagesoffset", 0))
+            found = [r for r in self.oe_reports.values() if r["subject"]["reference"].endswith(f"/{about}")]
+            following = httpx.QueryParams(_getpages=f"reports-of:{about}", _getpagesoffset=start + 200)
+            return httpx.Response(200, json={
+                "entry": [{"resource": r} for r in found[start:start + 200]],
+                "link": [{"relation": "next", "url": f"http://localhost/oe-fhir-store/fhir?{following}"}]
+                if found[start + 200:] else []})
         return self._search_results(req)       # "fhir" is the next page of a search
 
     # Odoo's XML-RPC proxy

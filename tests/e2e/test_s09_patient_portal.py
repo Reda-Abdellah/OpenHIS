@@ -285,6 +285,13 @@ class TestS9_PatientPortalRecord:
             assert (read("results"), read("imaging")) == ([], [])
             sso.merge_in_openmrs(browser, kept, gone)
             assert (read("results"), read("imaging")) == ([report], [exams[0]["id"]])
+
+            # The staff tidies up: nothing in OpenMRS links the two records any more.
+            page = f"{PORTAL}/openmrs/ws/rest/v1/patient/{kept['uuid']}"
+            [old] = [i["uuid"] for i in httpx.get(page, headers=kept["headers"], timeout=30, params={
+                "v": "custom:(identifiers:(uuid,identifier))"}).json()["identifiers"] if i["identifier"] == gone["mrn"]]
+            httpx.delete(f"{page}/identifier/{old}", headers=kept["headers"], timeout=30).raise_for_status()
+            assert (read("results"), read("imaging")) == ([report], [exams[0]["id"]])
         finally:
             httpx.delete(f"{openelis_store}/DiagnosticReport/{report}", timeout=15)
 
