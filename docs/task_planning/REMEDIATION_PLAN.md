@@ -1342,7 +1342,7 @@ Do these last. Safe, low-risk, and mostly cosmetic — but they reduce the cogni
 
 ## Progress tracker
 
-Closed on 2026-12-31 (ST-07). Nothing below is waiting, except T-24.
+Closed on 2026-12-31 (ST-07), and T-24 on 2027-01-01. Nothing below is waiting.
 
 | Tasks | Outcome |
 |---|---|
@@ -1356,7 +1356,7 @@ Closed on 2026-12-31 (ST-07). Nothing below is waiting, except T-24.
 | T-19, T-21, T-23 | Done, see [INDEX.md](INDEX.md) |
 | T-20 | Done: `opm add-service` creates a service that follows the contract, and a test proves it |
 | T-22 | Done for the headers and the check of the routes. **No rate limit in nginx:** a whole hospital can come from one address, and would be blocked with the attacker. Keycloak and the patient portal limit the failed sign-ins of each account |
-| T-24 | **Left for later:** the containers run as root. The volumes of the existing sites belong to root, so the change needs a migration of its own. The Dockerfiles stay simple: one stage, and no `.dockerignore`, because BuildKit only reads the files that are copied |
+| T-24 | Done on 2027-01-01: the services run with the account 10001. `without-root.sh` gives it the files of the volumes at each start, so an existing site has nothing to do. The Dockerfiles stay simple: one stage, and no `.dockerignore`, because BuildKit only reads the files that are copied. The images of other projects keep the account that they chose |
 | T-25 | Done: no more `${PWD}` in `compose/` |
 | T-26 | Done with ST-06: fixed versions, and `pip-audit` each Monday. No Trivy: the findings of the third-party images cannot be corrected here |
 | T-27 | Done: the two old `docker-compose.yml` are removed |

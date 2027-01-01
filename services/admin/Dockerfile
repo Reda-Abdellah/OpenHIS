@@ -13,4 +13,5 @@ RUN mkdir -p data static
 EXPOSE 8011
 HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:8011/api/health || exit 1
+ENTRYPOINT ["/openhis_sdk/without-root.sh"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8011"]
