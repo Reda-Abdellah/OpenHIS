@@ -7,6 +7,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Security
+- nginx 1.30 instead of 1.28, which gets no correction since April 2026: more than thirty vulnerabilities were corrected since, and nginx is what every browser of the hospital talks to
+
+### Changed
+- MySQL 8.4 instead of 8.0 for OpenMRS: no correction for 8.0 since April 2026. An existing database is converted at the first start, in a few seconds. **It cannot go back:** without the backup made before the upgrade, there is no way back to an older version of OpenHIS
+- Each Monday, CI also looks for the images that get no correction any more, or will not in 90 days (`scripts/check_support.py`)
+
 ### Fixed
 - DEF-128: a patient whose name has a letter that French does not have (`José Íñiguez`, `Nguyễn`, any name in Arabic), or a digit, never reached OpenELIS, and neither did the orders. The patients refused during the last week go by themselves after the upgrade; for the older ones, call `POST /integration-hub/api/atomfeed/trigger` once
 

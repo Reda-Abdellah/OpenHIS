@@ -4,6 +4,7 @@ scripts/*
 !scripts/gen_dev_certs.sh
 !scripts/backup.sh
 !scripts/restore.sh
+!scripts/check_support.py
 !scripts/README.md
 repomix*
 **/__pycache__/

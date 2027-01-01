@@ -71,6 +71,7 @@
 | ST-07 | Every task of the remediation plan is done, or closed with the reason | EP-06 | 2026-12-31 | `fix/remediation-leftovers` |
 | ST-08 | Upgrade from `v0.7.0-alpha` with data in every profile, and the way back ([guide](../upgrading-to-0.8.md)) | EP-06 | 2026-12-31 | `fix/long-run` |
 | ST-09 | Run of four hours, every profile (DEF-099 to DEF-102): memory stable, no restart | EP-06 | 2026-12-31 | `fix/long-run` |
+| ST-12 | nginx 1.30 and MySQL 8.4 instead of versions without corrections; weekly check | EP-06 | 2027-01-02 | `chore/supported-versions` |
 | ST-10 | `v0.8.0-beta`: CHANGELOG, [upgrade guide](../upgrading-to-0.8.md), opm 0.8.0-beta.1; tag, images and GitHub release | EP-06 | 2026-12-31 | `release/0.8.0-beta` |
 | R-06 | `v0.8.1-beta` cut: DEF-116 to DEF-125, upgrade [from 0.8.0](../upgrading-to-0.8.md#from-080-beta) tried with data in every profile, opm 0.8.1-beta.1 | EP-03 | 2027-01-01 | `release/0.8.1-beta` |
 | R-07 | `v0.8.2-beta` cut: T-24, DEF-126, DEF-127, upgrade [from 0.8.1](../upgrading-to-0.8.md#from-081-beta) and from 0.7 tried with data in every profile, opm 0.8.2-beta.1 | EP-03 | 2027-01-02 | `release/0.8.2-beta` |

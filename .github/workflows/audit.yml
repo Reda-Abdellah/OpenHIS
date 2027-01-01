@@ -1,11 +1,11 @@
 name: Known vulnerabilities
 
-# Every Monday: a library that was safe when it was chosen may no longer be.
+# Every Monday: a library or an image that was safe when it was chosen may no longer be.
 on:
   schedule:
     - cron: "0 6 * * 1"
   pull_request:
-    paths: ["**/constraints.txt", "**/requirements.txt", ".github/workflows/audit.yml"]
+    paths: ["**/constraints.txt", "**/requirements.txt", ".github/workflows/audit.yml", "compose/**", "**/Dockerfile"]
   workflow_dispatch:
 
 jobs:
@@ -23,3 +23,10 @@ jobs:
       - name: Demonstration pipelines
         if: always()
         run: pip-audit -r pipelines/poc-ct/requirements.txt -r pipelines/poc-xray/requirements.txt
+
+  images:
+    name: Images that still get corrections
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_support.py

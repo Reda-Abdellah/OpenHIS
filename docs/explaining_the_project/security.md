@@ -117,6 +117,15 @@ above covers what *you* still have to do per deployment:
   it does not stop a few guesses on each of many MRNs. MRN + birth date is weak
   authentication: keep the portal on a trusted network.
 
+## Parts that get no correction any more
+
+`scripts/check_support.py` runs each Monday. Two parts are behind, and it does not see them:
+
+- **Odoo 17** (`erp` profile): its publisher stopped the standard support in September 2026, and the image was last built that
+  month. Only the staff needs it: keep `/odoo/` and `/web` away from the other networks.
+- **The database of OpenELIS** (`laboratory` profile): the image of its publisher has PostgreSQL 14.4. Only the containers of
+  the platform can reach it.
+
 ## Reporting Vulnerabilities
 
 See [SECURITY.md](../../SECURITY.md) at the repo root and the

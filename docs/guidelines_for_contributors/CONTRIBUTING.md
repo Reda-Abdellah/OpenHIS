@@ -62,7 +62,8 @@ The `requirements.txt` of a service only names what it uses.
 of every library, for all the images, the tests and CI: two builds of the same commit get the same
 code. After a change in a `requirements.txt`, or to update everything (add `--upgrade`), run the
 command at the top of that file ([uv](https://docs.astral.sh/uv/) is needed), then the tests.
-Each Monday, the workflow `Known vulnerabilities` looks for these versions in the public lists.
+Each Monday, the workflow `Known vulnerabilities` looks for these versions in the public lists, and
+for the images that get no correction any more (`scripts/check_support.py`).
 
 ### Running Tests
 
