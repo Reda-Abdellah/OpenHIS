@@ -87,6 +87,7 @@ def test_allowlisted_image_runs_with_resource_limits(fresh_db):
     assert kwargs["nano_cpus"] == int(runner.POC_CPU_LIMIT * 1e9)
     assert kwargs["security_opt"] == ["no-new-privileges"]
     assert kwargs["cap_drop"] == ["ALL"]
+    assert kwargs["network"] == "none"          # DEF-126
 
     # Logs are bounded and the container is always removed.
     container.logs.assert_called_once_with(tail=runner.CONTAINER_LOG_TAIL)

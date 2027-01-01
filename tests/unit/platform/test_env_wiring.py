@@ -513,5 +513,10 @@ def test_only_the_ai_controller_can_ask_docker_for_a_container():
         for name, service in (yaml.safe_load(file.read_text()).get("services") or {}).items()
         for network in service.get("networks", []) if network != "openhis-net"}
     assert neighbours == {("docker-socket-proxy", "docker-api"), ("ai-controller", "docker-api")}
-    # The pipelines are started in this one.
-    assert imaging["services"]["ai-controller"]["environment"]["DOCKER_NETWORK"] == "openhis_openhis-net"
+
+
+def test_an_ai_image_has_no_network():
+    """DEF-126: in the one of the services, it read and changed every image and every result."""
+    ai = _profile_service("imaging", "ai-controller")
+    assert ai["environment"]["POC_NETWORK"] == "${POC_NETWORK:-none}"
+    assert "POC_NETWORK=none" in (REPO_ROOT / ".env.example").read_text().splitlines()

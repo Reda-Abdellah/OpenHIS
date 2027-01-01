@@ -9,6 +9,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ### Security
 - T-24: the services run without the rights of root. The files of an existing site change owner at the first start, by themselves, and older versions can still read them. An AI pipeline of yours needs no change, whatever the account of its image; the two supplied ones have no right either
+- DEF-126: an AI image no longer has a network. It was in the one of the services, and could read the images and the laboratory results of every patient, and change them. **Before the upgrade:** if a pipeline of yours calls another computer, read `POC_NETWORK` in `.env.example`
 
 ---
 

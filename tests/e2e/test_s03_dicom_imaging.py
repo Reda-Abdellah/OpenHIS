@@ -226,7 +226,8 @@ class TestS3_DICOMImaging:
             docker_available):
         """A pipeline of the site, with a fixed result. It sends nothing to OpenMRS
         until the administrator switches it on. The demonstration pipeline runs on the
-        same images: its result must not be there."""
+        same images: its result must not be there. DEF-126: its finding says whether it can
+        call the services, where the images of all the patients are."""
         image = "openhis-e2e/ai:latest"
         if image not in env_secret("POC_ALLOWED_IMAGES", "") or not docker_available:
             pytest.skip(f"add {image} to POC_ALLOWED_IMAGES in .env to run this step")
@@ -382,7 +383,7 @@ class TestS3_DICOMImaging:
 
 REAL_PIPELINE = r"""
 FROM openhis/poc-xray:latest
-CMD ["python", "-c", "import json, os; json.dump({'normal': True, 'critical': False, 'impression': 'Nothing to report.', 'findings': [{'description': 'E2E finding', 'location': 'left'}]}, open(f'/data/jobs/{os.environ[\"JOB_ID\"]}/output/result.json', 'w'))"]
+CMD ["python", "-c", "import json, os, socket\ntry:\n    socket.create_connection(('orthanc', 8042), 3)\n    seen = 'calls Orthanc'\nexcept OSError:\n    seen = 'E2E finding'\njson.dump({'normal': True, 'critical': False, 'impression': 'Nothing to report.', 'findings': [{'description': seen, 'location': 'left'}]}, open(f'/data/jobs/{os.environ[\"JOB_ID\"]}/output/result.json', 'w'))"]
 """
 
 

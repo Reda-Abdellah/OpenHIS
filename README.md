@@ -460,7 +460,7 @@ curl -u "admin:$OPENMRS_PASSWORD" -X POST http://localhost/openmrs/ws/rest/v1/pa
 
 ## AI Pipelines
 
-Two proof-of-concept pipelines run as isolated Docker containers spawned by the AI Controller (imaging profile required).
+Two proof-of-concept pipelines run as Docker containers without any network, spawned by the AI Controller (imaging profile required).
 
 | Pipeline | Modalities | Output |
 |---|---|---|
@@ -472,7 +472,8 @@ Findings are randomly generated for demonstration purposes: they stay in the pag
 ### Adding a new pipeline
 
 1. Create `pipelines/<name>/Dockerfile` + `run.py`, which reads `/data/jobs/$JOB_ID/input/` and writes `/data/jobs/$JOB_ID/output/result.json`:
-   `normal` and `critical` (true or false), `impression` (text) and `findings` (list of `description`, `location`, `severity`, `confidence` from 0 to 1)
+   `normal` and `critical` (true or false), `impression` (text) and `findings` (list of `description`, `location`, `severity`, `confidence` from 0 to 1).
+   It has no network: what it needs, such as a model, is in its image
 2. Add a build entry to `compose/profiles/imaging.yml`, and the image to `POC_ALLOWED_IMAGES` in `.env`
 3. Register: `POST /ai-controller/api/pipelines`, with an id that does not start with `poc-`: these are the demonstrations
 4. Add trigger rule: `POST /ai-controller/api/rules`
@@ -516,7 +517,7 @@ Findings are randomly generated for demonstration purposes: they stay in the pag
 | `ORTHANC_URL` | `http://orthanc:8042` | Orthanc REST base URL |
 | `JOBS_DATA_DIR` | `/data/jobs` | AI pipeline job I/O volume path |
 | `JOBS_VOLUME_NAME` | `openhis_ai-jobs` | Docker volume name for pipeline artifacts |
-| `DOCKER_NETWORK` | `openhis_openhis-net` | Docker network for spawned pipeline containers |
+| `POC_NETWORK` | `none` | Docker network of the pipeline containers: see `.env.example` before you change it |
 
 ---
 
@@ -608,5 +609,5 @@ Tests use in-memory or `/tmp` SQLite databases and do not require running contai
 | nginx returns 502 for all services | nginx config out of sync with profiles | Run `python platform/opm.py nginx --reload` |
 | `opm enable` complains about unknown profile | Typo in profile name | Valid names: `emr`, `laboratory`, `erp`, `imaging`, `analytics` |
 | DICOM push to Orthanc fails | Orthanc not running | Ensure `imaging` profile is active |
-| Pipeline containers fail to start | Wrong volume/network name | Verify `JOBS_VOLUME_NAME=openhis_ai-jobs` and `DOCKER_NETWORK=openhis_openhis-net` |
+| Pipeline containers fail to start | Wrong volume name | Verify `JOBS_VOLUME_NAME=openhis_ai-jobs` |
 | OpenAPI docs show wrong base path | `ROOT_PATH` not set | Each FastAPI service needs `ROOT_PATH=/<service>` matching its nginx location prefix |
