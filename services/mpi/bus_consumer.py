@@ -5,7 +5,8 @@ Listens for patient.registered events published by the integration-hub,
 upserts the master patient record, registers OpenMRS and OpenELIS crossrefs,
 then publishes patient.synced so downstream consumers (analytics, hl7) have
 a stable master_id to reference. patient.corrected changes the name, the birth
-date or the sex of a patient who is already there.
+date or the sex of a patient who is already there. patient.merge_seen puts two
+records in the review queue: OpenMRS merged these patients.
 
 Consumer group: mpi
 Consumer name:  mpi-1
@@ -18,6 +19,7 @@ import redis.asyncio as aioredis
 
 from database import get_db, row_to_dict, new_id
 from openhis_sdk.bus import BusConsumer, publish_event
+from routers.matching import propose_merge
 from routers.patients import surviving_record
 
 log = logging.getLogger("mpi.bus")
@@ -169,6 +171,21 @@ async def _handle_patient_corrected(payload: dict) -> None:
     log.info("MPI record %s corrected: %s", master["id"], ", ".join(changes))
 
 
+async def _handle_merge_seen(payload: dict) -> None:
+    """Someone merged two patients in OpenMRS. Here, a person decides too."""
+    with get_db() as db:
+        def record(omrs_id: str) -> dict:
+            xref = db.execute("SELECT m.mrn FROM master_patients m JOIN cross_references x"
+                              " ON x.master_id=m.id WHERE x.system='openmrs' AND system_id=?",
+                              (omrs_id,)).fetchone()
+            if not xref:    # patient.registered failed, maybe: both come back later
+                raise LookupError(f"the OpenMRS patient {omrs_id} is not in the MPI yet")
+            return surviving_record(db, xref["mrn"])
+        survivor, retired = record(payload["surviving_omrs_id"]), record(payload["retired_omrs_id"])
+        if survivor["id"] != retired["id"]:
+            propose_merge(db, survivor, retired, "OpenMRS", "integration-hub")
+
+
 async def consume_loop() -> None:
     """Main consumer loop — runs until the task is cancelled."""
     consumer = BusConsumer(
@@ -176,6 +193,7 @@ async def consume_loop() -> None:
         group="mpi",
         consumer="mpi-1",
         handlers={"patient.registered": _handle_patient_registered,
-                  "patient.corrected": _handle_patient_corrected},
+                  "patient.corrected": _handle_patient_corrected,
+                  "patient.merge_seen": _handle_merge_seen},
     )
     await consumer.run()

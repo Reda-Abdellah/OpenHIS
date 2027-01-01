@@ -174,6 +174,15 @@ jobs:
       - name: Initialise the platform
         run: python platform/opm.py init --non-interactive
 
+      - name: Download and build the images
+        run: |
+          # Docker Hub fails now and then. What is already there is not downloaded again.
+          for pause in 30 60 0; do
+            docker compose -f compose/base.yml pull -q --ignore-buildable && docker compose -f compose/base.yml build -q && exit 0
+            sleep $pause
+          done
+          exit 1
+
       - name: Start base stack
         run: |
           docker compose -f compose/base.yml up -d
@@ -230,6 +239,15 @@ jobs:
           sed -i -e 's/^ORU_MLLP_HOST=.*/ORU_MLLP_HOST=127.0.0.1/' \
                  -e 's/^ORU_MLLP_PORT=.*/ORU_MLLP_PORT=6661/' \
                  -e '/^POC_ALLOWED_IMAGES=/s|$|,openhis-e2e/ai:latest|' .env      # S3.12
+
+      - name: Download and build the images
+        run: |
+          # Docker Hub fails now and then. What is already there is not downloaded again.
+          for pause in 30 60 0; do
+            docker compose pull -q --ignore-buildable && docker compose build -q && exit 0
+            sleep $pause
+          done
+          exit 1
 
       - name: Start stack with clinical profiles
         run: |

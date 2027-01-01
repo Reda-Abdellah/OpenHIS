@@ -542,3 +542,57 @@ async def test_an_older_correction_that_comes_back_changes_nothing():
     await bus_consumer._handle_patient_corrected(CORRECTED)     # the same name: its time counts
     await bus_consumer._handle_patient_corrected({**CORRECTED, "at": 990.0, "lastname": "Older"})
     assert _record(pid)[0][1] == "Benali"
+
+
+# ── _handle_merge_seen (DEF-127) ─────────────────────────────────────────────
+
+MERGE = {"surviving_omrs_id": "omrs-kept", "retired_omrs_id": "omrs-gone"}
+
+
+def _known_in_openmrs(omrs_id: str, mrn: str) -> str:
+    from database import get_db
+    pid = _seed_master_patient(mrn)
+    with get_db() as db:
+        db.execute("INSERT INTO cross_references (master_id,system,system_id,mrn) VALUES (?,'openmrs',?,?)",
+                   (pid, omrs_id, mrn))
+    return pid
+
+
+def _candidates() -> list[dict]:
+    from database import get_db, rows_to_list
+    with get_db() as db:
+        return rows_to_list(db.execute("SELECT * FROM match_candidates").fetchall())
+
+
+@pytest.mark.asyncio
+async def test_patients_merged_in_openmrs_wait_for_a_person():
+    import bus_consumer
+    from database import get_db
+    kept, gone = _known_in_openmrs("omrs-kept", "MRN-KEPT"), _known_in_openmrs("omrs-gone", "MRN-GONE")
+    await bus_consumer._handle_merge_seen(MERGE)
+    await bus_consumer._handle_merge_seen(MERGE)        # the bus may repeat it
+    [pair] = _candidates()
+    assert {pair["master_id_a"], pair["master_id_b"]} == {kept, gone}
+    assert (pair["status"], pair["requested_by"], pair["requested_survivor"]) == ("pending", "OpenMRS", kept)
+    with get_db() as db:
+        assert db.execute("SELECT status FROM master_patients WHERE id=?", (gone,)).fetchone()["status"] == "active"
+
+
+@pytest.mark.asyncio
+async def test_patients_already_merged_in_the_mpi():
+    import bus_consumer
+    from database import get_db
+    kept, gone = _known_in_openmrs("omrs-kept", "MRN-KEPT"), _known_in_openmrs("omrs-gone", "MRN-GONE")
+    with get_db() as db:
+        db.execute("UPDATE master_patients SET status='merged', merged_into=? WHERE id=?", (kept, gone))
+    await bus_consumer._handle_merge_seen(MERGE)
+    assert _candidates() == []
+
+
+@pytest.mark.asyncio
+async def test_a_merge_seen_before_the_patients():
+    """The event comes back later."""
+    import bus_consumer
+    _known_in_openmrs("omrs-kept", "MRN-KEPT")
+    with pytest.raises(LookupError):
+        await bus_consumer._handle_merge_seen(MERGE)

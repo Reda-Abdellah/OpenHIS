@@ -58,6 +58,7 @@ All inter-service communication uses Redis Streams with consumer groups.
 |---|---|---|
 | `patient.registered` | Integration Hub | MPI |
 | `patient.corrected` | Integration Hub | MPI, RIS, Analytics (counters only) |
+| `patient.merge_seen` | Integration Hub | MPI, Analytics (counters only) |
 | `patient.synced` | MPI | Analytics, HL7 |
 | `lab_order.routed` | Integration Hub | HL7, Analytics |
 | `imaging_order.routed` | Integration Hub | RIS, Analytics (counters only) |

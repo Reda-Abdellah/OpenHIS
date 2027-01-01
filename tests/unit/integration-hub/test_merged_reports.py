@@ -1,4 +1,5 @@
-"""DEF-123: the imaging reports of a patient that OpenMRS merges stay in the record that is gone."""
+"""DEF-123: the imaging reports of a patient that OpenMRS merges stay in the record that is gone.
+DEF-127: the MPI did not know of the merge."""
 import httpx
 import pytest
 
@@ -61,7 +62,8 @@ def test_they_follow_the_patient(world, filed, ris):
     see(world, KEPT)
     filed.poll()
     assert subjects(world) == ["Patient/PAT-KEPT"] * 2
-    assert len(filed.rows(event_type="patient_merged", resource_id="PAT-9 into PAT-KEPT", status="ok")) == 1
+    rows = filed.rows(event_type="patient_merged", resource_id="PAT-9 into PAT-KEPT", status="ok")
+    assert sorted(r["direction"] for r in rows) == ["omrs→hub", "omrs→mpi"]
 
     before = ris.call_count
     filed.poll()
@@ -100,3 +102,25 @@ def test_a_number_that_moved_is_not_a_merge(world, filed, ris):
     before = ris.call_count
     filed.poll()
     assert ris.call_count == before and subjects(world) == ["Patient/PAT-9"] * 2
+
+
+def told_to_the_mpi(hub):
+    return [p for t, p in hub.published if t == "patient.merge_seen"]
+
+
+def test_the_mpi_is_told_once(world, filed):
+    world.merge(KEPT)
+    see(world, KEPT)
+    filed.poll()
+    filed.poll()
+    assert told_to_the_mpi(filed) == [{"surviving_omrs_id": "PAT-KEPT", "retired_omrs_id": "PAT-9"}]
+
+
+def test_the_mpi_is_told_on_a_site_without_imaging(world, filed, ris, monkeypatch):
+    monkeypatch.setattr(filed.worker, "is_deployed", lambda profile: profile == "emr")
+    world.merge(KEPT)
+    see(world, KEPT)
+    before = ris.call_count
+    filed.poll()
+    assert len(told_to_the_mpi(filed)) == 1
+    assert ris.call_count == before and not filed.rows(event_type="merge_not_followed")

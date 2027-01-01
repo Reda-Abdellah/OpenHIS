@@ -262,6 +262,16 @@ async def _reports_sent_again(both: str, _merged: dict, _result: str) -> None:
     await _mark_delivered("merged-patients", both)
 
 
+async def _tell_the_mpi(merged: dict) -> str | None:
+    retired, kept = merged["id"].split(" into ")
+    return await bus.publish("patient.merge_seen", {
+        "surviving_omrs_id": kept, "retired_omrs_id": retired})
+
+
+async def _mpi_told(both: str, _merged: dict, _result: str) -> None:
+    await _mark_delivered("merges-mpi", both)
+
+
 # The keys double as names of the "hub:dedup:*" delivered sets.
 delivery.ROUTES.update({
     "patients": Route(
@@ -279,6 +289,8 @@ delivery.ROUTES.update({
     "merged-patients": Route(
         "Patient", "omrs→hub", "patient_merged", "merge_not_followed",
         _send_reports_again, _reports_sent_again),
+    "merges-mpi": Route(
+        "Patient", "omrs→mpi", "patient_merged", "merge_not_followed", _tell_the_mpi, _mpi_told),
     "orders": Route(
         "ServiceRequest", "omrs→hub", None, "order_not_routed", _read_order, _route_order),
     "lab-orders": Route(
@@ -322,8 +334,7 @@ async def _take_in(p: dict) -> bool:
     if changed and await bus.publish("patient.corrected", {
             "omrs_id": pid, "at": time.time(), **_identity(p), "mrn": await _own_number(p)}):
         await _get_redis().hset(_SENT, pid, version)
-    if is_deployed("imaging"):
-        await _follow_merges(p)
+    await _follow_merges(p)
     return sent
 
 
@@ -402,9 +413,11 @@ async def _follow_merges(p: dict) -> None:
             had.setdefault(first, []).append(mrn)
     for first, mrns in had.items():
         both = f"{first} into {p['id']}"        # which may be merged in its turn
-        if not await _is_delivered("merged-patients", both) \
-                and await openmrs.merged_into(first) is not None:
-            await _deliver_new("merged-patients", {"id": both, "mrns": mrns})
+        todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
+                if used and not await _is_delivered(kind, both)]
+        if todo and await openmrs.merged_into(first) is not None:
+            for kind in todo:
+                await _deliver_new(kind, {"id": both, "mrns": mrns})
 
 
 async def _sync_patients() -> int:

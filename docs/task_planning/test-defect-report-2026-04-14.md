@@ -2798,6 +2798,17 @@ only guard, and it is not on this path. A pipeline does not need any network: it
 **Until the upgrade:** only allow images that you trust in `POC_ALLOWED_IMAGES`. The two supplied ones call nobody.
 **Tests:** `test_runner_limits.py`, `test_env_wiring.py`; e2e S3.12.
 
+### DEF-127 — The MPI does not know that two patients were merged in OpenMRS  *(FIXED 2027-01-01)*
+
+**Affected:** `services/integration-hub/app/worker.py`, `services/mpi/bus_consumer.py`
+**Symptom:** after a merge in OpenMRS, the MPI still has two patients. Nothing says so, and the search for duplicates only finds
+them when their names look alike.
+**Cause:** the hub saw the merge, to move the imaging reports (DEF-123), and told nobody else.
+**Fix:** it publishes `patient.merge_seen`, and the MPI puts the pair in its review queue, with "OpenMRS asks to merge them".
+As for HL7 (DEF-021), nothing is merged before an administrator confirms.
+**To know:** merges made before the upgrade are proposed too, when the hub reads the patient that was kept.
+**Tests:** `test_merged_reports.py`, `test_bus_consumer.py` of the MPI; e2e S1.12.
+
 ---
 
 ## Test Adaptations Applied

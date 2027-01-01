@@ -140,6 +140,11 @@ async def drain() -> int:
         if time.time() > end:
             return len(entries) - n
         # Read now: the one before may have brought a newer payload for this one.
-        if item := await retry_queue.get(entry):
+        if not (item := await retry_queue.get(entry)):
+            continue
+        if item[0] in ROUTES:
             await deliver(*item)
+        else:           # the site went back to this version: kept for the next upgrade
+            log.warning("%s %s: this version cannot send it", *item[:2])
+            await retry_queue.put(*item[:4], time.time() + MAX_BACKOFF_S)
     return 0
