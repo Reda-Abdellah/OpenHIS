@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.24 · **Last updated:** 2027-01-01
+**Version:** 2.25 · **Last updated:** 2027-01-01
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -225,6 +225,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.26 | `GET` the portal, the dashboard, the patient portal, OpenMRS, OHIF and Keycloak, and read the headers | `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff` and `Referrer-Policy`, once each | Another site can show a page of the platform inside its own and get clicks on it |
 | S4.27 | Without a sign-in, open the database manager of Odoo (`/web/database/manager`, `/odoo/web/database/manager`), then ask for a copy of the database with the public master password. Self-skips without the `erp` profile | 404; `AccessDenied` | The page, or the database (**critical**, DEF-103) |
 | S4.28 | Sign in to Odoo with `demo`, `portal` and `admin`, each with its name as password. Self-skips without the `erp` profile | Refused | A demonstration account is open: it reads and writes the contacts of the patients (**critical**, DEF-104) |
+| S4.29 | From the container of the RIS, call the Docker socket proxy, by its name and by its address. Self-skips without the `imaging` profile | No answer; the AI controller gets one | Any service can ask for a container with the disk of the server in it (**critical**, DEF-125) |
 
 ---
 

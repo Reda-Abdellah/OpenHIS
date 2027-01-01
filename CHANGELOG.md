@@ -7,6 +7,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Security
+- DEF-125: with the `imaging` profile, any program of the platform could ask Docker for a container that reads and writes the whole disk of the server: a flaw in one application, or an AI image, was enough to take the server. Only the AI controller can now
+
 ### Fixed
 - DEF-116: an imaging report goes to the patient of its order. It went to the patient who had the hospital number that day, another one if the number had been corrected meanwhile
 - DEF-117: an HL7 message goes to the patient whose number has the type `MR` in PID-3, else `PI`, else is alone there: the first one was used, even a visit number. It is refused when both the name and the birth date are those of somebody else. **Before the upgrade, check what the other software sends:** several numbers without one of these types are refused, and so is an update (A08) that changes both the name and the birth date

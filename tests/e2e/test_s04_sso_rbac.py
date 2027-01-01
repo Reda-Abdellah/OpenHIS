@@ -33,11 +33,13 @@ Covers:
   ✅ S4.22 — OpenMRS rights follow the Keycloak roles
   ✅ S4.23 — a role taken away is lost at the next OpenMRS sign-in
   ✅ S4.24 — deactivating a user ends the OpenMRS and OpenELIS sessions
+  ✅ S4.29 — only the AI controller can ask Docker for a container
 """
 import html
 import re
 import socket
 import ssl
+import subprocess
 import time
 import uuid
 from http.cookiejar import DefaultCookiePolicy
@@ -551,6 +553,33 @@ def test_s4_28_no_account_of_odoo_has_a_public_password(name):
         "jsonrpc": "2.0", "method": "call",
         "params": {"service": "common", "method": "login", "args": ["odoo", name, name]}})
     assert r.json()["result"] is False
+
+
+# ── Control of the server ────────────────────────────────────────────────────
+
+def test_s4_29_no_other_service_can_ask_docker_for_a_container(docker_available):
+    """DEF-125: with it, a flaw in any application gives the whole server."""
+    if not docker_available:
+        pytest.skip("docker CLI not reachable without sudo")
+
+    def docker(*args: str) -> str:
+        r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    def answers(container: str, address: str) -> bool:
+        call = f"import urllib.request as u; u.urlopen('http://{address}:2375/_ping', timeout=3)"
+        return subprocess.run(["docker", "exec", container, "python", "-c", call],
+                              capture_output=True, timeout=60).returncode == 0
+
+    project = ["ps", "--filter", "label=com.docker.compose.project=openhis", "--format", "{{.Names}}"]
+    relay = docker(*project, "--filter", "label=com.docker.compose.service=docker-socket-proxy")
+    if not relay:
+        pytest.skip("the imaging profile is not deployed")
+    addresses = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", relay)
+    assert answers("openhis-ai-controller-1", "docker-socket-proxy")
+    for address in ["docker-socket-proxy", *addresses.split()]:
+        assert not answers("openhis-ris-1", address), address
 
 
 # ── Headers that nginx adds ──────────────────────────────────────────────────

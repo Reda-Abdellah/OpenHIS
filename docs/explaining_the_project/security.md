@@ -78,7 +78,9 @@ above covers what *you* still have to do per deployment:
   is role-gated behind it and machine-to-machine FHIR routes are restricted
   to the pinned `openhis-net` subnet.
 - **docker-socket-proxy** — ai-controller reaches Docker through a
-  least-privilege socket proxy instead of mounting `/var/run/docker.sock`;
+  socket proxy instead of mounting `/var/run/docker.sock`. The proxy accepts any
+  container, even one that mounts the disk of the server: it has a network of its
+  own, where nobody else can call it. Never add a service to `docker-api`;
   pipeline containers are restricted to the `POC_ALLOWED_IMAGES` allowlist
   and run with memory/CPU/pids caps plus `no-new-privileges`.
 - **`opm init` generates strong secrets** — every required secret is
