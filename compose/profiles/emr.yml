@@ -110,6 +110,7 @@ services:
     volumes:
       - openmrs-data:/openmrs/data
       - ../infra/openmrs/start.sh:/openhis/start.sh:ro
+      - ../infra/openmrs/healthcheck.sh:/openhis/healthcheck.sh:ro
       - ../infra/openmrs/close-sessions.jsp:/openhis/close-sessions.jsp:ro
       - ../infra/openmrs/modules/oauth2login-1.5.0.omod:/openmrs/distribution/openmrs_modules/oauth2login-1.5.0.omod:ro
       # Mask out the authentication module shipped by the base image — it conflicts
@@ -125,8 +126,7 @@ services:
     restart: unless-stopped
     logging: *logging
     healthcheck:
-      # Started, and with its sign-in page (see start.sh).
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/openmrs/health/started && curl -sf -o /dev/null http://localhost:8080/openmrs/oauth2login"]
+      test: ["CMD", "bash", "/openhis/healthcheck.sh"]
       interval: 30s
       timeout: 10s
       # The first boot takes 10 minutes on a fast machine: allow 30.

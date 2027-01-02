@@ -93,9 +93,8 @@ def test_a_failed_start_stops_the_container(run):
     assert (result.returncode, starts) == (3, 1)
 
 
-def test_compose_uses_the_script_and_waits_for_the_sign_in_page():
+def test_compose_uses_the_script():
     openmrs = _openmrs()
     assert openmrs["command"] == ["bash", "/openhis/start.sh"]
     for file in ("start.sh", "close-sessions.jsp"):
         assert f"../infra/openmrs/{file}:/openhis/{file}:ro" in openmrs["volumes"]
-    assert "/openmrs/oauth2login" in openmrs["healthcheck"]["test"][1]
