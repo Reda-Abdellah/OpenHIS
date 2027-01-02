@@ -253,16 +253,24 @@ async def _send_reports_again(merged: dict) -> str:
     """OpenMRS leaves the imaging reports of a patient that it merges in the record that is
     gone. Sent again, each one goes to the patient who has its order now."""
     gone, kept = merged["id"].split(" into ")
-    patient = None if merged.get("certain", True) else await openmrs.get_resource("Patient", kept)
+    try:
+        patient = await openmrs.get_resource("Patient", kept)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (404, 410):
+            raise
+        patient = {"id": kept}      # merged in its turn: the next merge has its numbers
+    # Read now: this may be a retry, and a number may have been given to somebody else.
+    mrns = (await _first_owners(patient)).get(gone, [])
 
     async def theirs(order: dict) -> bool:
-        if order["mrn"] in merged["mrns"] and (not patient or ris.is_about(order, patient, has_number=False)):
+        if order["mrn"] in mrns and (merged.get("certain", True) or ris.is_about(order, patient, has_number=False)):
             return True
         # Somebody else may have this number: only the order says whose exam it is.
         ordered = order.get("openmrs_order_id")
         return bool(ordered and await openmrs.get_order_patient(ordered))
 
-    for mrn in {*merged["mrns"], *await past_numbers(gone, *await _all_in(gone))}:
+    # The RIS has the id of a patient without a number.
+    for mrn in {gone, *mrns, *await past_numbers(gone, *await _all_in(gone))}:
         for order in await ris.get_completed_orders(mrn):
             if order["report"] and await theirs(order):
                 await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
@@ -459,11 +467,13 @@ async def past_numbers(*ids: str) -> set[str]:
 
 async def _follow_merges(p: dict) -> None:
     """The record that is kept in a merge has the hospital numbers of the others too."""
-    for first, mrns in (await _first_owners(p)).items():
-        await _follow_merge(first, p["id"], mrns)
+    owners = await _first_owners(p)
+    await _note_number(*owners)     # one may have gone into another
+    for first in owners:
+        await _follow_merge(first, p["id"])
 
 
-async def _follow_merge(gone: str, kept: str, mrns: list[str]) -> None:
+async def _follow_merge(gone: str, kept: str) -> None:
     both = f"{gone} into {kept}"        # which may be merged in its turn
     todo = [kind for kind, used in (("merges-mpi", True), ("merged-patients", is_deployed("imaging")))
             if used and not await _is_delivered(kind, both)]
@@ -476,7 +486,7 @@ async def _follow_merge(gone: str, kept: str, mrns: list[str]) -> None:
     except LookupError:     # most likely, but a person must not be asked to confirm it in the MPI
         todo, certain = [kind for kind in todo if kind != "merges-mpi"], False
     for kind in todo:
-        await _deliver_new(kind, {"id": both, "mrns": mrns, "certain": certain})
+        await _deliver_new(kind, {"id": both, "certain": certain})
 
 
 async def _note_number(*ids: str) -> None:
@@ -497,6 +507,7 @@ async def _who_has(record: str) -> str:
                               "whom the hub has not seen yet")
         steps.append(kept)
     await r.hdel(_MERGED, steps[-1])
+    await r.srem(_FOLLOWED, steps[-1])      # restored: its next merge is another one
     if steps[1:]:
         await r.hset(_MERGED, mapping=dict(zip(steps, steps[1:])))
     return steps[-1]
@@ -561,8 +572,7 @@ async def _find_merges(end: float) -> None:
         return
     for who in _listed.intersection(await r.hkeys(_MERGED)):    # restored, or merged since its page
         try:
-            if await _who_has(who) == who:
-                await r.srem(_FOLLOWED, who)
+            await _who_has(who)
         except (LookupError, httpx.HTTPStatusError) as exc:
             log.warning("Patient %s: %s", who, delivery.describe(exc))
     # What the MPI knows is in _NUMBERS too, when Redis was lost.
@@ -574,7 +584,7 @@ async def _find_merges(end: float) -> None:
             await _note_number(gone)
             kept = await _who_has(gone)
             if kept != gone:
-                await _follow_merge(gone, kept, [gone])     # the RIS has the id, without a number
+                await _follow_merge(gone, kept)
                 await r.sadd(_FOLLOWED, gone)
         except (LookupError, httpx.HTTPStatusError) as exc:
             log.warning("Patient %s: %s", gone, delivery.describe(exc))

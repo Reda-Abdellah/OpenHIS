@@ -494,3 +494,72 @@ def test_an_exam_follows_a_chain_whose_numbers_were_removed(world, filed):
         see(world, cleaned)
         filed.poll()
     assert "Patient/PAT-LAST" in subjects(world)
+
+
+def test_the_review_sees_the_merge_before_the_numbers_do(world, filed):
+    """It is recorded between the read of the recent patients and the last page of the review."""
+    world.page_size = 1
+    others = [{**LAST, "id": who, "identifier": [{"value": who}]} for who in ("PAT-A", "PAT-B")]
+    world.gone["PAT-9"] = {"voided": False, "auditInfo": {}, "patientId": 9}
+    world.registry = [has("MRN-8"), others[0], {**FIRST, "identifier": [{"value": "HOSP-9"}]}]
+    see(world, has("MRN-8"))
+    filed.poll()
+    see(world, others[0])
+    filed.poll()
+    world.merge(KEPT)
+    world.holders, world.recent, world.registry = [KEPT], [], [KEPT, *others]
+    world.now += 60
+    filed.poll()
+    see(world, KEPT)
+    filed.poll()
+    assert subjects(world) == ["Patient/PAT-KEPT"] * 2
+
+
+def test_the_hub_gets_to_know_the_record_in_the_middle(world, filed):
+    """The RIS only has the year of birth: nothing moves before the hub knows, and everything after."""
+    for exam in filed.ris.exams:
+        exam["birth_date"] = "1990"
+    see(world, has("MRN-8"))
+    filed.poll()
+    filed.run(lambda: filed.worker._get_redis().delete("hub:internal-numbers"))     # as after an upgrade
+    world.merge(KEPT)
+    world.merge(LAST, "Merged with patient #7", 7, gone="PAT-KEPT")
+    world.registry = [LAST]
+    for _ in range(2):
+        see(world, LAST)
+        filed.poll()
+    assert subjects(world) == ["Patient/PAT-LAST"] * 2
+
+
+def test_a_restored_record_that_the_portal_saw_first(world, filed, laboratory):
+    """Merged, restored, seen by the portal, then merged elsewhere with a number that the hub never saw."""
+    last = {**LAST, "identifier": [{"value": "MRN-7"}]}
+    world.merge(has("MRN-8"))
+    world.registry = [has("MRN-8"), last]
+    see(world, has("MRN-8"))
+    filed.poll()
+    world.gone["PAT-9"] |= {"voided": False, "auditInfo": {}}
+    world.registry = [has("MRN-8"), last, {**FIRST, "identifier": [{"value": "HOSP-9"}]}]
+    filed.run(filed.worker.merged_records, has("MRN-8"))
+    filed.poll()
+    world.gone["PAT-9"] |= into(7)
+    world.registry = [has("MRN-8"), last]
+    filed.poll()
+    assert pairs(filed) == {("PAT-9", "PAT-KEPT"), ("PAT-9", "PAT-LAST")}
+    assert laboratory(last) == ["LAB-9", "LAB-7"]
+
+
+def test_the_number_went_to_a_namesake_while_the_ris_was_down(world, filed, ris):
+    world.merge(KEPT)
+    see(world, KEPT)
+    ris.down = True
+    filed.poll()
+    namesake = {**KEPT, "id": "PAT-Y", "identifier": [{"value": "MRN-9"}], "birthDate": "1950-07-09"}
+    world.holders = world.registry = [has("MRN-8", "HOSP-9"), namesake]
+    world.gone["PAT-Y"] = {"voided": False, "auditInfo": {}, "patientId": 5}
+    ris.down = False
+    for wait in (60, 3600):
+        world.now += wait
+        world.recent = []
+        filed.poll()
+    assert sorted(subjects(world)) == ["Patient/PAT-9", "Patient/PAT-KEPT"]

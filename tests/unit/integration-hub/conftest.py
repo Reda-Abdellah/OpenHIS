@@ -309,7 +309,7 @@ class World:
             if parent == "Patient" and not self.up["openmrs_patient"]:
                 return httpx.Response(503)
             one = {"Patient": {"PAT-9": {"id": "PAT-9", "identifier": [{"value": "MRN-9"}]},
-                               self.patient["id"]: self.patient},
+                               self.patient["id"]: self.patient, **{p["id"]: p for p in self.holders}},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
                    "Practitioner": self.providers,
                    "order": self.order_details}[parent].get(kind)
