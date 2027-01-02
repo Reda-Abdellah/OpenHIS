@@ -1,8 +1,8 @@
 # Upgrading an existing site to 0.8
 
 For the person who runs the server. A new site follows the [quickstart](quickstart.md) instead. This page is
-for 0.7. From 0.8.0 or 0.8.1, go to [From 0.8.1-beta](#from-081-beta) or [From 0.8.0-beta](#from-080-beta), at the end. From 0.6, do the
-[upgrade to 0.7](upgrading-to-0.7.md) first.
+for 0.7. From a version 0.8, go to [From 0.8.2-beta](#from-082-beta), [From 0.8.1-beta](#from-081-beta) or
+[From 0.8.0-beta](#from-080-beta), at the end. From 0.6, do the [upgrade to 0.7](upgrading-to-0.7.md) first.
 
 **Never run `opm init` on an existing site:** it replaces every password, and the databases keep
 the old ones.
@@ -40,7 +40,7 @@ Run every command in the folder of the platform, with its Python environment act
 
    ```bash
    git checkout -- infra/nginx/nginx.conf
-   git fetch --tags && git checkout v0.8.2-beta
+   git fetch --tags && git checkout v0.8.3-beta
    pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
    ```
 
@@ -66,7 +66,8 @@ Run every command in the folder of the platform, with its Python environment act
 
 ## What changes for you
 
-Read also [what changes since 0.8.0](#what-changes-since-080).
+Read also what changes [since 0.8.0](#what-changes-since-080), [since 0.8.1](#what-changes-since-081) and
+[since 0.8.2](#what-changes-since-082).
 
 - **Appointment requests of the patient portal** (`analytics` profile). Until 0.7, patients could send one, and no
   page showed it to the staff (DEF-110). The form is gone. **Read those already sent, and call these patients:**
@@ -131,6 +132,54 @@ make build
 make restore BACKUP=backups/<date>
 ```
 
+## From 0.8.2-beta
+
+Look at your version of Docker first (`docker --version`). With a version older than 26, everything works as before, but an
+AI image can still read the files of the other analyses (DEF-130).
+
+Every service must run (`make health`). The backup of the first line is still made by version 0.8.2, which leaves out a
+database that is stopped, and ends without an error (DEF-133): if one of its messages says `is not running`, start the stack
+and make the backup again before you go on.
+
+In the folder of the platform, with its Python environment active:
+
+```bash
+make backup
+git checkout -- infra/nginx/nginx.conf
+git fetch --tags && git checkout v0.8.3-beta
+pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
+opm render-infra
+opm nginx --no-reload
+make up-build
+make health
+```
+
+With the `emr` profile, the database of OpenMRS is converted to MySQL 8.4 at the first start, in a few seconds. An older
+version cannot read it any more: **without the backup of the first line, there is no way back.** What was entered since
+the upgrade is then lost:
+
+```bash
+make down
+git checkout -- infra/nginx/nginx.conf
+git checkout v0.8.2-beta
+pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
+opm render-infra
+opm nginx --no-reload
+make build
+make restore BACKUP=backups/<date>
+```
+
+### What changes since 0.8.2
+
+- **Patients that the laboratory never received.** OpenELIS refused a name with a letter that French does not have, or a
+  digit, and the orders of this patient with it (DEF-128). Those of the last week go by themselves after the upgrade. For the
+  older ones, call `POST /integration-hub/api/atomfeed/trigger` once, with the token of an administrator.
+- **The dashboard has every application**, and can tell you when one is down, or the disk almost full: see
+  `OPENHIS_ALERT_WEBHOOK` in `.env.example`.
+- **`make backup` refuses to leave out a database**, and `make restore` says what an older backup does not have.
+- **A log of the sign-ins**, that you turn on once: see [below](#the-log-of-the-sign-ins).
+- **The logs no longer name the patients.** Those you copied before the upgrade do: keep them as safe as the backups.
+
 ## From 0.8.1-beta
 
 With the `imaging` profile and an AI image of your own, or of somebody else, upgrade without waiting: this image could read
@@ -140,17 +189,8 @@ the images that you trust in `POC_ALLOWED_IMAGES`. The two supplied ones call no
 Before you start, if one of your pipelines calls another computer, read `POC_NETWORK` in `.env.example` of the new version:
 by default, an AI image has no network any more.
 
-The commands are those of [From 0.8.0-beta](#from-080-beta). No database changes.
-
-To go back, do the same with `v0.8.1-beta`: nothing is lost, and the backup is not needed. Then run this command. 0.8.1 does
-not know one of the deliveries of 0.8.2, and one that still waits would stop everything else that the hub has to send again:
-
-```bash
-docker compose -f compose/base.yml exec -T integration-hub python -c "import sqlite3
-c = sqlite3.connect('/data/hub-audit.db')
-print(c.execute('DELETE FROM retry_queue WHERE kind=?', ['merges-mpi']).rowcount, 'removed')
-c.commit()"
-```
+Then do what [From 0.8.2-beta](#from-082-beta) says. To go back, its commands are the same, with `v0.8.1-beta`. Read also
+[what changes since 0.8.2](#what-changes-since-082).
 
 ### What changes since 0.8.1
 
@@ -170,30 +210,8 @@ Before you start, ask for two or three messages of each software that sends HL7 
 Several numbers there need a type (fifth component): `MR` for the hospital number, else `PI`. Without it, the new version
 refuses the message, because it cannot know which number is the patient's. A number that is alone needs nothing.
 
-In the folder of the platform, with its Python environment active:
-
-```bash
-make backup
-git checkout -- infra/nginx/nginx.conf
-git fetch --tags && git checkout v0.8.2-beta
-pip install -r platform/requirements.txt -e libs/openhis_sdk -e platform
-opm render-infra
-opm nginx --no-reload
-make up-build
-make health
-```
-
-No database changes. Read also [what changes since 0.8.1](#what-changes-since-081).
-
-To go back, do the same with `v0.8.0-beta`: nothing is lost, and the backup is not needed. Then run this command.
-0.8.0 cannot follow a merge, and one that still waits would stop everything else that the hub has to send again:
-
-```bash
-docker compose -f compose/base.yml exec -T integration-hub python -c "import sqlite3
-c = sqlite3.connect('/data/hub-audit.db')
-print(c.execute('DELETE FROM retry_queue WHERE kind IN (?,?)', ['merged-patients', 'merges-mpi']).rowcount, 'removed')
-c.commit()"
-```
+Then do what [From 0.8.2-beta](#from-082-beta) says. To go back, its commands are the same, with `v0.8.0-beta`. Read also
+[what changes since 0.8.1](#what-changes-since-081) and [since 0.8.2](#what-changes-since-082).
 
 ### What changes since 0.8.0
 

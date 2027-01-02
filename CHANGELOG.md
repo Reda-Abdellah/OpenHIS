@@ -7,6 +7,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+---
+
+## [0.8.3-beta] — 2027-01-02
+
+Seven corrections, and two components that still get security updates. **With the `laboratory` profile, upgrade soon if your
+patients have names with letters that French does not have:** the laboratory never received them, nor their orders
+(DEF-128). Follow the
+[upgrade guide](https://github.com/Reda-Abdellah/OpenHIS/blob/v0.8.3-beta/docs/upgrading-to-0.8.md#from-082-beta): a few
+minutes, and no setting to change. **With the `emr` profile, make the backup:** the database of OpenMRS changes version, and
+there is no other way back.
+
+- **The laboratory** takes the names of every country.
+- **The patient portal** shows everything after the merge of two patients in OpenMRS.
+- **The dashboard** has every application, and no longer the four first ones only. It can tell you when one is down, or the disk
+  almost full.
+- **OpenMRS** starts again by itself when nobody can sign in to it any more.
+- **The logs** no longer say which patient was searched.
+- **The backup** no longer leaves out a database that is stopped, without an error. Look at those you keep.
+- **AI images** have the files of their own analysis only (Docker 26 or later).
+
+"Beta" and the known limits are those of 0.8.0-beta, below. Two more: the RIS, OpenELIS and Odoo keep both records after a
+merge made in OpenMRS. Version 17 of Odoo no longer gets corrections from its publisher since the autumn of 2026: keep the
+platform inside the network of the hospital.
+
 ### Security
 - nginx 1.30 instead of 1.28, which gets no correction since April 2026: more than thirty vulnerabilities were corrected since, and nginx is what every browser of the hospital talks to
 - Keycloak keeps a log of the sign-ins, the refused ones too, and of the changes to the accounts, on new sites. **Existing sites** turn it on with [one command](docs/upgrading-to-0.8.md#the-log-of-the-sign-ins)
