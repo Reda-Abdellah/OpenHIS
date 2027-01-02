@@ -399,3 +399,98 @@ def test_the_reports_under_the_first_number_of_the_record_that_is_gone(world, fi
     see(world, kept)
     filed.poll()
     assert subjects(world) == ["Patient/PAT-KEPT"] * 2
+
+
+def test_a_past_number_that_is_now_the_one_of_a_namesake(world, filed):
+    """MRN-9 was given to PAT-9 by mistake. Exam 42 has no order in OpenMRS: nothing says whose it is."""
+    kept = has("MRN-8", "HOSP-9")
+    namesake = {**KEPT, "id": "PAT-Y", "identifier": [{"value": "MRN-9"}], "birthDate": "1950-07-09"}
+    world.merge(kept)
+    world.gone["PAT-Y"] = {"voided": False, "auditInfo": {}, "patientId": 5}
+    world.holders = [kept, namesake]
+    world.registry = [kept, namesake]
+    see(world, kept)
+    filed.poll()
+    assert sorted(subjects(world)) == ["Patient/PAT-9", "Patient/PAT-KEPT"]
+    assert not filed.rows(event_type="fhir_push_failed")
+
+
+def test_a_namesake_gets_nothing_while_it_is_not_certain(world, filed):
+    """HOSP-9 is now of a namesake, and PAT-9 went into a record that the hub has not seen."""
+    mine = {**has("MRN-8", "HOSP-9"), "birthDate": "1950-07-09"}
+    world.gone["PAT-9"] = {**into(66), "patientId": 9}
+    see(world, mine)
+    filed.poll()
+    assert subjects(world) == ["Patient/PAT-9"] * 2
+
+
+def pairs(hub):
+    return {(p["retired_omrs_id"], p["surviving_omrs_id"]) for p in told_to_the_mpi(hub)}
+
+
+def test_the_mpi_is_told_of_each_merge_of_a_chain(world, filed):
+    """Both between two polls, after the number of the one in the middle was corrected."""
+    see(world, has("MRN-8"))
+    filed.poll()
+    world.merge(has("MRN-8", "MRN-9"))
+    last = {**LAST, "identifier": [{"value": "MRN-7"}, {"value": "MRN-9"}, {"value": "NEW-8"}]}
+    world.merge(last, "Merged with patient #7", 7, gone="PAT-KEPT")
+    world.registry = [last]
+    see(world, last)
+    filed.poll()
+    assert pairs(filed) == {("PAT-9", "PAT-LAST"), ("PAT-KEPT", "PAT-LAST")}
+
+
+def test_the_mpi_is_told_of_a_merge_that_the_portal_saw_first(world, filed):
+    """HOSP-9 goes back to PAT-Q. PAT-9 gets another number, and is merged at once."""
+    see(world, has("MRN-8"))
+    filed.poll()
+    owner = {**KEPT, "id": "PAT-Q", "identifier": [{"value": "Q-1"}, {"value": "HOSP-9"}]}
+    world.gone["PAT-Q"] = {"voided": False, "auditInfo": {}, "patientId": 4}
+    kept = has("MRN-8", "NEW-9")
+    world.merge(kept)
+    filed.run(filed.worker.merged_records, owner)
+    world.registry = [kept, owner]
+    see(world, owner)
+    filed.poll()
+    assert pairs(filed) == {("PAT-9", "PAT-KEPT")}
+
+
+def test_the_mpi_is_told_when_openmrs_failed_once(world, filed):
+    see(world, has("MRN-8"))
+    filed.poll()
+    world.merge(has("MRN-8", "NEW-9"))
+    world.registry = [has("MRN-8", "NEW-9")]
+    world.fails_at = {"PAT-9": 2}
+    for _ in range(2):
+        see(world, has("MRN-8", "NEW-9"))
+        filed.poll()
+    assert pairs(filed) == {("PAT-9", "PAT-KEPT")}
+
+
+def test_a_merge_during_a_long_review_is_not_forgotten(world, filed):
+    """PAT-9 was on the first page, then it was merged and its number removed."""
+    world.page_size = 1
+    others = [{**LAST, "id": who, "identifier": [{"value": who}]} for who in ("PAT-A", "PAT-B")]
+    world.gone["PAT-9"] = {"voided": False, "auditInfo": {}, "patientId": 9}
+    world.registry = [{**FIRST, "identifier": [{"value": "HOSP-9"}]}, has("MRN-8"), others[0]]
+    filed.poll()
+    world.merge(KEPT)
+    for kept in (KEPT, *[has("MRN-8")] * 6):
+        world.registry = [kept, *others]
+        see(world, kept)
+        filed.poll()
+        assert filed.run(filed.worker.merged_records, kept) == ["PAT-9"]
+
+
+def test_an_exam_follows_a_chain_whose_numbers_were_removed(world, filed):
+    world.add_order("XRAY", concept_class="Radiology/Imaging Procedure")
+    filed.ris.exams[1]["openmrs_order_id"] = "XRAY"
+    for kept, number, gone in ((KEPT, 8, "PAT-9"), (LAST, 7, "PAT-KEPT")):
+        world.merge(kept, f"Merged with patient #{number}", number, gone=gone)
+        world.orders[-1]["subject"]["reference"] = f"Patient/{kept['id']}"
+        cleaned = {**kept, "identifier": kept["identifier"][:1]}
+        world.registry = [cleaned]
+        see(world, cleaned)
+        filed.poll()
+    assert "Patient/PAT-LAST" in subjects(world)

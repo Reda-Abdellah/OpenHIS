@@ -252,9 +252,19 @@ async def _stop_imaging_order(order: dict) -> str | None:
 async def _send_reports_again(merged: dict) -> str:
     """OpenMRS leaves the imaging reports of a patient that it merges in the record that is
     gone. Sent again, each one goes to the patient who has its order now."""
-    for mrn in {*merged["mrns"], *await past_numbers(merged["id"].split(" into ")[0])}:
+    gone, kept = merged["id"].split(" into ")
+    patient = None if merged.get("certain", True) else await openmrs.get_resource("Patient", kept)
+
+    async def theirs(order: dict) -> bool:
+        if order["mrn"] in merged["mrns"] and (not patient or ris.is_about(order, patient, has_number=False)):
+            return True
+        # Somebody else may have this number: only the order says whose exam it is.
+        ordered = order.get("openmrs_order_id")
+        return bool(ordered and await openmrs.get_order_patient(ordered))
+
+    for mrn in {*merged["mrns"], *await past_numbers(gone, *await _all_in(gone))}:
         for order in await ris.get_completed_orders(mrn):
-            if order["report"]:
+            if order["report"] and await theirs(order):
                 await delivery.deliver("report-final", str(order["id"]), {"order_id": order["id"]})
     return "sent"
 
@@ -338,7 +348,7 @@ async def _take_in(p: dict) -> bool:
     try:
         await _note_number(pid)
         await _follow_merges(p)
-    except httpx.HTTPStatusError as exc:        # never holds back the other patients
+    except (LookupError, httpx.HTTPStatusError) as exc:     # never holds back the other patients
         log.warning("Patient %s: %s", pid, delivery.describe(exc))
     return sent
 
@@ -365,6 +375,8 @@ _REUSED = "hub:reused-numbers:"
 _RECORDS = "hub:internal-numbers"
 # {OpenMRS id of a record that was merged: of the one it went into}, as it was last seen.
 _MERGED = "hub:merged-records"
+# Those whose merge was followed: the MPI told, the imaging reports sent again.
+_FOLLOWED = "hub:followed-merges"
 
 
 def _identity(p: dict) -> dict:
@@ -459,13 +471,12 @@ async def _follow_merge(gone: str, kept: str, mrns: list[str]) -> None:
         return
     try:
         if await _who_has(gone) != kept:
-            return
-    except LookupError:
-        # Each imaging report goes to the patient who has its order: no risk. But a person
-        # would confirm this pair in the MPI. It goes once the hub knows.
-        todo = [kind for kind in todo if kind != "merges-mpi"]
+            return      # the number was moved to another patient
+        certain = True
+    except LookupError:     # most likely, but a person must not be asked to confirm it in the MPI
+        todo, certain = [kind for kind in todo if kind != "merges-mpi"], False
     for kind in todo:
-        await _deliver_new(kind, {"id": both, "mrns": mrns})
+        await _deliver_new(kind, {"id": both, "mrns": mrns, "certain": certain})
 
 
 async def _note_number(*ids: str) -> None:
@@ -491,6 +502,14 @@ async def _who_has(record: str) -> str:
     return steps[-1]
 
 
+async def _all_in(record: str) -> set[str]:
+    """The records that went into this one, step by step, as they were last seen."""
+    merged, found = await _get_redis().hgetall(_MERGED), {record}
+    while more := {gone for gone, kept in merged.items() if kept in found} - found:
+        found |= more
+    return found - {record}
+
+
 async def merged_records(p: dict) -> list[str]:
     """OpenMRS ids of the records that were merged into this one, step by step or at once.
     Raises LookupError when it is not certain that one of them was."""
@@ -501,10 +520,8 @@ async def merged_records(p: dict) -> list[str]:
     await _note_number(p["id"], *owners)
     for first in owners:
         await _who_has(first)       # notes the steps: others may have gone into the same ones
-    merged, family = await r.hgetall(_MERGED), {p["id"]}
-    while more := {gone for gone, kept in merged.items() if kept in family} - family:
-        family |= more
-    return [gone for gone in sorted((family | owners) - {p["id"]}) if await _who_has(gone) == p["id"]]
+    found = (await _all_in(p["id"]) | owners) - {p["id"]}
+    return [gone for gone in sorted(found) if await _who_has(gone) == p["id"]]
 
 
 async def _sync_patients() -> int:
@@ -542,11 +559,15 @@ async def _find_merges(end: float) -> None:
     r = _get_redis()
     if r is None:
         return
-    if restored := _listed.intersection(await r.hkeys(_MERGED)):
-        await r.hdel(_MERGED, *restored)
+    for who in _listed.intersection(await r.hkeys(_MERGED)):    # restored, or merged since its page
+        try:
+            if await _who_has(who) == who:
+                await r.srem(_FOLLOWED, who)
+        except (LookupError, httpx.HTTPStatusError) as exc:
+            log.warning("Patient %s: %s", who, delivery.describe(exc))
     # What the MPI knows is in _NUMBERS too, when Redis was lost.
     known = {*await r.hkeys(_SENT), *await r.hvals(_NUMBERS)}
-    for gone in known - _listed - set(await r.hkeys(_MERGED)):
+    for gone in known - _listed - await r.smembers(_FOLLOWED):
         if time.monotonic() > end:
             return      # the next review goes on
         try:
@@ -554,6 +575,7 @@ async def _find_merges(end: float) -> None:
             kept = await _who_has(gone)
             if kept != gone:
                 await _follow_merge(gone, kept, [gone])     # the RIS has the id, without a number
+                await r.sadd(_FOLLOWED, gone)
         except (LookupError, httpx.HTTPStatusError) as exc:
             log.warning("Patient %s: %s", gone, delivery.describe(exc))
 

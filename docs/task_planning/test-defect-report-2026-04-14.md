@@ -2842,7 +2842,8 @@ OpenMRS again each time it reads them: a merge can be undone. For the RIS, it al
 the hub has not seen yet, or the laboratory merged it into the one of somebody else. The pair waits too: the MPI is not told of it.
 **To know:** an exam that OpenMRS did not order, under a previous number, is shown if the RIS has the same name and the same full
 birth date; else it is left out, with a warning in the log of the hub. 1 January does not count as a full birth date: OpenMRS
-writes it when only the year is known. Its report is still in the RIS.
+writes it when only the year is known. Its report is still in the RIS. Two records registered and merged one into the other, then
+into a third one, all while the hub was stopped: the portal does not load for this patient, and the MPI is not told.
 **Tests:** `test_merged_reports.py`; e2e S9.12.
 
 ---

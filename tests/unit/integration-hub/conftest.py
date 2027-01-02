@@ -90,6 +90,8 @@ class World:
         self.registry: list[dict] = []         # all of them, read a page at a time
         self.broken_records: set[str] = set()  # the REST API fails on these
         self.purged: set[str] = set()          # deleted for good: it does not know them
+        self.fails_at: dict[str, int] = {}     # only the nth time that it is asked for one
+        self.holders: list[dict] = []          # who has a number, when the test has several patients
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
         self.partners: dict[int, dict] = {}    # of Odoo
@@ -267,10 +269,12 @@ class World:
                     {"resource": p} for p in self.registry[
                         start:start + min(count, self.page_size)]]})
             if self.kept and kind == "Patient" and "identifier" in req.url.params:
-                numbers = [i["value"] for i in self.kept["identifier"]]
-                return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
+                return self._bundle(*[p for p in self.holders or [self.kept] if req.url.params["identifier"]
+                                      in [i["value"] for i in p["identifier"]]])
             if parent in ("patient", "obs"):
-                if kind in self.broken_records | self.purged:
+                if kind in self.fails_at:
+                    self.fails_at[kind] -= 1
+                if kind in self.broken_records | self.purged or self.fails_at.get(kind) == 0:
                     return httpx.Response(404 if kind in self.purged else 500)
                 return httpx.Response(200, json=self.gone.get(kind) or {
                     "voided": False, "auditInfo": {}, "patientId": 1000 + sum(kind.encode())})
