@@ -88,6 +88,10 @@ class World:
         self.kept: dict | None = None          # who has the number of PAT-9, that is gone
         self.gone: dict[str, dict] = {}        # what the REST API still says of what is gone
         self.registry: list[dict] = []         # all of them, read a page at a time
+        self.broken_records: set[str] = set()  # the REST API fails on these
+        self.purged: set[str] = set()          # deleted for good: it does not know them
+        self.fails_at: dict[str, int] = {}     # only the nth time that it is asked for one
+        self.holders: list[dict] = []          # who has a number, when the test has several patients
         self.page_size = 100
         self.mpi_links: list[dict] | None = []  # its links to OpenMRS, None: it is down
         self.partners: dict[int, dict] = {}    # of Odoo
@@ -191,7 +195,8 @@ class World:
         """OpenMRS removes PAT-9, whose number goes to `kept`, its patient number 8. In a merge,
         it copies the values under new ids and leaves the reports where they are, without values."""
         self.kept = kept
-        self.gone[gone] = {"voided": True, "auditInfo": {"voidReason": reason}}
+        self.gone[gone] = {"patientId": 9, **self.gone.get(gone, {}), "voided": True,
+                           "auditInfo": {"voidReason": reason}}
         self.gone[kept["id"]] = {"voided": False, "auditInfo": {}, "patientId": number}
         for old, value in list(self.values.items()):
             self.gone[old] = {
@@ -264,10 +269,15 @@ class World:
                     {"resource": p} for p in self.registry[
                         start:start + min(count, self.page_size)]]})
             if self.kept and kind == "Patient" and "identifier" in req.url.params:
-                numbers = [i["value"] for i in self.kept["identifier"]]
-                return self._bundle(*([self.kept] if req.url.params["identifier"] in numbers else []))
+                return self._bundle(*[p for p in self.holders or [self.kept] if req.url.params["identifier"]
+                                      in [i["value"] for i in p["identifier"]]])
             if parent in ("patient", "obs"):
-                return httpx.Response(200, json=self.gone.get(kind, {"voided": False, "auditInfo": {}}))
+                if kind in self.fails_at:
+                    self.fails_at[kind] -= 1
+                if kind in self.broken_records | self.purged or self.fails_at.get(kind) == 0:
+                    return httpx.Response(404 if kind in self.purged else 500)
+                return httpx.Response(200, json=self.gone.get(kind) or {
+                    "voided": False, "auditInfo": {}, "patientId": 1000 + sum(kind.encode())})
             if self.kept and kind == "PAT-9":
                 return httpx.Response(410)
             if kind == "Patient":
@@ -299,7 +309,7 @@ class World:
             if parent == "Patient" and not self.up["openmrs_patient"]:
                 return httpx.Response(503)
             one = {"Patient": {"PAT-9": {"id": "PAT-9", "identifier": [{"value": "MRN-9"}]},
-                               self.patient["id"]: self.patient},
+                               self.patient["id"]: self.patient, **{p["id"]: p for p in self.holders}},
                    "ServiceRequest": {o["id"]: o for o in self.orders},
                    "Practitioner": self.providers,
                    "order": self.order_details}[parent].get(kind)
@@ -496,8 +506,15 @@ class World:
             system, value = req.url.params["identifier"].split("|")
             return self._bundle(*(p for p in stored
                                   if {"system": system, "value": value} in p["identifier"]))
-        if kind == "DiagnosticReport":
-            return self._bundle(*self.oe_reports.values())
+        if kind == "DiagnosticReport" or "reports-of" in req.url.params.get("_getpages", ""):
+            about = req.url.params.get("patient") or req.url.params["_getpages"].split(":")[1]
+            start = int(req.url.params.get("_getpagesoffset", 0))
+            found = [r for r in self.oe_reports.values() if r["subject"]["reference"].endswith(f"/{about}")]
+            following = httpx.QueryParams(_getpages=f"reports-of:{about}", _getpagesoffset=start + 200)
+            return httpx.Response(200, json={
+                "entry": [{"resource": r} for r in found[start:start + 200]],
+                "link": [{"relation": "next", "url": f"http://localhost/oe-fhir-store/fhir?{following}"}]
+                if found[start + 200:] else []})
         return self._search_results(req)       # "fhir" is the next page of a search
 
     # Odoo's XML-RPC proxy

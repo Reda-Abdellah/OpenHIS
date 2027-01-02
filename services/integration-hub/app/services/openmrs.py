@@ -275,10 +275,13 @@ async def merged_into(patient_uuid: str) -> Optional[int]:
     return int(said[1]) if said else None
 
 
-async def get_internal_number(patient_uuid: str) -> int:
+async def get_internal_number(patient_uuid: str) -> Optional[int]:
+    """None when OpenMRS deleted this patient for good."""
     hdrs = {**await _auth_headers(), "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=10) as c:
         r = await c.get(f"{_REST}/patient/{patient_uuid}", params={"v": "custom:(patientId)"}, headers=hdrs)
+        if r.status_code == 404:
+            return None
         r.raise_for_status()
         return r.json()["patientId"]
 

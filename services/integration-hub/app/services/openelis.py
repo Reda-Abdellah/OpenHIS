@@ -18,7 +18,7 @@ import re
 import time
 import uuid
 from datetime import date, datetime, timezone
-from typing import Optional
+from typing import Iterable, Optional
 import httpx
 from app.services import created_id, mrn_identifier, next_page, patient_mrn
 from app.config import OPENELIS_URL, OPENELIS_USER, OPENELIS_PASSWORD
@@ -441,22 +441,41 @@ def patient_number(patient: dict) -> str:
                  if i.get("system") == _NUMBER), "")
 
 
-async def get_patient_reports(openmrs_id: str) -> list[dict]:
-    """Final and preliminary lab reports of an OpenMRS patient, the 200 newest.
-
-    OpenELIS dates the results and not the report: `issued` is then the date of
-    the latest result.
+async def get_patient_reports(openmrs_id: str, merged: Iterable[str] = ()) -> list[dict]:
+    """Final and preliminary lab reports of an OpenMRS patient, and of the records that
+    OpenMRS has `merged` into this one: OpenELIS keeps theirs apart.
     Raises LookupError when it is not certain who the patient is in OpenELIS.
     """
-    patient_id = (await get_linked_patient(openmrs_id))["id"]
+    records: dict[str, dict] = {}
+    for who in (openmrs_id, *merged):
+        if record := await _find_linked_patient(who):
+            records[record["id"]] = record
+        elif who == openmrs_id:
+            raise LookupError("no OpenELIS patient is linked to this OpenMRS patient")
+    for record in records.values():
+        # OpenELIS deactivates a record that it merged into another one, or deleted.
+        if record.get("active") is False and not records.keys() & {
+                link["other"]["reference"].split("/")[-1] for link in record.get("link", [])
+                if link["type"] == "replaced-by"}:
+            raise LookupError("OpenELIS deleted a record of this patient, or merged it into the one of "
+                              "somebody else")
+    reports = [dr for found in records for dr in await _reports_of(found)]
+    return sorted(reports, key=lambda dr: dr["issued"] or "", reverse=True) if merged else reports
+
+
+async def _reports_of(patient_id: str) -> list[dict]:
+    """The newest first. OpenELIS dates the results and not the report: `issued` is then the
+    date of the latest result."""
+    url, params = f"{_STORE}/DiagnosticReport", {
+        "patient": patient_id, "status": "final,preliminary",
+        "_include": "DiagnosticReport:result", "_count": 200, "_sort": "-_lastUpdated"}
+    found: list[dict] = []
     async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.get(f"{_STORE}/DiagnosticReport",
-                        params={"patient": patient_id, "status": "final,preliminary",
-                                "_include": "DiagnosticReport:result",
-                                "_count": 200, "_sort": "-_lastUpdated"},
-                        headers=_FRESH)
-        r.raise_for_status()
-    found   = [e["resource"] for e in r.json().get("entry", [])]
+        while params:
+            r = await c.get(url, params=params, headers=_FRESH)
+            r.raise_for_status()
+            found += [e["resource"] for e in r.json().get("entry", [])]
+            url, params = _STORE, next_page(r.json())
     reports = [f for f in found if f["resourceType"] == "DiagnosticReport"]
     issued  = {f["id"]: f.get("issued") for f in found if f["resourceType"] == "Observation"}
     for dr in reports:

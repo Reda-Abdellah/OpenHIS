@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.29 · **Last updated:** 2027-01-02
+**Version:** 2.30 · **Last updated:** 2027-01-02
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -359,6 +359,7 @@ profiles)
 | S9.9 | Full session of a patient created in OpenMRS: `login` → `GET /api/me`, `/appointments`, `/diagnoses`, `/allergies` → give an appointment in OpenMRS, read `/appointments` and `/summary` → `logout` → `GET /api/me` | 200 with the patient's MRN / 200 for each section / that appointment only, with its date and its service / 200 / 401 | 503 on a section (OpenMRS refuses the portal, DEF-042), an appointment that is missing (DEF-110) or a session that survives the logout |
 | S9.10 | `POST /patient-portal/api/auth/login` 6 times with a wrong birth date for one MRN | 5 × 401 then 429 + `Retry-After`; self-skips on 503 (OpenMRS unreachable) | 6 × 401 (birth date can be guessed) |
 | S9.11 | Create two patients in OpenMRS, wait for the hub to send them to OpenELIS, give the first a final lab report (FHIR store) and a corrected imaging report (RIS), sign both in and read `/api/me/results` and `/api/me/imaging` | The first sees the lab report, and the imaging report with its addendum; the second sees two empty lists; the hub audit has a `context_read` row for each source | 503 (on an existing site: role `patient-context` missing, DEF-043) or a record shown to the other patient (**critical**) |
+| S9.12 | Give a patient of OpenMRS a laboratory report and a chest X-ray with its report, then merge this record into another one in OpenMRS (*Merge patients*), and sign in to the portal as the patient that was kept. Then remove the old number from this record | Nothing in the two tabs before the merge; both reports after it, with the old number and without it | A tab is empty, or has one report less, without a word (**critical**, DEF-129) |
 
 ---
 
