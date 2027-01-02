@@ -618,21 +618,26 @@ def test_s4_31_the_logs_do_not_say_who_was_searched(docker_available, admin_toke
             ("/patient-portal/", {"mrn": patient["mrn"]}, {"headers": {"Referer": f"{PORTAL}/?q={name}"}}),
             ("/OpenELIS-Global/rest/patient-search-results", {"lastName": name}, {"auth": lab})):
         httpx.get(f"{PORTAL}{path}", params=query, timeout=60, **who)
-    time.sleep(6)       # the one of OpenMRS is emptied every 5 seconds
 
     def docker(*args: str) -> str:
         r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60)
         return r.stdout + r.stderr
 
-    told = []
-    for container in docker("ps", "--filter", "label=com.docker.compose.project=openhis",
-                            "--format", "{{.Names}}").split():
-        log = docker("logs", "--since", "4m", container)
-        if "tomcat" in docker("inspect", "-f", "{{.Config.Env}}", container):
-            log += docker("exec", container, "sh", "-c", "cat /usr/local/tomcat/logs/*")
-        told += [f"{container}: {line[:300]}" for line in log.splitlines()
-                 if name in line or patient["mrn"] in line]
-    assert not told, "\n".join(told)
+    def told() -> list[str]:
+        found = []
+        for container in docker("ps", "--filter", "label=com.docker.compose.project=openhis",
+                                "--format", "{{.Names}}").split():
+            log = docker("logs", "--since", "4m", container)
+            if "tomcat" in docker("inspect", "-f", "{{.Config.Env}}", container):
+                log += docker("exec", container, "sh", "-c", "cat /usr/local/tomcat/logs/*")
+            found += [f"{container}: {line[:300]}" for line in log.splitlines()
+                      if name in line or patient["mrn"] in line]
+        return found
+
+    time.sleep(12)      # Tomcat writes its requests up to 10 seconds later...
+    if told():
+        time.sleep(6)   # ...and the file of OpenMRS is emptied every 5 seconds
+    assert not (kept := told()), "\n".join(kept)
 
 
 # ── Headers that nginx adds ──────────────────────────────────────────────────
