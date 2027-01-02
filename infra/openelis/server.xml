@@ -47,9 +47,7 @@
                          protocolHeaderHttpsValue="https"
                          internalProxies="10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+" />
 
-                    <Valve className="org.apache.catalina.valves.AccessLogValve" directory="logs"
-                         prefix="localhost_access_log" suffix=".txt"
-                         pattern="%h %l %u %t &quot;%r&quot; %s %b" />
+                    <!-- No AccessLogValve: nginx has this log, and nothing deleted its files (DEF-131). -->
                </Host>
           </Engine>
      </Service>

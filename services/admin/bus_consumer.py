@@ -39,10 +39,7 @@ async def handle_patient_synced(payload: dict) -> None:
         target=master_id or None,
         detail=f"MRN={mrn}",
     )
-    log.info(
-        "patient.synced audited",
-        extra={"master_id": master_id, "mrn": mrn},
-    )
+    log.info("patient.synced audited", extra={"master_id": master_id})
 
 
 def build_consumer() -> BusConsumer:

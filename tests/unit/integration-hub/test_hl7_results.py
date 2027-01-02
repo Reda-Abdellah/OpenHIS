@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -426,8 +427,10 @@ def test_no_name_mrn_or_value_in_logs_and_audit(hub, openmrs, world, caplog):
     poll(hub, world, 20)
     # Without "ts": the microseconds of a date can contain "7.9".
     rows = [{k: v for k, v in row.items() if k != "ts"} for row in hub.rows()]
-    text = caplog.text + json.dumps(rows, ensure_ascii=False)
-    assert "718-7" in text
+    # As the service writes them: without what follows the "?" of an address (DEF-131).
+    [service] = [h for h in logging.getLogger().handlers if type(h) is logging.StreamHandler]
+    text = "\n".join(map(service.format, caplog.records)) + json.dumps(rows, ensure_ascii=False)
+    assert "718-7" in text and "/Patient" in text
     for secret in ("TESTNAME", "Awa", "MRN-1", "7.9", "1990"):
         assert secret not in text
 

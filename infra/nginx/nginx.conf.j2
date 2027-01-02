@@ -22,6 +22,13 @@ http {
     js_import jwt from njs/jwt-auth.js;
     js_fetch_timeout 5s;
 
+    # The name or the number of a patient who is searched is after the "?" of an address, and
+    # in the one of the page that asks (referer): neither goes in the log.
+    map $request_uri $address { "~^(?<before_query>[^?]*)" $before_query; }
+    log_format without_query '$remote_addr - $remote_user [$time_local] "$request_method $address '
+                             '$server_protocol" $status $body_bytes_sent "-" "$http_user_agent"';
+    access_log /var/log/nginx/access.log without_query;
+
     # Scheme the browser used: a load balancer in front of this server says so in
     # X-Forwarded-Proto; otherwise it is the scheme of this connection.
     map $http_x_forwarded_proto $public_scheme { default $scheme; https https; }

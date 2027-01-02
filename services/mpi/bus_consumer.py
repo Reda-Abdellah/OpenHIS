@@ -111,8 +111,8 @@ async def _handle_patient_registered(payload: dict) -> None:
             )
 
     log.info(
-        "MPI upsert complete — MRN=%s master_id=%s omrs=%s oe=%s",
-        mrn, master_id, omrs_id, oe_id,
+        "MPI upsert complete — master_id=%s omrs=%s oe=%s",
+        master_id, omrs_id, oe_id,
     )
 
     # ── 4. Publish patient.synced — MPI is the canonical producer of this event

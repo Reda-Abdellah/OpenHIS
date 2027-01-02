@@ -143,6 +143,14 @@ def test_nginx_serves_https_on_the_public_address_only(tmp_path):
     assert not _redirected(conf, "http://localhost")
 
 
+def test_the_log_of_nginx_does_not_say_who_is_searched(tmp_path):
+    """DEF-131: /openmrs/ws/rest/v1/patient?q=Durand, and the page that asks for it."""
+    conf = nginx_gen.render(ALL_PROFILES, tmp_path / "nginx.conf")
+    [log] = re.findall(r"log_format without_query (.*?);", conf, re.S)
+    assert re.findall(r"access_log .*", conf) == ["access_log /var/log/nginx/access.log without_query;"]
+    assert "$address" in log and not re.search(r"\$(request|request_uri|args|query_string|http_referer)\b", log)
+
+
 def test_applications_know_the_scheme_the_browser_used(tmp_path):
     """Behind a load balancer nginx itself is reached over http."""
     for url in ("http://localhost", SITE):
