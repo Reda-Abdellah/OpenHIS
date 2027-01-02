@@ -42,6 +42,7 @@ def run(tmp_path):
         script = SCRIPT.read_text().replace("/openmrs/startup.sh", str(startup_sh))
         script = script.replace("/openhis/", f"{SCRIPT.parent}/").replace(WEBAPP, f"{tmp_path}/")
         script = script.replace("sleep 5", "sleep 0.1")
+        script = script.replace("/usr/local/tomcat/logs/", f"{tmp_path}/")
         result = subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=30,
             env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
@@ -76,6 +77,14 @@ def test_the_page_that_ends_sessions_is_there_after_the_second_start(run, tmp_pa
                          started=f"[ -e {up} ]; exit", page="sleep 0.5; printf 404")
     assert (result.returncode, starts) == (0, 2)
     assert page.exists()
+
+
+def test_the_names_that_are_searched_do_not_stay_in_a_file(run, tmp_path):
+    """DEF-131: Tomcat keeps the address of each request, for ever."""
+    log = tmp_path / "localhost_access_log.2027-01-02.txt"
+    log.write_text("GET /openmrs/ws/rest/v1/patient?q=Durand")
+    run(startup="sleep 1", page="printf 302")
+    assert log.read_text() == ""
 
 
 def test_a_failed_start_stops_the_container(run):

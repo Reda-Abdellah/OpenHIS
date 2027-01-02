@@ -25,7 +25,7 @@ def _announce(event_type: str, payload: dict) -> None:
     try:
         bus.publish(event_type, payload)
     except Exception:
-        log.warning("%s publish failed", event_type, extra=payload, exc_info=True)
+        log.warning("%s publish failed for %s", event_type, payload.get("master_id"), exc_info=True)
 
 
 def publish_patient_synced(master_id: str, mrn: str) -> None:

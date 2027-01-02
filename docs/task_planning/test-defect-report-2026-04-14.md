@@ -2859,6 +2859,22 @@ results of every patient. An image with an error, or a bad intention, can write 
 whole volume, and the log of the AI controller says so at each analysis.
 **Tests:** `test_runner_limits.py`; e2e S3.12.
 
+### DEF-131 — The logs have the names and the numbers of the patients  *(FIXED 2027-01-02)*
+
+**Affected:** `libs/openhis_sdk` (logging), `infra/nginx/nginx.conf.j2`, `infra/openmrs/start.sh`, `infra/openelis/server.xml`,
+messages of the MPI, the hub and the admin service
+**Symptom:** the log of nginx, of each service, of OpenMRS and of OpenELIS says who was searched. The hub also wrote the full name
+and the number of each patient sent to Odoo. Anyone who gets a log to help with a problem gets them too, and our template for a
+problem asks to paste one on a public page.
+**Cause:** a search puts the name, the number or the birth date in the address of the request, and every program writes the
+addresses. In OpenMRS and OpenELIS, Tomcat also wrote them in files that nothing deleted, and that could fill the disk.
+**Fix:** what follows the `?` of an address is no longer written, nor the page that asks, in the log of nginx. Tomcat keeps no
+such file. Our messages have the id of the record, never the name or the hospital number.
+**To know:** when nginx cannot reach an application, its error line still has the full address. So does a page that OpenMRS or
+OpenELIS answers with an error, in their own logs. Read a log before you send it. The older logs go when the containers are
+created again, at the upgrade.
+**Tests:** `test_logging.py`, `test_openmrs_start.py`, `test_public_address.py`; e2e S4.31.
+
 ---
 
 ## Test Adaptations Applied

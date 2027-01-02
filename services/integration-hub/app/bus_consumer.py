@@ -129,7 +129,7 @@ async def _handle_patient_synced(payload: dict) -> None:
 
     master_id = payload.get("master_id")
     if not master_id:
-        log.warning("patient.synced from mpi without master_id: %s", payload)
+        log.warning("patient.synced from mpi without master_id")
         return
     await delivery.deliver(KIND, master_id, {"master_id": master_id})
 

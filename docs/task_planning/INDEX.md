@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-130).
+> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-131).
 
 ---
 
@@ -211,6 +211,7 @@
 | DEF-128 | A patient whose name is not French never reaches the laboratory | `FIXED 2027-01-02` | `fix/openelis-names` |
 | DEF-129 | After a merge in OpenMRS, results are missing on the patient portal | `FIXED 2027-01-02` | `fix/portal-after-merge` |
 | DEF-130 | An AI image can read and change the files of the other analyses | `FIXED 2027-01-02` | `security/ai-own-files` |
+| DEF-131 | The logs have the names and the numbers of the patients | `FIXED 2027-01-02` | `security/logs-without-patients` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.
