@@ -7,6 +7,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ## [Unreleased]
 
+### Fixed
+- DEF-135: in Odoo, the history of a contact or of a delivery, the printing of a delivery slip and the import of a list of products did not work on the address of the site
+- DEF-136: a file of more than 1 MB was refused: an X-ray added in Orthanc Explorer, a photo or a scanned letter in OpenMRS, a file in OpenELIS or Odoo. The limit is now 50 MB, and 2 GB for Orthanc. The devices that send by DICOM were not affected
+
 ---
 
 ## [0.8.3-beta] — 2027-01-02

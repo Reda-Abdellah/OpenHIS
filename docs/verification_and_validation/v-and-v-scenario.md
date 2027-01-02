@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.36 · **Last updated:** 2027-01-02
+**Version:** 2.37 · **Last updated:** 2027-01-02
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -182,6 +182,7 @@ Controller → back to hub → OpenMRS Observation; OpenMRS order → hub → bu
 | S3.14 | Create a chest X-ray order in OpenMRS, wait for it in the RIS, make it urgent in OpenMRS, wait, then stop it. Read `GET /ris/api/orders?mrn=<MRN>` each time | One exam to do; then the first `CANCELLED` and a STAT one to do; then both `CANCELLED` | The exam is there twice, or still to be done (**critical**, DEF-108) |
 | S3.15 | Create a chest X-ray order in OpenMRS and wait for it in the RIS. In OpenMRS, correct the number of this patient, and give the old one to another patient. Finalise the report, with a recommendation. Read the reports of both in OpenMRS, and the exams of the second one for the patient portal | The first patient has the report, and it ends with the recommendation (DEF-120). The second one has nothing | The report is in the record of the second patient (**critical**, DEF-116) |
 | S3.16 | Report an exam ordered in OpenMRS, then merge its patient into another record in OpenMRS, and wait for the hub | The report is in the record that was kept, once | It stays in the record that is gone, out of sight (DEF-123) |
+| S3.17 | Store an X-ray of about 2 MB with `POST /orthanc/instances`, on the address of the site | 200, and the same image | 413: nginx refuses the files above 1 MB (DEF-136) |
 
 ---
 
@@ -230,6 +231,7 @@ of the DICOM store) · browser sign-in on the public address
 | S4.29 | From the container of the RIS, call the Docker socket proxy, by its name and by its address. Self-skips without the `imaging` profile | No answer; the AI controller gets one | Any service can ask for a container with the disk of the server in it (**critical**, DEF-125) |
 | S4.30 | Sign in with a wrong password, then with the right one, then read *Events* in the Keycloak console | Both are there, with the address of the computer, and the creation of the account in *Admin events* | Nothing: nobody can say who signed in. On an older site, the log must be turned on once (upgrade guide) |
 | S4.31 | Create a patient in OpenMRS and search for them by name in the MPI, the RIS, OpenMRS and OpenELIS, then read the logs of every container. Self-skips without the `emr` profile | Neither the name nor the number is there | A line with one of them: the logs are kept, copied, and sent to who helps with a problem (DEF-131) |
+| S4.32 | Sign in to Odoo as `pharmacist`, read the history of a contact, print a delivery slip, send a file of 2 MB, open the live messages (`/websocket`). Self-skips without the `erp` profile | The messages, a PDF file, no 413, 101 | 405, or the page of the portal: nginx does not give the address to Odoo (DEF-135) |
 
 ---
 

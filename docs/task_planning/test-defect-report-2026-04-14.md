@@ -2917,6 +2917,30 @@ check did not look at this API.
 ends the container, and Docker starts it again, as for OpenELIS (DEF-092). Tried on the trial site: back after 33 seconds.
 **Tests:** `test_env_wiring.py::test_an_openmrs_without_its_rest_api_is_started_again`.
 
+### DEF-135 — In Odoo, the history of a record, printing and the import of a file do not work  *(FIXED 2027-01-02)*
+
+**Affected:** `infra/nginx/nginx.conf.j2`, `compose/profiles/erp.yml`
+**Symptom:** on the address of the site, an Odoo page shows an error instead of the messages of a contact or of a delivery, a
+delivery slip is a page of the portal instead of a PDF file, and the import of a list of products fails. Nobody had reported
+it: the scenarios only signed in. Found while preparing the change to Odoo 19.
+**Cause:** nginx only gave `/web`, `/auth_oauth/` and `/longpolling/` to Odoo. Its pages also call `/mail`, `/report`,
+`/base_import`, `/bus` and others: nginx answered with the portal. `/longpolling` no longer exists since Odoo 16: the live
+messages go through `/websocket`.
+**Fix:** these addresses go to Odoo, with those of Purchase, Invoicing, Sales and Calendar, which an administrator can install.
+`/xmlrpc` and `/jsonrpc` are not in the list: programs of the platform call Odoo inside the network.
+**Tests:** `test_env_wiring.py::test_nginx_gives_odoo_all_that_its_pages_call`; S4.32.
+
+### DEF-136 — A file of more than 1 MB is refused  *(FIXED 2027-01-02)*
+
+**Affected:** `infra/nginx/nginx.conf.j2`
+**Symptom:** error 413 when somebody adds an X-ray in Orthanc Explorer, a photo or a scanned letter in OpenMRS, a file in
+OpenELIS or Odoo, as soon as it is above 1 MB. The devices that send their images to Orthanc by DICOM do not go through nginx:
+they were not affected.
+**Cause:** 1 MB is the limit of nginx when nothing is said. Only the FHIR store of OpenELIS had another one.
+**Fix:** 50 MB for OpenMRS, OpenELIS and Odoo, 2 GB for Orthanc. nginx applies the limit to its access check too, which had to
+be changed as well: the scenario showed it, not the unit test. The services of the platform keep 1 MB.
+**Tests:** `test_env_wiring.py::test_nginx_lets_the_files_of_the_applications_in`; S3.17, S4.32.
+
 ---
 
 ## Test Adaptations Applied

@@ -29,10 +29,16 @@ Covers:
   ✅ S3.14 — an exam changed or stopped in OpenMRS is no longer to be done (DEF-108)
   ✅ S3.15 — the report follows its order when the number of the patient changes (DEF-116)
   ✅ S3.16 — the report follows a patient merged in OpenMRS (DEF-123)
+  ✅ S3.17 — an X-ray of normal size enters by the address of the site (DEF-136)
 """
+import base64
+import os
 import re
+import struct
 import subprocess
 import time
+import uuid
+import zlib
 
 import httpx
 import pytest
@@ -349,6 +355,28 @@ class TestS3_DICOMImaging:
         sso.merge_in_openmrs(browser, kept, openmrs_patient)
         hub_api.post("/atomfeed/trigger")
         assert self._read(kept) == ["Nodule."]
+
+    def test_s3_17_an_image_of_normal_size_enters(self, orthanc):
+        """DEF-136: nginx refused everything above 1 MB. Orthanc Explorer sends the files in this way."""
+        def part(name: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+        side = 1400
+        noise = b"".join(b"\0" + os.urandom(side) for _ in range(side))
+        png = (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+               + part(b"IDAT", zlib.compress(noise, 1)) + part(b"IEND", b""))
+        made = orthanc.post("/tools/create-dicom", timeout=60, json={
+            "Tags": {"PatientID": f"E2E-{uuid.uuid4().hex[:8]}", "PatientName": "E2E^SIZE", "Modality": "OT"},
+            "Content": "data:image/png;base64," + base64.b64encode(png).decode()})
+        assert made.status_code == 200, f"{made.status_code}: {made.text[:200]}"
+        instance = f"/instances/{made.json()['ID']}"
+        try:
+            image = orthanc.get(f"{instance}/file", timeout=60).content
+            assert len(image) > side * side
+            sent = orthanc.post("/instances", content=image, timeout=60)
+            assert sent.status_code == 200 and sent.json()["ID"] == made.json()["ID"], sent.text[:200]
+        finally:
+            orthanc.delete(instance)
 
     @staticmethod
     def _exam(hub_api, ris_api, patient: dict, place_order) -> int:

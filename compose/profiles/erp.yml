@@ -3,7 +3,8 @@
 # Includes: PostgreSQL database, Odoo application server.
 #
 # Enable: OPENHIS_PROFILES=erp make up
-# Routes: /odoo/ → Odoo UI, /web → Odoo SPA (root-relative), /longpolling/ → WS
+# Routes: /odoo/ → Odoo UI, /web → Odoo SPA, /websocket → live messages;
+#         the others are in infra/nginx/nginx.conf.j2
 # Direct: port 8069, from the server only
 # Master password (copies and deletes the databases): ODOO_MASTER_PASS of .env
 #
@@ -20,7 +21,7 @@ x-openhis:
   nginx_routes:
     - { path: /odoo/,         upstream: "odoo:8069" }
     - { path: /web,           upstream: "odoo:8069" }
-    - { path: /longpolling/,  upstream: "odoo:8069" }
+    - { path: /websocket,     upstream: "odoo:8069" }
 
 # Docker keeps every log line for ever by default: at most 50 MB for each container.
 x-logging: &logging
