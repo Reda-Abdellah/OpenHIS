@@ -21,7 +21,7 @@ Budget temps indicatif :
 | Composant | Version minimale |
 |---|---|
 | Ubuntu (ou équivalent) | 22.04 |
-| Docker Engine | 24.x |
+| Docker Engine | 26 |
 | Plugin Docker Compose | 2.20 |
 | Python | 3.11 (+ paquet `python3.11-venv`) |
 | RAM disponible | 8 Go (voir le tableau des profils ci-dessous) |
@@ -36,7 +36,7 @@ Pour Docker, suivez la documentation officielle
 (<https://docs.docker.com/engine/install/>) et vérifiez :
 
 ```bash
-docker --version            # >= 24.x
+docker --version            # >= 26
 docker compose version      # >= 2.20
 ```
 

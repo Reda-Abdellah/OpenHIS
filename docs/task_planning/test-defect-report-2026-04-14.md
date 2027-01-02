@@ -2849,6 +2849,18 @@ order, done under a number that somebody else had first, stays in the record tha
 
 ---
 
+### DEF-130 — An AI image can read and change the files of the other analyses  *(FIXED 2027-01-02)*
+
+**Affected:** `services/ai-controller/runner.py`
+**Symptom:** the container of an analysis has the files of all of them in `/data/jobs`: the images of the running ones, and the
+results of every patient. An image with an error, or a bad intention, can write the result of somebody else.
+**Cause:** Docker gave it the whole volume `ai-jobs`.
+**Fix:** it has the folder of its own job, at the same place. This needs Docker 26 (March 2024): an older one still gives the
+whole volume, and the log of the AI controller says so at each analysis.
+**Tests:** `test_runner_limits.py`; e2e S3.12.
+
+---
+
 ## Test Adaptations Applied
 
 The following tests were **adapted** (not defects in service logic) to match the

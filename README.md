@@ -130,7 +130,7 @@ OpenHIS/
 
 | Tool | Minimum version |
 |---|---|
-| Docker Engine | 24.x |
+| Docker Engine | 26 |
 | Docker Compose plugin | 2.20 |
 | Python (for OPM CLI) | 3.11+ (`python3.11-venv` package required on Ubuntu/Debian) |
 | Available RAM | 4 GB (base only) / 8 GB (emr + lab) / 16 GB (full stack) |

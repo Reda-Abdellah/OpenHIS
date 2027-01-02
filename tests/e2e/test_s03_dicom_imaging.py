@@ -383,7 +383,7 @@ class TestS3_DICOMImaging:
 
 REAL_PIPELINE = r"""
 FROM openhis/poc-xray:latest
-CMD ["python", "-c", "import json, os, socket\ntry:\n    socket.create_connection(('orthanc', 8042), 3)\n    seen = 'calls Orthanc'\nexcept OSError:\n    seen = 'E2E finding'\njson.dump({'normal': True, 'critical': False, 'impression': 'Nothing to report.', 'findings': [{'description': seen, 'location': 'left'}]}, open(f'/data/jobs/{os.environ[\"JOB_ID\"]}/output/result.json', 'w'))"]
+CMD ["python", "-c", "import json, os, socket\ntry:\n    socket.create_connection(('orthanc', 8042), 3)\n    seen = 'calls Orthanc'\nexcept OSError:\n    seen = 'E2E finding'\nif os.listdir('/data/jobs') != [os.environ[\"JOB_ID\"]]:\n    seen = 'sees the other analyses'\njson.dump({'normal': True, 'critical': False, 'impression': 'Nothing to report.', 'findings': [{'description': seen, 'location': 'left'}]}, open(f'/data/jobs/{os.environ[\"JOB_ID\"]}/output/result.json', 'w'))"]
 """
 
 
