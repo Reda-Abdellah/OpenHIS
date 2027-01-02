@@ -1,5 +1,5 @@
 """
-Watches the services of the site (DEF-132). When one is down for five minutes, and when it is back:
+Watches the services of the site (DEF-132), and its disk. When one is down for five minutes, and when it is back:
 a row in the audit log, and a message to OPENHIS_ALERT_WEBHOOK if the site has one.
 """
 import asyncio
@@ -44,11 +44,15 @@ async def look(failed: dict[str, int], unsent: list[str]) -> None:
         failed[name] = 0 if up else failed.get(name, 0) + 1
         if up and _is_down(name):
             audit("system", "service-up", name)
-            unsent.append(f"{name} is back")
+            unsent.append("The disk of the server has room again" if name == "disk" else f"{name} is back")
         elif failed[name] >= _AFTER and not _is_down(name):
             why = f"HTTP {service['http_status']}" if "http_status" in service else "no answer"
+            what = f"{name} has been down for {_AFTER} minutes ({why})"
+            if name == "disk" and service["status"] == "degraded":
+                why = service["data"]["free"]
+                what = f"The disk of the server is almost full: {why}. The databases stop when it is"
             audit("system", "service-down", name, service.get("error", why))
-            unsent.append(f"{name} has been down for {_AFTER} minutes ({why})")
+            unsent.append(what)
     if unsent and await _send("\n".join(unsent)):
         unsent.clear()
 

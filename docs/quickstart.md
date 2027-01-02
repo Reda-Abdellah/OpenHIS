@@ -263,6 +263,10 @@ Google Chat, puis lancez `make up` :
 OPENHIS_ALERT_WEBHOOK=https://…
 ```
 
+Un message part aussi quand il reste moins de 10 % de place sur le disque : plein, il arrête les bases de données. Copiez
+ailleurs puis supprimez les anciennes sauvegardes, et lancez `docker image prune` et `docker builder prune`, qui retirent
+ce que les versions précédentes ont laissé.
+
 Si c'est le serveur entier qui s'arrête, ou son accès à Internet, aucun message ne part : faites aussi vérifier
 `<adresse du site>/health` par un autre ordinateur.
 

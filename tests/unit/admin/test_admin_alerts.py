@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+from shutil import _ntuple_diskusage as disk_usage
 
 import fakeredis
 import httpx
@@ -32,7 +33,7 @@ def test_the_dashboard_has_every_service_of_an_active_profile(client, auth_heade
     expected = {name for name, s in services.items() if s.get("restart") == "unless-stopped"
                 and not name.endswith("-db") and name not in ("docker-socket-proxy", "simulator")}
     base = names(client, auth_headers)
-    assert base == {"admin", "mpi", "integration-hub", "hl7", "keycloak", "nginx", "redis"}
+    assert base == {"admin", "mpi", "integration-hub", "hl7", "keycloak", "nginx", "redis", "disk"}
     seed(monkeypatch, profile)
     assert expected and names(client, auth_headers) - base == expected
 
@@ -87,6 +88,8 @@ def site(client, monkeypatch):
 
     site = Site()
     site.down, site.failed, site.unsent, site.sent, site.redis = {}, {}, [], [], redis
+    site.free = 50      # GB, of 100
+    monkeypatch.setattr(services.shutil, "disk_usage", lambda path: disk_usage(100e9, (100 - site.free) * 1e9, site.free * 1e9))
     with respx.mock(assert_all_called=False) as router:
         def hook(request):
             site.sent.append(json.loads(request.content)["text"])
@@ -122,6 +125,28 @@ def test_the_bus_stops(site):
     site.look(5)
     assert site.log() == [("service-down", "redis")]
     assert "redis has been down for 5 minutes (no answer)" in site.sent[0]
+
+
+def test_the_disk_is_almost_full(site, client, auth_headers):
+    """PostgreSQL and Redis stop on a full disk."""
+    site.free = 10
+    site.look(6)
+    assert site.sent == []
+    site.free = 9
+    site.look(6)
+    assert len(site.sent) == 1 and "almost full: 9 GB free of 100" in site.sent[0]
+    site.free = 30
+    site.look(2)
+    assert len(site.sent) == 2 and "room again" in site.sent[1]
+    assert site.log() == [("service-down", "disk"), ("service-up", "disk")]
+
+
+def test_a_disk_that_cannot_be_read_does_not_stop_the_rest(site, monkeypatch):
+    from routers import services
+    monkeypatch.setattr(services.shutil, "disk_usage", lambda path: 1 / 0)
+    site.down["hl7"] = 503
+    site.look(5)
+    assert sorted(site.log()) == [("service-down", "disk"), ("service-down", "hl7")]
 
 
 def test_one_message_for_all_of_them(site):

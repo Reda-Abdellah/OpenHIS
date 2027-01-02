@@ -235,7 +235,7 @@ async function renderServices(){
         <div class="section-hdr"><span class="section-title">All Services</span></div>
         <table><thead><tr><th>Service</th><th>Status</th><th>Response</th><th>HTTP</th><th>Key Metric</th><th>Link</th></tr></thead>
           <tbody>${d.services.map(s=>{
-            const metric=s.data?(s.data.total||s.data.patients||s.data.studies||s.data.records||'—'):'—';
+            const metric=s.data?(s.data.free||s.data.total||s.data.patients||s.data.studies||s.data.records||'—'):'—';
             return`<tr>
               <td style="font-weight:600"><span class="dot ${s.status}"></span>${esc(s.name)}</td>
               <td>${svcBadge(s.status)}</td>

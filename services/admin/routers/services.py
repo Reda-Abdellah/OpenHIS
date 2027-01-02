@@ -2,7 +2,7 @@
 Service health — delegates to the registry router for live checks.
 Kept for backward-compatibility; the registry router is now the source of truth.
 """
-import asyncio, datetime, os, time
+import asyncio, datetime, os, shutil, time
 import httpx
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends
@@ -12,9 +12,17 @@ from database import get_db, rows_to_list
 router = APIRouter(prefix="/api/services", tags=["services"])
 
 
+_DISK_LOW = 0.10    # part of the disk that is free: PostgreSQL and Redis stop on a full one
+
+
 async def check(name: str, url: str, path: str | None) -> dict:
     t0 = time.monotonic()
     try:
+        if url.startswith("disk:"):
+            disk = shutil.disk_usage(url.removeprefix("disk:"))
+            free = f"{disk.free / 1e9:.0f} GB free of {disk.total / 1e9:.0f}"
+            return {"name": name, "url": url, "path": path, "data": {"free": free},
+                    "status": "online" if disk.free >= disk.total * _DISK_LOW else "degraded"}
         if url.startswith("redis://"):      # the password is in REDIS_URL, not in the registry
             async with redis.from_url(os.environ.get("REDIS_URL", ""), socket_timeout=3,
                                       socket_connect_timeout=3) as bus:

@@ -74,6 +74,11 @@ BASE_SERVICES = [
         internal_url="redis://redis:6379",
         health_url="redis://redis:6379",
     ),
+    ServiceEntry(       # the volume of this service: on the same disk as those of the databases
+        name="disk", profile="base",
+        internal_url="disk:/data",
+        health_url="disk:/data",
+    ),
 ]
 
 
