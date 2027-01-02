@@ -188,6 +188,33 @@ def test_a_dump_that_fails_makes_the_backup_fail(tmp_path: Path, database: str) 
     assert "Backup finished" not in proc.stdout
 
 
+@pytest.mark.parametrize("database", sorted(_database_services()))
+def test_a_database_that_is_stopped_makes_the_backup_fail(tmp_path: Path, database: str) -> None:
+    """It used to be skipped: the patients were not in the backup, which ended like a good one (DEF-133)."""
+    docker = f"""#!/bin/sh
+echo "$*" >> "{tmp_path}/calls"
+case "$*" in *"ps -q --status running {database}") exit 0 ;; esac
+echo '1 rdb_bgsave_in_progress:0'
+"""
+    proc = _backup_with(docker, tmp_path)
+    assert proc.returncode != 0
+    assert database in proc.stderr and "--cold" in proc.stderr
+    assert not (tmp_path / "backups").exists(), "half of a backup looks like a whole one"
+
+
+def test_a_site_that_is_stopped_can_be_copied_cold(tmp_path: Path) -> None:
+    proc = _backup_with("#!/bin/sh\nexit 0\n", tmp_path, "--cold")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_odoo_is_not_skipped_when_it_cannot_be_asked(tmp_path: Path) -> None:
+    """Only a database that does not exist yet may be missing."""
+    proc = _backup_with(FAKE_DOCKER.replace("echo", """case "$*" in *"datname='odoo'"*) exit 1 ;; esac\necho""", 1),
+                        tmp_path)
+    assert proc.returncode != 0
+    assert "Backup finished" not in proc.stdout
+
+
 def test_a_site_not_started_since_its_update_can_be_backed_up(tmp_path: Path) -> None:
     """Up to version 0.7, Keycloak had no database in PostgreSQL: its volume has the accounts."""
     docker = f"""#!/bin/sh
@@ -376,6 +403,22 @@ def test_restore_dry_run_plans_one_command_per_artifact(tmp_path: Path) -> None:
     assert plan.index(" down") < plan.index(drop) < plan.index("--wait") < plan.index("orthanc.dump")
     # redis-data is restored while the stack is down, before `up -d`.
     assert plan.index("openhis_redis-data:") < plan.rindex("up -d")
+
+
+@pytest.mark.parametrize("file, name", [
+    ("db/postgres/orthanc.dump", "PostgreSQL"), ("db/openelis/clinlims.dump", "OpenELIS"),
+    ("db/openmrs/openmrs.sql", "OpenMRS"), ("db/odoo/odoo.dump", "Odoo")])
+def test_restore_says_which_database_is_not_in_the_backup(tmp_path: Path, file: str, name: str) -> None:
+    """Up to 0.8.2, a database that was stopped was left out of the backup (DEF-133)."""
+    backup_dir = _make_fixture_backup(tmp_path)
+    args = ("--dry-run", "--all-profiles", str(backup_dir))
+    assert "no copy of" not in _run_script(RESTORE_SH, *args).stderr
+    (backup_dir / file).unlink()
+    sums = backup_dir / "SHA256SUMS"
+    sums.write_text("".join(x for x in sums.read_text().splitlines(True) if file not in x))
+    proc = _run_script(RESTORE_SH, *args)
+    assert proc.returncode == 0, proc.stderr
+    assert f"no copy of {name}" in proc.stderr
 
 
 def test_restore_refuses_on_bad_sha256(tmp_path: Path) -> None:

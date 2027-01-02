@@ -24,6 +24,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-128: a patient whose name has a letter that French does not have (`José Íñiguez`, `Nguyễn`, any name in Arabic), or a digit, never reached OpenELIS, and neither did the orders. The patients refused during the last week go by themselves after the upgrade; for the older ones, call `POST /integration-hub/api/atomfeed/trigger` once
 - DEF-129: after the merge of two patients in OpenMRS, the patient portal only showed the laboratory results of the record that was kept, without saying so. The imaging exams done under a previous number of the patient were missing too, and the laboratory reports beyond the 200 newest. The hub now also finds the merges that no hospital number tells
 - DEF-132: the dashboard only had four services, and said that all was well with OpenMRS, OpenELIS, Odoo or the imaging stopped. It has all of them, and checks them each minute
+- DEF-133: when a database was stopped, `make backup` left it out and ended without an error. It now refuses, and `make restore` says what a backup does not have. **Look at the backups you keep:** `db/` must have a file in `openmrs`, `openelis`, `odoo` and `postgres`, according to your profiles
 - When the software that receives the laboratory results is off, the HL7 gateway says so once an hour in its log, and no longer every 15 seconds
 
 ---

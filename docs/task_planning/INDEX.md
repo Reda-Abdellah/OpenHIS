@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-132).
+> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-133).
 
 ---
 
@@ -213,6 +213,7 @@
 | DEF-130 | An AI image can read and change the files of the other analyses | `FIXED 2027-01-02` | `security/ai-own-files` |
 | DEF-131 | The logs have the names and the numbers of the patients | `FIXED 2027-01-02` | `security/logs-without-patients` |
 | DEF-132 | The dashboard says that all is well when OpenMRS, OpenELIS, Odoo or the imaging is down, and nobody is told | `FIXED 2027-01-02` | `fix/dashboard-every-service` |
+| DEF-133 | A backup without one of the databases ends like a good one | `FIXED 2027-01-02` | `fix/backup-without-a-database` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

@@ -135,9 +135,9 @@ run_to() {  # run_to <outfile> <cmd...>   — cmd's stdout goes to <outfile>
 
 service_running() {
     if (( DRY_RUN )); then
-        return 0  # plan the full backup; real runs skip stopped services
+        return 0  # plan the full backup
     fi
-    [[ -n "$("${COMPOSE[@]}" ps -q --status running "$1" 2>/dev/null)" ]]
+    [[ -n "$("${COMPOSE[@]}" ps -q --status running "$1")" ]]
 }
 
 # ── Building blocks ───────────────────────────────────────────────────────────
@@ -169,10 +169,6 @@ keycloak_uses_its_file() {  # a site of version 0.7, not started since its updat
 
 backup_postgres_core() {
     note "volume pg-data covered by logical pg_dump below (use --cold for a raw tar)"
-    if ! service_running postgres; then
-        warn "postgres is not running — skipping shared-postgres dumps"
-        return 0
-    fi
     local db
     for db in "${CORE_PG_DATABASES[@]}"; do
         if [[ "$db" == keycloak ]] && keycloak_uses_its_file; then
@@ -190,10 +186,6 @@ backup_postgres_core() {
 
 backup_openelis_db() {
     note "volume openelis-pg covered by logical pg_dump below (use --cold for a raw tar)"
-    if ! service_running openelis-db; then
-        warn "openelis-db is not running — skipping clinlims dump"
-        return 0
-    fi
     # shellcheck disable=SC2016  # $POSTGRES_USER (=postgres) expands in-container
     run_to "${OUT_ABS}/db/openelis/clinlims.dump" \
         "${COMPOSE[@]}" exec -T openelis-db sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" clinlims'
@@ -201,10 +193,6 @@ backup_openelis_db() {
 
 backup_odoo_db() {
     note "volume odoo-pg covered by logical pg_dump below (use --cold for a raw tar)"
-    if ! service_running odoo-db; then
-        warn "odoo-db is not running — skipping odoo dump"
-        return 0
-    fi
     local odoo_db="${ODOO_DB:-}"
     if [[ -z "$odoo_db" && -f .env ]]; then
         odoo_db="$(grep -s '^ODOO_DB=' .env | cut -d'=' -f2- || true)"
@@ -216,7 +204,7 @@ backup_odoo_db() {
         run "${check[@]}"
     else
         local exists
-        exists="$("${check[@]}" 2>/dev/null || true)"
+        exists="$("${check[@]}")"
         if [[ "$exists" != *1* ]]; then
             warn "odoo database '${odoo_db}' does not exist yet (it is created lazily" \
                  "via the Odoo UI / odoo-init) — skipping dump"
@@ -229,10 +217,6 @@ backup_odoo_db() {
 
 backup_openmrs_db() {
     note "volume openmrs-mysql covered by logical mysqldump below (use --cold for a raw tar)"
-    if ! service_running openmrs-db; then
-        warn "openmrs-db is not running — skipping openmrs dump"
-        return 0
-    fi
     # shellcheck disable=SC2016  # $MYSQL_ROOT_PASSWORD expands inside the container
     run_to "${OUT_ABS}/db/openmrs/openmrs.sql" \
         "${COMPOSE[@]}" exec -T openmrs-db sh -c \
@@ -319,6 +303,24 @@ write_manifest() {
         printf '\n  ]\n}\n'
     } > "${OUT_ABS}/manifest.json"
 }
+
+# ── Every database must run: a backup without one of them looks like any other, until
+#    the day it is needed (DEF-133) ───────────────────────────────────────────
+if (( ! COLD )); then
+    _databases=(postgres)
+    ! profile_active laboratory || _databases+=(openelis-db)
+    ! profile_active erp || _databases+=(odoo-db)
+    ! profile_active emr || _databases+=(openmrs-db)
+    _stopped=()
+    for _db in "${_databases[@]}"; do
+        service_running "$_db" || _stopped+=("$_db")
+    done
+    if (( ${#_stopped[@]} )); then
+        echo "ERROR: not running: ${_stopped[*]}. Nothing was copied. Start the stack (make up), or copy" >&2
+        echo "       everything while it is stopped: make backup ARGS=--cold" >&2
+        exit 1
+    fi
+fi
 
 # ── Plan ──────────────────────────────────────────────────────────────────────
 echo "OpenHIS backup → ${OUT_ABS}  (mode: ${MODE}, profiles: ${PROFILES})"

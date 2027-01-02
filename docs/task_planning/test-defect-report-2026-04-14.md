@@ -2889,6 +2889,21 @@ audit log has a row (`service-down`, `service-up`), and the address in `OPENHIS_
 shown as down.
 **Tests:** `test_admin_alerts.py`; e2e S5.17.
 
+### DEF-133 — A backup without one of the databases ends like a good one  *(FIXED 2027-01-02)*
+
+**Affected:** `scripts/backup.sh`, `scripts/restore.sh`
+**Symptom:** when a database is stopped, or keeps restarting, `make backup` leaves it out. It says so in the middle of its
+messages, then ends with "Backup finished" and no error: a job that runs each night, or somebody who follows the upgrade guide,
+believes that the patients are copied. Seen on a site with everything stopped: none of the databases was in the backup.
+**Cause:** a stopped database was skipped with a warning. That of Odoo was also taken for one that does not exist yet when it
+could not be asked.
+**Fix:** the backup checks the databases of the active profiles first, and stops with an error before it copies anything.
+`--cold` copies a stack that is stopped. `make restore` names each database that the backup does not have: those made by an
+older version can lack one.
+**To know:** look at the backups made until now: `db/` must have a file for each application, `openmrs`, `openelis`, `odoo`
+and `postgres`, according to the profiles of the site.
+**Tests:** `test_backup_scripts.py`.
+
 ---
 
 ## Test Adaptations Applied
