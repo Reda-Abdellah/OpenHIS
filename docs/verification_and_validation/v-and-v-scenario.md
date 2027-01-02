@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.33 · **Last updated:** 2027-01-02
+**Version:** 2.34 · **Last updated:** 2027-01-02
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -54,7 +54,7 @@ make health
 | `http://localhost/keycloak/realms/openhis/.well-known/openid-configuration` | 200 + issuer/token_endpoint | `S4.6` |
 | `http://localhost/admin/api/health` | `{"status":"ok"}` | `S5.2` |
 | `http://localhost/mpi/api/health` | `{"status":"ok"}` | implicit via `S1.*` |
-| `http://localhost/integration-hub/api/health` | `{"status":"ok"}` when upstreams are up (DEF-001 fixed in code 2026-06-12 — pending live confirmation; `degraded` now means a real upstream outage) | `S2.1` |
+| `http://localhost/integration-hub/api/health` | `{"status":"ok"}` when the other systems answer; `degraded` when one does not | `S2.1` |
 | `http://localhost/hl7/api/health` | `{"status":"ok"}` | implicit via `S7.*` |
 | `http://localhost/ris/api/health` | `{"status":"ok"}` | implicit via `S3.*` |
 | `http://localhost/ai-controller/api/health` | `{"status":"ok"}` | `S3.2` |
@@ -115,7 +115,7 @@ Address:    12 Rue de Rivoli, Lyon, 69001
 | S1.4 | `GET /mpi/api/patients/{id}?include=xref,audit` | xref visible in detail or via `/crossref?master_id=` | Empty |
 | S1.5 | `GET /mpi/api/audit` | Row `action="created"` for the master id | No row |
 | S1.6 | **OpenELIS FHIR** `GET /OpenELIS-Global/fhir/R4/Patient?identifier=…` | Bundle ≥ 1 entry | Empty bundle (DEF-006 resolved 2026-04-19 — redirect loop gone) |
-| S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002 + DEF-010 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
+| S1.7 | **Admin** `GET /admin/api/audit` | Row `action="patient.synced"` | No row (DEF-002, DEF-010) |
 | S1.8 | Create a patient in OpenMRS, wait for the hub, then `GET /mpi/fhir/Patient?identifier=<MRN>` | One record, linked to the OpenMRS id | No record (DEF-055) |
 | S1.9 | Create a patient in OpenMRS, wait for the hub, read its audit | Row `omrs→odoo` with `status=ok`; self-skips without the `erp` profile | `failed` or `retry_scheduled` (DEF-065) |
 | S1.10 | Create a patient without a sex in the MPI, wait for the hub, read its audit, then `GET /OpenELIS-Global/fhir/Patient?family=…` | Row `mpi→oe` with `status=ok`; one patient, `gender=unknown`, with the same birth date | `failed` (DEF-069) |
@@ -305,7 +305,7 @@ and admissions reach OpenMRS.
 | S7.4 | `GET /hl7/api/messages/stats` | `total ≥ 2`, `outbound ≥ 2`, by-type includes ADT^A04 + ORU^R01 | Wrong counts |
 | S7.5 | `GET /hl7/` | 200 + SPA title | SPA broken |
 | S7.6 | TCP connect to `localhost:2575`; send a minimal MLLP frame | Socket accepts **only when `.env` sets `OPENHIS_MLLP_PORT=2575`** — on a default stack the port is closed (T-08) and the test self-skips | Socket accepts on a default stack |
-| S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
+| S7.7 | `GET /hl7/api/messages/{id}` exposes `patient_id` + `patient_name` from the PID segment we sent | Both non-empty | Empty (DEF-008) |
 | S7.8 | No token → `GET /hl7/api/messages` | 401 (DEF-020) | 200 (fail-open — **critical**) |
 | S7.9 | `POST /hl7/api/messages/inbound` with an ORU^R01 for an OpenMRS patient (haemoglobin and creatinine in LOINC, glucose in a local code, one comment). In PID-3, the visit number comes first, and is the hospital number of another patient, then `POST /integration-hub/api/atomfeed/trigger` | `GET /openmrs/ws/fhir2/R4/Observation?patient=` returns 7.9 g/dL `final` and 71 umol/L `preliminary`; the hub audit shows the local code as `failed` (DEF-044). The other patient has nothing (DEF-117). The ACK says that the comment is not in OpenMRS (DEF-119) | A value is missing, changed or duplicated |
 | S7.10 | `POST /hl7/api/messages/inbound` with, for a patient unknown to OpenMRS: ADT^A04, ADT^A01 with the name and the birth date of somebody else, ADT^A01 twice, ADT^A08 with a new name and a new birth date at once, ADT^A08 (new family name, empty sex), ADT^A08 (new birth date), ADT^A03 twice | The second message and the first A08 are refused (`AR`, DEF-117). Read back from OpenMRS after the others: the patient exists; one open visit; the new name and birth date, the same sex; the visit is closed. The others are `AA`, except the last A03: `AR`, no visit is open (DEF-050) | `AE`, or an `AA` that OpenMRS does not reflect |
@@ -324,10 +324,10 @@ trends, an on-demand refresh endpoint, and CSV export.
 |---|---|---|---|
 | S8.1 | `GET /analytics/` | SPA loads | — |
 | S8.2 | `GET /analytics/api/health` | `status=ok` | — |
-| S8.3 | `GET /analytics/api/metrics/summary` | KPI object with `patients` / `lab` / `imaging` | Non-200 (DEF-007 fixed in code 2026-06-12 — pending live `make e2e` confirmation; xfail marker removed) |
-| S8.4 | `GET /analytics/api/metrics/trends` | Time-series list/dict | Non-200 (DEF-007 fixed in code — see S8.3) |
-| S8.5 | `POST /analytics/api/metrics/refresh` | 200 / 202 | Non-200 (DEF-007 fixed in code — see S8.3) |
-| S8.6 | `GET /analytics/api/export/patients` | 200 + `Content-Type: text/csv` | Non-200 (DEF-007 fixed in code — see S8.3) |
+| S8.3 | `GET /analytics/api/metrics/summary` | KPI object with `patients` / `lab` / `imaging` | Non-200 (DEF-007) |
+| S8.4 | `GET /analytics/api/metrics/trends` | Time-series list/dict | Non-200 (DEF-007) |
+| S8.5 | `POST /analytics/api/metrics/refresh` | 200 / 202 | Non-200 (DEF-007) |
+| S8.6 | `GET /analytics/api/export/patients` | 200 + `Content-Type: text/csv` | Non-200 (DEF-007) |
 | S8.7 | `POST /analytics/api/metrics/refresh`, then read the summary once a new snapshot is stored (DEF-049) | No metric is `null` | A `null` metric: the collector could not read its source (see the WARNING in its log) |
 
 ---
@@ -370,7 +370,7 @@ profiles)
 After each run, `pytest tests/e2e --e2e -v` emits a line like:
 
 ```
-==== 38 passed, 3 skipped, 9 xfailed, 1 xpassed in 12.79s ====
+==== 145 passed, 2 skipped in 189.20s ====
 ```
 
 Read it as:
@@ -378,30 +378,10 @@ Read it as:
 | Signal | Meaning | Action |
 |---|---|---|
 | PASSED | End-to-end behaviour verified | — |
-| XFAILED | Known defect (see table below) | Track the defect |
+| XFAILED | Known defect, with its `DEF-NNN` | Track the defect. There is none today |
 | XPASSED | A known defect started passing! | Remove the `xfail` marker — you fixed it |
 | FAILED | **Regression** — something broke that used to work | Bisect + fix |
 | SKIPPED | Prerequisite missing (e.g. docker for S6) | Restore the prerequisite or accept the gap |
-
----
-
-## Known expected failures (as of 2026-06-12)
-
-Tied to [`docs/task_planning/test-defect-report-2026-04-14.md`](../task_planning/test-defect-report-2026-04-14.md).
-
-| Defect | Test(s) xfailed | Status |
-|---|---|---|
-| ~~**DEF-001** — `health_check()` requires Keycloak token~~ | — (was: S5.1 sees only base services, hub reports degraded) | **Fixed in code 2026-06-12** — hub adapters probe upstream liveness unauthenticated; pending live `make e2e` confirmation |
-| ~~**DEF-002** — admin mutations not audited~~ | — (was `S1.7`; xfail marker removed) | **Fixed in code 2026-06-12** — admin routers audit every mutation (T-03); pending live `make e2e` confirmation |
-| ~~**DEF-006** — OpenELIS redirect loop~~ | ~~`S1.6`, `S2.5`, `S2.6`~~ | **Resolved 2026-04-19** — Tomcat `proxyName`/`proxyProto` set; xfail markers already removed from the e2e suite |
-| ~~**DEF-007** — analytics service rejects every feature call (`KEYCLOAK_URL missing`)~~ | — (was `S8.3`–`S8.6`; xfail markers removed) | **Fixed in code 2026-06-12** — `KEYCLOAK_URL` wired into the analytics container + startup env guard; pending live `make e2e` confirmation (recreate the analytics container first) |
-| ~~**DEF-008** — HL7 outbound not persisting PID fields~~ | — (was `S7.7`; xfail marker removed) | **Fixed in code 2026-06-12** — outbound store paths use the shared PID parser; pending live `make e2e` confirmation |
-| **DEF-010** — MPI patients not visible to OpenELIS | `S1.6` (still xfailed) | **Partially fixed in code 2026-06-12** — MPI REST routes now publish `patient.synced` (covers S1.7); the hub-side `patient.synced` → OpenELIS upsert consumer is still missing, so S1.6 stays xfail. Pending live `make e2e` confirmation for the publish path |
-
-The fixed-in-code rows above have had their `xfail` markers removed, so a
-still-broken live stack now surfaces as **FAILED**, not xfail. When the
-next `make e2e` run against a live stack is green, flip "pending live
-confirmation" to "verified" here and in the defect report.
 
 ---
 

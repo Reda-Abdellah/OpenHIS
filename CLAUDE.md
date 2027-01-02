@@ -188,9 +188,7 @@ service and silently breaking another.
 
 - Clinical decision support is **out of scope** for this repository —
   it is an external module territory (platform boundary test above).
-- Known open defects (currently DEF-011: OpenMRS machine-token access
-  under SSO; DEF-012: OpenELIS FHIR façade needs a backing FHIR store)
-  live in the registry — check the board before debugging those areas.
+- Open defects are in the registry — check the board before debugging an area.
 
 ## References
 

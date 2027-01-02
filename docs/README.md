@@ -6,6 +6,7 @@ Table of contents for everything under `docs/`. Directory names use
 ## Start here
 
 - [quickstart.md](quickstart.md) — from a bare 8 GB VPS to a running hospital stack in ~30 minutes (in French).
+- [upgrading-to-0.8.md](upgrading-to-0.8.md) — from an older version to the latest one; [upgrading-to-0.7.md](upgrading-to-0.7.md) for the sites before 0.7.
 - [explaining_the_project/concepts.md](explaining_the_project/concepts.md) — what OpenHIS **is**, what it is **not**, and the three governing principles; read this before writing any code.
 - [explaining_the_project/architecture.md](explaining_the_project/architecture.md) — the platform deep-dive: services, event bus, FHIR spine, auth flow.
 
@@ -43,8 +44,8 @@ Table of contents for everything under `docs/`. Directory names use
 
 - [ROADMAP.md](ROADMAP.md) — where the project is going and how it differentiates (in French).
 - [task_planning/REMEDIATION_PLAN.md](task_planning/REMEDIATION_PLAN.md) — the audit remediation plan, one PR-sized task at a time.
-- [task_planning/4_TODO_list.md](task_planning/4_TODO_list.md) — the objective-by-objective TODO list.
-- [task_planning/test-defect-report-2026-04-14.md](task_planning/test-defect-report-2026-04-14.md) — live defect report backing the `xfail` markers in `tests/e2e/`.
+- [task_planning/4_TODO_list.md](task_planning/4_TODO_list.md) — what is left of the product backlog.
+- [task_planning/test-defect-report-2026-04-14.md](task_planning/test-defect-report-2026-04-14.md) — every defect, with its cause and its correction.
 - [task_planning/archive/](task_planning/archive/) — superseded point-in-time plans, kept for historical context.
 
 ## Reviews
