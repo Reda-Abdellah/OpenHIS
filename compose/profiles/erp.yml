@@ -1,25 +1,25 @@
 # ── ERP Profile ───────────────────────────────────────────────────────────────
-# Odoo 17 Community — Pharmacy / Business Management (ERP)
+# Odoo 19 Community — Pharmacy / Business Management (ERP)
 # Includes: PostgreSQL database, Odoo application server.
 #
 # Enable: OPENHIS_PROFILES=erp make up
-# Routes: /odoo/ → Odoo UI, /web → Odoo SPA, /websocket → live messages;
+# Routes: /odoo and /web → Odoo, /websocket → live messages;
 #         the others are in infra/nginx/nginx.conf.j2
 # Direct: port 8069, from the server only
 # Master password (copies and deletes the databases): ODOO_MASTER_PASS of .env
 #
 # odoo-init creates the database "odoo", the Keycloak sign-in and Inventory.
-# Who enters, with which rights: _openhis_groups in infra/odoo/auth_oauth_res_users.py.
+# Who enters, with which rights: infra/odoo/addons/openhis_auth/models.py.
 # ─────────────────────────────────────────────────────────────────────────────
 x-openhis:
   profile: erp
-  display_name: "ERP / Pharmacy (Odoo 17)"
+  display_name: "ERP / Pharmacy (Odoo 19)"
   requires: [base]
   integrates_with: [emr]
   health:       # the dashboard and the alerts ask each service here
-    - { name: odoo, url: "http://odoo:8069/web/health?db_server_status=true", page: /odoo/ }
+    - { name: odoo, url: "http://odoo:8069/web/health?db_server_status=true", page: /odoo }
   nginx_routes:
-    - { path: /odoo/,         upstream: "odoo:8069" }
+    - { path: /odoo,          upstream: "odoo:8069" }
     - { path: /web,           upstream: "odoo:8069" }
     - { path: /websocket,     upstream: "odoo:8069" }
 
@@ -62,7 +62,7 @@ services:
       start_period: 20s
 
   odoo:
-    image: odoo:17.0
+    image: odoo:19.0    # another version: scripts/upgrade-odoo.sh converts the database
     depends_on:
       odoo-db:
         condition: service_healthy
@@ -76,13 +76,13 @@ services:
       # this env var is authoritative.
       PASSWORD: ${ODOO_DB_PASSWORD:-odoo}
       ODOO_MASTER_PASS: ${ODOO_MASTER_PASS:?set it in .env}
+      ODOO_DB: ${ODOO_DB:-odoo}
     command: ["bash", "/openhis/start.sh"]
     volumes:
       - odoo-data:/var/lib/odoo
       - ../infra/odoo/odoo.conf:/etc/odoo/odoo.conf:ro
       - ../infra/odoo/start.sh:/openhis/start.sh:ro
-      - ../infra/odoo/auth_oauth_res_users.py:/usr/lib/python3/dist-packages/odoo/addons/auth_oauth/models/res_users.py:ro
-      - ../infra/odoo/auth_oauth_main.py:/usr/lib/python3/dist-packages/odoo/addons/auth_oauth/controllers/main.py:ro
+      - ../infra/odoo/addons:/mnt/extra-addons:ro
     ports:
       # Plain HTTP, and Docker opens a port whatever the firewall says: this computer only.
       - "127.0.0.1:8069:8069"

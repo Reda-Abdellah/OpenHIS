@@ -100,18 +100,21 @@ def test_odoo_is_created_without_its_demonstration_data(setup_oidc, monkeypatch)
 def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
     """auth_oauth lets anyone create an account on /web/signup, without Keycloak (DEF-066).
     A site created before DEF-104 has the demonstration accounts, with public passwords."""
-    modules, params, users = set(), {}, {2: True, 6: True, 7: True}
+    modules, known, params, users = set(), {"stock"}, {}, {2: True, 6: True, 7: True}
     names = {"user_admin": 2, "user_demo": 6, "demo_user0": 7}
 
     def execute_kw(db, uid, password, model, method, args, kwargs):
         if model == "ir.module.module":
+            if method == "update_list":     # a converted database does not know our module yet
+                known.add("openhis_auth")
+                return [0, 1]
             if method == "button_immediate_install":
                 modules.update(args[0])
-                if args[0] == ["auth_oauth"]:
+                if args[0] == ["openhis_auth"]:
                     params["auth_signup.invitation_scope"] = "b2c"
                 return True
             name = args[0][0][2]
-            return [] if len(args[0]) == 2 and name not in modules else [name]
+            return [] if name not in (modules if len(args[0]) == 2 else known) else [name]
         if model == "ir.config_parameter" and method == "search":
             return [args[0][0][2]] if args[0][0][2] in params else []
         if model == "ir.config_parameter":
@@ -128,7 +131,7 @@ def test_odoo_has_the_inventory_and_no_public_sign_up(setup_oidc, monkeypatch):
     monkeypatch.setattr(setup_oidc.xmlrpc.client, "ServerProxy", lambda url: odoo)
     monkeypatch.setattr(setup_oidc, "wait_for_odoo", lambda: True)
     setup_oidc.main()
-    assert modules == {"auth_oauth", "stock"}
+    assert modules == {"openhis_auth", "stock"}
     assert params["auth_signup.invitation_scope"] == "b2b"
     assert users == {2: True, 6: False, 7: False}
 

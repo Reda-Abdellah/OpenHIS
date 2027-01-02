@@ -332,10 +332,11 @@ class TestS4_OdooAccess:
 
     def _groups(self, browser: httpx.Client) -> set[str]:
         """What the signed-in user is in Odoo; empty when nobody is signed in."""
+        me = self._call(browser, "session/get_session_info").get("result", {}).get("uid")
         return {group for group in ("base.group_user", "base.group_system", "stock.group_stock_user",
                                     "stock.group_stock_manager")
-                if self._call(browser, "dataset/call_kw", model="res.users", method="has_group",
-                              args=[group], kwargs={}).get("result")}
+                if me and self._call(browser, "dataset/call_kw", model="res.users", method="has_group",
+                                     args=[[me], group], kwargs={})["result"]}
 
     @pytest.mark.parametrize("roles,expected", [
         (["admin"], {"base.group_user", "base.group_system", "stock.group_stock_user",
@@ -574,20 +575,23 @@ def test_s4_25_a_patient_account_reads_no_staff_data(patient_token, admin_token,
     assert (status(patient_token), status(admin_token)) == (403, 200)
 
 
-@pytest.mark.parametrize("prefix", ["", "/odoo"])
-def test_s4_27_nobody_copies_or_deletes_the_database_of_odoo(prefix):
+def test_s4_27_nobody_copies_or_deletes_the_database_of_odoo():
     needs_route("/web/login")
-    for path in ("web/database/manager", "web/database/backup", "web//database/selector", "xmlrpc/2/db"):
-        r = httpx.post(f"{PORTAL}{prefix}/{path}", data={"master_pwd": "admin", "name": "odoo"},
+    for path in ("web/database/manager", "web/database/backup", "web//database/selector", "xmlrpc/2/db", "jsonrpc"):
+        r = httpx.post(f"{PORTAL}/{path}", data={"master_pwd": "admin", "name": "odoo"},
                        timeout=60, follow_redirects=True)
         assert r.status_code in (404, 405), path
 
 
 def test_s4_27_the_public_master_password_of_odoo_opens_nothing():
+    """Its port answers to the server itself only."""
     needs_route("/web/login")
-    r = httpx.post(f"{PORTAL}/odoo/jsonrpc", timeout=60, json={
-        "jsonrpc": "2.0", "method": "call",
-        "params": {"service": "db", "method": "dump", "args": ["admin", "odoo", "dump"]}})
+    try:
+        r = httpx.post("http://127.0.0.1:8069/jsonrpc", timeout=60, json={
+            "jsonrpc": "2.0", "method": "call",
+            "params": {"service": "db", "method": "dump", "args": ["admin", "odoo", "dump"]}})
+    except httpx.ConnectError:
+        pytest.skip("the port of Odoo is not open on this computer")
     assert "result" not in r.json()
     assert r.json()["error"]["data"]["name"] == "odoo.exceptions.AccessDenied"
 
@@ -595,10 +599,9 @@ def test_s4_27_the_public_master_password_of_odoo_opens_nothing():
 @pytest.mark.parametrize("name", ["demo", "portal", "admin"])
 def test_s4_28_no_account_of_odoo_has_a_public_password(name):
     needs_route("/web/login")
-    r = httpx.post(f"{PORTAL}/odoo/jsonrpc", timeout=60, json={
-        "jsonrpc": "2.0", "method": "call",
-        "params": {"service": "common", "method": "login", "args": ["odoo", name, name]}})
-    assert r.json()["result"] is False
+    r = httpx.post(f"{PORTAL}/web/session/authenticate", timeout=60, json={
+        "jsonrpc": "2.0", "method": "call", "params": {"db": "odoo", "login": name, "password": name}})
+    assert r.json()["error"]["data"]["name"] == "odoo.exceptions.AccessDenied"
 
 
 # ── Control of the server ────────────────────────────────────────────────────

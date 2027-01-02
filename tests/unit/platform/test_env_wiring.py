@@ -235,7 +235,7 @@ def _nginx_location(conf: str, address: str) -> str:
 
 @pytest.mark.parametrize("address", [
     "/web/login", "/auth_oauth/signin", "/websocket", "/mail/thread/messages", "/base_import/set_file",
-    "/report/pdf/stock.report_deliveryslip/1", "/bus/websocket_worker_bundle", "/my", "/logo.png"])
+    "/report/pdf/stock.report_deliveryslip/1", "/odoo", "/odoo/action-1", "/bus/websocket_worker_bundle", "/my", "/logo.png"])
 def test_nginx_gives_odoo_all_that_its_pages_call(tmp_path, address):
     """DEF-135: for the history of a contact or a delivery slip, Odoo got the page of the portal."""
     import nginx_gen
@@ -379,8 +379,10 @@ def test_the_master_password_of_odoo_comes_from_env(tmp_path):
     entrypoint.chmod(0o755)
     script = ((REPO_ROOT / "infra/odoo/start.sh").read_text().replace("/etc/odoo/odoo.conf", str(config))
               .replace("/entrypoint.sh", str(entrypoint)).replace("/tmp/odoo.conf", f"{tmp_path}/odoo.conf"))
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True,
-                         env={**os.environ, "ODOO_MASTER_PASS": "a%b$c#d"}).stdout.splitlines()
+    (tmp_path / "psql").write_text('#!/bin/bash\n')     # no database yet
+    (tmp_path / "psql").chmod(0o755)
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True, env={
+        **os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "ODOO_MASTER_PASS": "a%b$c#d"}).stdout.splitlines()
     assert out[0] == "odoo" and "proxy_mode = True" in out
     assert out[-2:] == ["admin_passwd = a%b$c#d", "600"]
 
@@ -388,6 +390,26 @@ def test_the_master_password_of_odoo_comes_from_env(tmp_path):
     assert odoo["command"] == ["bash", "/openhis/start.sh"]
     assert (odoo["environment"]["ODOO_MASTER_PASS"] == init["environment"]["ODOO_MASTER_PASS"]
             == "${ODOO_MASTER_PASS:?set it in .env}")
+
+
+@pytest.mark.parametrize("database, starts", [("17", False), ("18", False), ("19", True), ("", True)])
+def test_odoo_does_not_open_the_database_of_another_version(tmp_path, database, starts):
+    """It would only say "Internal Server Error": the log must say what to do."""
+    (tmp_path / "psql").write_text('#!/bin/bash\ncase "$*" in *pg_database*) echo 1 ;; *) echo "$DATABASE" ;; esac\n')
+    (tmp_path / "sleep").write_text("#!/bin/bash\n")
+    (tmp_path / "entrypoint.sh").write_text("#!/bin/bash\necho started\n")
+    for program in ("psql", "sleep", "entrypoint.sh"):
+        (tmp_path / program).chmod(0o755)
+    script = ((REPO_ROOT / "infra/odoo/start.sh").read_text()
+              .replace("/etc/odoo/odoo.conf", str(REPO_ROOT / "infra/odoo/odoo.conf"))
+              .replace("/entrypoint.sh", f"{tmp_path}/entrypoint.sh").replace("/tmp/odoo.conf", f"{tmp_path}/odoo.conf"))
+    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={
+        **os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "DATABASE": database, "ODOO_VERSION": "19.0"})
+    assert (done.returncode == 0, "started" in done.stdout) == (starts, starts)
+    assert starts or "make upgrade-odoo" in done.stderr
+    image = _profile_service("erp", "odoo")["image"]
+    target = re.search(r"^TARGET=(\d+)$", (REPO_ROOT / "scripts/upgrade-odoo.sh").read_text(), re.M)[1]
+    assert image == f"odoo:{target}.0"
 
 
 def test_only_nginx_is_open_to_other_computers():

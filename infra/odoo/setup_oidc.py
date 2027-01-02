@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-setup_oidc.py — Bootstrap Odoo 17 for OpenHIS: create DB + configure Keycloak SSO.
+setup_oidc.py — Bootstrap Odoo for OpenHIS: create DB + configure Keycloak SSO.
 
 Fully automated — no manual steps required. Safe to re-run.
 
@@ -8,7 +8,7 @@ Steps:
   1. Wait for Odoo HTTP to be reachable
   2. Create the database if it does not exist (via /web/database/create)
   3. Wait for the database to appear in db.list()
-  4. Install the auth_oauth and stock (Inventory) modules
+  4. Install the openhis_auth (sign-in) and stock (Inventory) modules
   5. Set web.base.url = OPENHIS_PUBLIC_URL, close the public sign-up and the demonstration accounts
   6. Upsert the Keycloak OAuth provider record
 
@@ -41,7 +41,7 @@ ODOO_LANG     = os.environ.get("ODOO_LANG",               "en_US")
 KC_URL        = os.environ.get("KEYCLOAK_URL",            "http://keycloak:8080")
 KC_REALM      = os.environ.get("KEYCLOAK_REALM",          "openhis")
 CLIENT_ID     = os.environ.get("ODOO_OIDC_CLIENT_ID",    "odoo-oidc")
-# NOTE: unused below — Odoo 17 auth.oauth.provider has no client_secret field
+# NOTE: unused below — Odoo's auth.oauth.provider has no client_secret field
 # (implicit/code flow validated at the userinfo endpoint). Kept for clarity;
 # no literal fallback: the value comes from compose (${ODOO_OIDC_SECRET}).
 CLIENT_SEC    = os.environ.get("ODOO_OIDC_CLIENT_SECRET", "")
@@ -184,7 +184,8 @@ def main():
 
     # ── Step 5a: install the modules ───────────────────────────────────────
     log("\n[4/5] Installing modules...")
-    for module in ("auth_oauth", "stock"):  # stock: what the pharmacist role opens
+    call("ir.module.module", "update_list")     # a database of before does not know openhis_auth
+    for module in ("openhis_auth", "stock"):  # stock: what the pharmacist role opens
         installed = call("ir.module.module", "search",
                          [["name", "=", module], ["state", "=", "installed"]])
         if not installed:
@@ -211,6 +212,9 @@ def main():
     # By default anyone can create an account on /web/signup, without Keycloak.
     set_param("auth_signup.invitation_scope", "b2b")
 
+    # Ask Keycloak with the token in a header, and not in the address, which ends in logs.
+    set_param("auth_oauth.authorization_header", "True")
+
     # Demonstration accounts, with public passwords: sites created before DEF-104 have them.
     demo = call("ir.model.data", "search_read",
                 [["module", "=", "base"], ["model", "=", "res.users"],
@@ -221,7 +225,7 @@ def main():
 
     # ── Step 5c: upsert Keycloak OAuth provider ────────────────────────────
     log("\n[5/5] Configuring Keycloak OAuth provider...")
-    # Odoo 17 auth.oauth.provider does not have client_secret — it uses
+    # auth.oauth.provider does not have client_secret — it uses
     # the implicit flow (response_type=token); Keycloak validates the
     # access_token at validation_endpoint (userinfo). No secret needed.
     provider_vals = {
@@ -233,8 +237,8 @@ def main():
         "scope":               "openid profile email",
         "body":                "Login with Keycloak",  # required button label
         # NOTE: response_type and token_endpoint are NOT standard Odoo fields.
-        # auth_oauth_main.py hardcodes response_type='code' and derives the
-        # token endpoint from validation_endpoint (/userinfo → /token).
+        # addons/openhis_auth asks for a code and derives the token endpoint
+        # from validation_endpoint (/userinfo → /token).
     }
 
     existing = call("auth.oauth.provider", "search",
@@ -249,8 +253,8 @@ def main():
     log("")
     log("=" * 60)
     log("Done — Odoo is fully bootstrapped.")
-    log(f"  {PUBLIC_URL}/odoo/web/login → 'Keycloak (OpenHIS)' button")
-    log("  The first sign-in creates the Odoo user. Keycloak roles decide (auth_oauth_res_users.py):")
+    log(f"  {PUBLIC_URL}/odoo → 'Keycloak (OpenHIS)' button")
+    log("  The first sign-in creates the Odoo user. Keycloak roles decide (addons/openhis_auth):")
     log("  admin → rights of Odoo's own administrator, pharmacist → Inventory user, others → no access")
     log("=" * 60)
 
