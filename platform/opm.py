@@ -26,7 +26,7 @@ import yaml
 
 #: Single source of truth for the package version — pyproject.toml reads it
 #: via [tool.hatch.version] path = "opm.py".
-__version__ = "0.8.2-beta.1"
+__version__ = "0.8.3-beta.1"
 
 # ── Path resolution ────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).parent.parent
