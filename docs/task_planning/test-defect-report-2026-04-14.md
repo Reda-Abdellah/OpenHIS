@@ -2904,6 +2904,19 @@ older version can lack one.
 and `postgres`, according to the profiles of the site.
 **Tests:** `test_backup_scripts.py`.
 
+### DEF-134 — Nobody can sign in to OpenMRS after its database was away at the wrong moment  *(FIXED 2027-01-02)*
+
+**Affected:** `compose/profiles/emr.yml`, `infra/openmrs/healthcheck.sh`
+**Symptom:** the REST API of OpenMRS, which its pages use, answers 500 to everything until somebody restarts the container. FHIR
+still works, and Docker says "healthy". Seen on the trial site after an upgrade to 0.8.3: `make up-build` had replaced the
+database while OpenMRS was running.
+**Cause:** Java prepares each class at its first use, once. `RestConstants` reads a setting in the database at that moment: when
+it fails, the class is lost until the next start. It only happens when nobody has used OpenMRS since its start. The health
+check did not look at this API.
+**Fix:** the health check calls it, which also prepares the class a few seconds after the start. When the class is lost, it
+ends the container, and Docker starts it again, as for OpenELIS (DEF-092). Tried on the trial site: back after 33 seconds.
+**Tests:** `test_env_wiring.py::test_an_openmrs_without_its_rest_api_is_started_again`.
+
 ---
 
 ## Test Adaptations Applied

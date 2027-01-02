@@ -271,6 +271,37 @@ def test_a_dead_openelis_is_started_again(tmp_path, answer, healthy, ended):
     assert service["restart"] == "unless-stopped"
 
 
+@pytest.mark.parametrize("answers, healthy, ended", [
+    ({"session": '{"authenticated":false}'}, True, False),
+    ({"session": "NoClassDefFoundError: Could not initialize class RestConstants"}, False, True),
+    ({"session": "HTTP Status 500: Unable to acquire JDBC Connection"}, False, False),      # the database is away
+    ({"session": ""}, False, False),
+    ({"session": '{"authenticated":false}', "started": None}, False, False),
+    ({"session": '{"authenticated":false}', "oauth2login": None}, False, False),
+])
+def test_an_openmrs_without_its_rest_api_is_started_again(tmp_path, answers, healthy, ended):
+    """DEF-134: Docker said that it was healthy, and nobody could sign in."""
+    for page, answer in answers.items():
+        if answer is not None:
+            (tmp_path / page).write_text(answer)
+    refused = " ".join(f"*/{page}) exit 22 ;;" for page, answer in answers.items() if answer is None)
+    (tmp_path / "curl").write_text(f"""#!/bin/sh
+for url; do :; done
+case "$url" in {refused} */session) cat {tmp_path}/session ;; esac
+""")
+    (tmp_path / "curl").chmod(0o755)
+    script = (REPO_ROOT / "infra/openmrs/healthcheck.sh").read_text()
+    done = subprocess.run(
+        ["bash", "-c", f"kill() {{ echo $* > {tmp_path}/killed; }}\n" + script],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, timeout=10)
+    assert (done.returncode == 0) is healthy
+    assert (tmp_path / "killed").exists() is ended
+    service = _profile_service("emr", "openmrs")
+    assert service["healthcheck"]["test"] == ["CMD", "bash", "/openhis/healthcheck.sh"]
+    assert "../infra/openmrs/healthcheck.sh:/openhis/healthcheck.sh:ro" in service["volumes"]
+    assert service["restart"] == "unless-stopped"
+
+
 def test_openmrs_starts_without_fictitious_patients():
     """The image creates 50 of them on the first boot, in a real medical record."""
     source = "infra/openmrs/globalproperties-no-demo-patients.xml"
