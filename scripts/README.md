@@ -48,6 +48,11 @@ Cold mode (`--cold`) stops the stack first (after the realm export, if asked) an
 including the DB data directories — byte-exact, but with downtime. The stack
 is left down; restart with `make up`.
 
+A hot backup stops with an error, before it copies anything, when a database of
+an active profile does not run: start the stack, or use `--cold`. Up to version
+0.8.2, this database was left out, and the backup ended like a good one
+(DEF-133). `make restore` says it when a backup has no copy of a database.
+
 Profiles are resolved exactly like the Makefile: `$OPENHIS_PROFILES` from the
 environment, then `.env`, defaulting to the full stack. `--all-profiles`
 forces coverage of every `compose/profiles/*.yml`. The CI override

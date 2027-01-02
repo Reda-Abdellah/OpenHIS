@@ -184,6 +184,16 @@ cold_has() {
     [[ -f "${BACKUP_ABS}/cold/$1.tgz" ]]
 }
 
+# ── A backup of version 0.8.2 or older leaves out a database that was stopped (DEF-133) ──
+tell_if_missing() {  # tell_if_missing <name> <volume> <files of the dump>
+    cold_has "$2" || compgen -G "${BACKUP_ABS}/db/$3" >/dev/null ||
+        warn "no copy of $1 in this backup: what it has here stays as it is, next to older data"
+}
+tell_if_missing "PostgreSQL (MPI, Keycloak, Orthanc)" pg-data "postgres/*.dump"
+! profile_active laboratory || tell_if_missing OpenELIS openelis-pg openelis/clinlims.dump
+! profile_active emr || tell_if_missing OpenMRS openmrs-mysql openmrs/openmrs.sql
+! profile_active erp || tell_if_missing Odoo odoo-pg "odoo/*.dump"
+
 # ── 2. Loud confirmation ──────────────────────────────────────────────────────
 if (( ! DRY_RUN && ! ASSUME_YES )); then
     cat >&2 <<EOF
