@@ -253,6 +253,19 @@ make restart SVC=mpi             # redémarrer un service
 make down                        # arrêter la pile (conserve les volumes)
 ```
 
+### Être prévenu d'une panne
+
+Le tableau de bord montre l'état de chaque application. Pour recevoir aussi un message quand l'une d'elles est arrêtée
+depuis 5 minutes, puis quand elle est de retour, écrivez dans `.env` l'adresse d'un webhook entrant de Mattermost, Slack ou
+Google Chat, puis lancez `make up` :
+
+```bash
+OPENHIS_ALERT_WEBHOOK=https://…
+```
+
+Si c'est le serveur entier qui s'arrête, ou son accès à Internet, aucun message ne part : faites aussi vérifier
+`<adresse du site>/health` par un autre ordinateur.
+
 ### Sauvegardes
 
 ```bash

@@ -13,6 +13,9 @@ x-openhis:
   display_name: "Laboratory Information System (OpenELIS Global 2)"
   requires: [base]
   integrates_with: [emr]
+  health:       # the dashboard and the alerts ask each service here
+    - { name: openelis, url: "http://openelis:8080/OpenELIS-Global/health", page: /OpenELIS-Global/ }
+    - { name: oe-fhir-store, url: "http://oe-fhir-store:8080/fhir/metadata" }
   nginx_routes:
     - { path: /OpenELIS-Global/, upstream: "openelis:8080" }
     - { path: /openelis-fhir/,   upstream: "openelis:8080" }

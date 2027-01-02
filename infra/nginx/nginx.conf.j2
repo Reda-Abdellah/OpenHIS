@@ -40,11 +40,13 @@ http {
     map $upstream_http_referrer_policy        $referrer       { "" same-origin; default ""; }
 {% if public_url.startswith('https://') %}
     # Sign-in works on the public address only, so browsers are sent there. The
-    # server itself (opm, make e2e) and OpenELIS keep http://localhost.
+    # server itself (opm, make e2e) and OpenELIS keep http://localhost, and the admin
+    # service asks http://nginx/health.
     map "$public_scheme://$host" $other_address {
         default 1;
         {{ public_url }} 0;
         http://localhost 0;
+        http://nginx 0;
     }
 {% endif %}
 

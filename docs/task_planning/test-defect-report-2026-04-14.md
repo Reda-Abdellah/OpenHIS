@@ -2875,6 +2875,20 @@ OpenELIS answers with an error, in their own logs. Read a log before you send it
 created again, at the upgrade.
 **Tests:** `test_logging.py`, `test_openmrs_start.py`, `test_public_address.py`; e2e S4.31.
 
+### DEF-132 — The dashboard says that all is well when an application is down, and nobody is told  *(FIXED 2027-01-02)*
+
+**Affected:** `services/admin`, `compose/profiles/*.yml`
+**Symptom:** the admin page has four services: itself, the MPI, the hub and the HL7 gateway. With OpenMRS, OpenELIS, Odoo or the
+imaging stopped, it says "4 online, 0 offline". And it only checks when somebody looks at it.
+**Cause:** the other services were to be registered by `opm enable`, which never did it.
+**Fix:** each profile names its services and their health address (`x-openhis.health`). The admin service takes those of the
+active profiles at its start, and checks all of them each minute. When one is down for 5 minutes, and when it is back, the
+audit log has a row (`service-down`, `service-up`), and the address in `OPENHIS_ALERT_WEBHOOK` gets a message.
+**To know:** nobody is told when the whole server is down, or its access to the Internet: for this, have another computer open
+`<address of the site>/health`. The databases are not on the dashboard: when one stops, its application is
+shown as down.
+**Tests:** `test_admin_alerts.py`; e2e S5.17.
+
 ---
 
 ## Test Adaptations Applied

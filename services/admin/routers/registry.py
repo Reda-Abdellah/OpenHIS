@@ -2,20 +2,22 @@
 Service Registry — live catalog of active OpenHIS services.
 
 Populated via:
-  - Startup: base services are seeded automatically
-  - OPM CLI:  POST/DELETE calls on opm enable/disable
+  - Startup: the services that are always on, and those of the active profiles
+    (x-openhis.health of each compose file)
+  - POST/DELETE calls of an administrator, for other services
 
 GET  /api/registry           — list all services with live health
 GET  /api/registry/{name}    — single service + live health
 POST /api/registry           — register / upsert (OPM or admin auth)
 DELETE /api/registry/{name}  — deregister (OPM or admin auth)
 """
-import asyncio, datetime, json, time
-import httpx
+import asyncio, datetime, json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from jwt_auth import require_roles
 from database import get_db, rows_to_list, row_to_dict, audit
+from routers.platform import PROFILE_NAMES, active_profiles, load_profile_meta
+from routers.services import check
 
 router = APIRouter(prefix="/api/registry", tags=["registry"])
 
@@ -55,43 +57,62 @@ BASE_SERVICES = [
         health_url="http://hl7:8009/api/health",
         nginx_path="/hl7",
     ),
+    ServiceEntry(
+        name="keycloak", profile="base",
+        internal_url="http://keycloak:8080",
+        health_url="http://keycloak:8080/keycloak/realms/openhis",
+        nginx_path="/keycloak/",
+    ),
+    ServiceEntry(
+        name="nginx", profile="base",
+        internal_url="http://nginx",
+        health_url="http://nginx/health",
+        nginx_path="/",
+    ),
+    ServiceEntry(       # nothing goes from one application to another without it
+        name="redis", profile="base",
+        internal_url="redis://redis:6379",
+        health_url="redis://redis:6379",
+    ),
 ]
 
 
-def seed_base_services():
-    """Called at startup to register base services."""
+def _services_of(profile: str) -> list[ServiceEntry]:
+    return [ServiceEntry(name=s["name"], profile=profile, health_url=s["url"], nginx_path=s.get("page"),
+                         internal_url="/".join(s["url"].split("/")[:3]))
+            for s in load_profile_meta(profile).get("health", [])]
+
+
+def seed_services():
+    """Called at startup: the services that are always on, and those of the active profiles."""
+    active = active_profiles()
     with get_db() as db:
-        for s in BASE_SERVICES:
+        for s in [*BASE_SERVICES, *(s for p in active for s in _services_of(p))]:
             db.execute(
-                """INSERT OR IGNORE INTO service_registry
+                """INSERT INTO service_registry
                    (name, profile, internal_url, health_url, nginx_path, metadata)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(name) DO UPDATE SET profile=excluded.profile, nginx_path=excluded.nginx_path,
+                       internal_url=excluded.internal_url, health_url=excluded.health_url""",
                 (s.name, s.profile, s.internal_url, s.health_url,
                  s.nginx_path, json.dumps(s.metadata)),
             )
+        for s in (s for p in PROFILE_NAMES if p not in active for s in _services_of(p)):
+            db.execute("DELETE FROM service_registry WHERE name=?", (s.name,))
 
 
 # ── Health probe ───────────────────────────────────────────────────────────────
 
 async def _probe(entry: dict) -> dict:
-    t0 = time.monotonic()
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as c:
-            r = await c.get(entry["health_url"])
-            ms = round((time.monotonic() - t0) * 1000)
-            status = "online" if r.status_code < 400 else "degraded"
-            return {**entry, "status": status, "response_ms": ms}
-    except Exception as e:
-        ms = round((time.monotonic() - t0) * 1000)
-        return {**entry, "status": "offline", "response_ms": ms,
-                "error": str(e)[:80]}
+    found = await check(entry["name"], entry["health_url"], entry["nginx_path"])
+    return {**entry, **{k: found[k] for k in ("status", "response_ms", "error") if k in found}}
 
 
-def _update_status(name: str, status: str):
+def update_status(name: str, status: str):
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     with get_db() as db:
         db.execute(
-            "UPDATE service_registry SET status=?, last_seen=? WHERE name=?",
+            "UPDATE service_registry SET status=?, last_seen=COALESCE(?, last_seen) WHERE name=?",
             (status, now if status == "online" else None, name),
         )
 
@@ -106,7 +127,7 @@ async def list_services(_: dict = Depends(require_roles("admin"))):
         )
     results = await asyncio.gather(*[_probe(r) for r in rows])
     for r in results:
-        _update_status(r["name"], r["status"])
+        update_status(r["name"], r["status"])
     online  = sum(1 for r in results if r["status"] == "online")
     offline = sum(1 for r in results if r["status"] == "offline")
     return {
@@ -127,7 +148,7 @@ async def get_service(name: str, _: dict = Depends(require_roles("admin"))):
     if not row:
         raise HTTPException(404, f"Service '{name}' not in registry")
     result = await _probe(row)
-    _update_status(name, result["status"])
+    update_status(name, result["status"])
     return result
 
 

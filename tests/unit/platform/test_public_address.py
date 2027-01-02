@@ -141,6 +141,7 @@ def test_nginx_serves_https_on_the_public_address_only(tmp_path):
     assert _redirected(conf, "https://192.168.1.10")
     # OpenELIS, `opm` and `make e2e` use it from the server itself.
     assert not _redirected(conf, "http://localhost")
+    assert not _redirected(conf, "http://nginx")        # the check of the admin service (DEF-132)
 
 
 def test_the_log_of_nginx_does_not_say_who_is_searched(tmp_path):

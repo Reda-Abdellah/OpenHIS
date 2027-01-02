@@ -10,6 +10,9 @@ x-openhis:
   display_name: "Analytics & Patient Portal"
   requires: [base]
   integrates_with: [emr, laboratory, imaging]
+  health:       # the dashboard and the alerts ask each service here
+    - { name: analytics, url: "http://analytics:8008/api/health", page: /analytics/ }
+    - { name: patient-portal, url: "http://patient-portal:8010/api/health", page: /patient-portal/ }
   nginx_routes:
     - { path: /analytics/,      upstream: "analytics:8008" }
     - { path: /patient-portal/, upstream: "patient-portal:8010" }
