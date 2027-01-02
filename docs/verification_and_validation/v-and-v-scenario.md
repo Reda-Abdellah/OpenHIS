@@ -1,6 +1,6 @@
 # OpenHIS — Verification & Validation Scenarios
 
-**Version:** 2.35 · **Last updated:** 2027-01-02
+**Version:** 2.36 · **Last updated:** 2027-01-02
 **Scope:** `base` + `emr` + `laboratory` + `erp` + `imaging` + `analytics` profiles
 
 > **Executable mirror:** every scenario in this document has a matching
@@ -256,7 +256,7 @@ announcements and the topology graph.
 | S5.14 | `POST /admin/api/announcements` with empty title / empty body / unknown severity | 400, 400, 422 | 201 / 5xx |
 | S5.15 | `GET /admin/api/platform/profiles` | Every profile, with its RAM and its nginx routes; `active` only for those of `OPENHIS_PROFILES` | Missing profile, or an active one shown as inactive (DEF-091) |
 | S5.16 | `GET /admin/api/platform/ram` | `{active_profiles, total_mb ≥ 512, total_gb}`; `total_gb == round(total_mb/1024,1)` | Negative / NaN / base missing |
-| S5.17 | `GET /admin/api/services`, with the applications of every active profile running | Each of them is there, `online` | An application is missing: it can be down without anybody knowing (DEF-132) |
+| S5.17 | `GET /admin/api/services`, with the applications of every active profile running | Each of them is there, `online`; `disk` too, or `degraded` with less than 10 % free | An application is missing: it can be down without anybody knowing (DEF-132) |
 
 ---
 

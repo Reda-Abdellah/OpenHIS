@@ -68,6 +68,7 @@ class TestS5_AdminRegistry:
         expected = CORE_REGISTERED.union(*(OF_PROFILE[p] for p in active))
         status = {s["name"]: s["status"] for s in admin_api.get("/services").json()["services"]}
         assert {name: status.get(name) for name in expected} == dict.fromkeys(expected, "online")
+        assert status.get("disk") in ("online", "degraded"), "degraded: this machine has less than 10 % free"
 
     def test_s5_3_audit_log_reachable(self, admin_api):
         r = admin_api.get("/audit")

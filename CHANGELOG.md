@@ -14,7 +14,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-131: the logs no longer say which patient was searched, or sent to Odoo: name, birth date and hospital number were in those of nginx, of the services, of OpenMRS and of OpenELIS. Two of these files also grew for ever
 
 ### Added
-- A message when a service is down for 5 minutes, and when it is back, to the address in `OPENHIS_ALERT_WEBHOOK` (Mattermost, Slack, Google Chat…). Without one, the audit log of the admin page has it
+- A message when a service is down for 5 minutes or the disk almost full (less than 10 % free), and when this is over, to the address in `OPENHIS_ALERT_WEBHOOK` (Mattermost, Slack, Google Chat…). Without one, the audit log of the admin page has it
 
 ### Changed
 - MySQL 8.4 instead of 8.0 for OpenMRS: no correction for 8.0 since April 2026. An existing database is converted at the first start, in a few seconds. **It cannot go back:** without the backup made before the upgrade, there is no way back to an older version of OpenHIS
