@@ -9,6 +9,7 @@ when the hub cannot give it as it is: an administrator can then send it again.
 import asyncio
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -24,6 +25,9 @@ ORU_MLLP_HOST = os.environ.get("ORU_MLLP_HOST", "")
 ORU_MLLP_PORT = int(os.environ.get("ORU_MLLP_PORT") or 2575)
 INTEGRATION_HUB_URL = os.environ.get("INTEGRATION_HUB_URL", "http://integration-hub:8012")
 SEND_INTERVAL_S = 15
+# A receiver may be off for days: say so once an hour, not at each try.
+SAY_AGAIN_S = 3600
+_said_at: float | None = None
 
 
 def _update(mid: int, **values) -> None:
@@ -85,14 +89,25 @@ async def _build(mid: int, report_id: str) -> str | None:
 
 
 async def _send(mid: int, raw: str) -> None:
+    global _said_at
     ack = parse(await send_mllp(ORU_MLLP_HOST, ORU_MLLP_PORT, raw))
     if not ack["ack_code"]:
         raise ConnectionError("the receiver closed the connection without an answer")
+    if _said_at is not None:
+        _said_at = None
+        log.info("%s:%s answers again", ORU_MLLP_HOST, ORU_MLLP_PORT)
     accepted = ack["ack_code"] in ("AA", "CA")
     _update(mid, status="sent" if accepted else "error", ack_status=ack["ack_code"],
             ack_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
             error_msg=None if accepted else
             f"Refused by the receiver ({ack['ack_code']}): {ack['ack_text']}")
+
+
+def _say_it_is_silent(exc: Exception) -> None:
+    global _said_at
+    if _said_at is None or time.monotonic() - _said_at >= SAY_AGAIN_S:
+        _said_at = time.monotonic()
+        log.warning("Results wait: %s:%s does not answer: %r", ORU_MLLP_HOST, ORU_MLLP_PORT, exc)
 
 
 async def send_pending() -> None:
@@ -112,7 +127,7 @@ async def send_pending() -> None:
         try:
             await _send(row["id"], raw)
         except (OSError, LookupError, ValueError) as exc:
-            log.warning("Results wait: %s:%s does not answer: %r", ORU_MLLP_HOST, ORU_MLLP_PORT, exc)
+            _say_it_is_silent(exc)
             _update(row["id"], error_msg=f"Not sent yet: {exc!r}"[:300])
             return
 

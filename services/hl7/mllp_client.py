@@ -22,10 +22,10 @@ async def send_mllp(host: str, port: int, message: str,
     within ``timeout`` seconds; raises ``OSError`` on connection
     failure. Closes the connection cleanly in all cases.
     """
-    log.info("MLLP send → %s:%s (%d bytes)", host, port, len(message))
     reader, writer = await asyncio.wait_for(
         asyncio.open_connection(host, port), timeout=timeout,
     )
+    log.info("MLLP send → %s:%s (%d bytes)", host, port, len(message))
     try:
         writer.write(wrap(message))
         await writer.drain()

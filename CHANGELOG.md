@@ -9,6 +9,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 
 ### Security
 - nginx 1.30 instead of 1.28, which gets no correction since April 2026: more than thirty vulnerabilities were corrected since, and nginx is what every browser of the hospital talks to
+- Keycloak keeps a log of the sign-ins, the refused ones too, and of the changes to the accounts, on new sites. **Existing sites** turn it on with [one command](docs/upgrading-to-0.8.md#the-log-of-the-sign-ins)
 
 ### Changed
 - MySQL 8.4 instead of 8.0 for OpenMRS: no correction for 8.0 since April 2026. An existing database is converted at the first start, in a few seconds. **It cannot go back:** without the backup made before the upgrade, there is no way back to an older version of OpenHIS
@@ -17,6 +18,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 ### Fixed
 - DEF-128: a patient whose name has a letter that French does not have (`José Íñiguez`, `Nguyễn`, any name in Arabic), or a digit, never reached OpenELIS, and neither did the orders. The patients refused during the last week go by themselves after the upgrade; for the older ones, call `POST /integration-hub/api/atomfeed/trigger` once
 - DEF-129: after the merge of two patients in OpenMRS, the patient portal only showed the laboratory results of the record that was kept, without saying so. The imaging exams done under a previous number of the patient were missing too, and the laboratory reports beyond the 200 newest. The hub now also finds the merges that no hospital number tells
+- When the software that receives the laboratory results is off, the HL7 gateway says so once an hour in its log, and no longer every 15 seconds
 
 ---
 
