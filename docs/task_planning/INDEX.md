@@ -2,7 +2,7 @@
 
 > Single source of truth for **status**. Task definitions live in the plan
 > files; conventions in [README.md](README.md). Update this file in the same
-> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-136).
+> PR as the work. Last updated: **2027-01-02** (DEF-128 to DEF-137).
 
 ---
 
@@ -218,6 +218,7 @@
 | DEF-134 | Nobody can sign in to OpenMRS after its database was away at the wrong moment, and Docker says that it is healthy | `FIXED 2027-01-02` | `fix/openmrs-without-its-rest-api` |
 | DEF-135 | In Odoo, the history of a record, printing and the import of a file do not work on the address of the site | `FIXED 2027-01-02` | `fix/odoo-addresses` |
 | DEF-136 | A file of more than 1 MB is refused: an X-ray in Orthanc Explorer, a scanned letter in OpenMRS | `FIXED 2027-01-02` | `fix/odoo-addresses` |
+| DEF-137 | An image deleted from Orthanc holds the AI analyses of the next ones for five minutes | `FIXED 2027-01-02` | `fix/odoo-addresses` |
 
 `OPEN` = broken on `master` today (e2e `xfail` markers reference these IDs).
 Closing a defect requires V-01's live validation, not just merged code.

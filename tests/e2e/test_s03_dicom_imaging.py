@@ -141,14 +141,15 @@ class TestS3_DICOMImaging:
             "within 8s — Orthanc webhook or FHIR push path is broken"
         )
 
-    def test_s3_6_ai_controller_created_job(self, ai_api, request):
+    def test_s3_6_ai_controller_created_job(self, ai_api, orthanc, request):
         """A new AI job appears for the study within ~10s of the Orthanc push."""
+        series = orthanc.get(f"/instances/{request.config.cache.get('s3/instance_ids', [None])[0]}").json()["ParentSeries"]
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
             r = ai_api.get("/jobs", params={"limit": 20})
             assert r.status_code == 200
             jobs = r.json()
-            cr_jobs = [j for j in jobs if j["modality"] == "CR" and j["pipeline_id"] == "poc-xray"]
+            cr_jobs = [j for j in jobs if j["orthanc_series_id"] == series and j["pipeline_id"] == "poc-xray"]
             if cr_jobs:
                 request.config.cache.set("s3/job_id", cr_jobs[0]["id"])
                 return

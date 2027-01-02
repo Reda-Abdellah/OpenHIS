@@ -2941,6 +2941,17 @@ they were not affected.
 be changed as well: the scenario showed it, not the unit test. The services of the platform keep 1 MB.
 **Tests:** `test_env_wiring.py::test_nginx_lets_the_files_of_the_applications_in`; S3.17, S4.32.
 
+### DEF-137 — An image deleted from Orthanc holds the AI analyses of the next ones for five minutes  *(FIXED 2027-01-02)*
+
+**Affected:** `infra/orthanc/plugin.py`
+**Symptom:** a study is sent by mistake, then deleted, while the AI controller is stopped or has others to read: for each of its
+images, nothing else is announced to the AI controller for five minutes. With 200 images, no analysis for 16 hours.
+**Cause:** Orthanc announces the images one after the other, and waits for the answer of the AI controller, which cannot read a
+deleted image. It gave up after 30 tries, one every ten seconds (DEF-095).
+**Fix:** after a refusal, the plugin looks if Orthanc still has the image, and goes on when it does not.
+**Tests:** `test_plugin_announce.py::test_an_image_deleted_since_does_not_hold_the_next_ones`. Found by S3.17, which deletes its
+image; S3.6 had accepted an analysis of the day before, and now wants that of its own image.
+
 ---
 
 ## Test Adaptations Applied
