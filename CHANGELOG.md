@@ -13,6 +13,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - DEF-130: an AI image only has the files of its own analysis. It could read those of all the others, and change their results. **Docker 26 or later is needed** for this (`docker --version`); with an older one, the analyses still run as before, and the log of the AI controller says so
 - DEF-131: the logs no longer say which patient was searched, or sent to Odoo: name, birth date and hospital number were in those of nginx, of the services, of OpenMRS and of OpenELIS. Two of these files also grew for ever
 
+### Added
+- A message when a service is down for 5 minutes, and when it is back, to the address in `OPENHIS_ALERT_WEBHOOK` (Mattermost, Slack, Google Chat…). Without one, the audit log of the admin page has it
+
 ### Changed
 - MySQL 8.4 instead of 8.0 for OpenMRS: no correction for 8.0 since April 2026. An existing database is converted at the first start, in a few seconds. **It cannot go back:** without the backup made before the upgrade, there is no way back to an older version of OpenHIS
 - Each Monday, CI also looks for the images that get no correction any more, or will not in 90 days (`scripts/check_support.py`)
@@ -20,6 +23,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 ### Fixed
 - DEF-128: a patient whose name has a letter that French does not have (`José Íñiguez`, `Nguyễn`, any name in Arabic), or a digit, never reached OpenELIS, and neither did the orders. The patients refused during the last week go by themselves after the upgrade; for the older ones, call `POST /integration-hub/api/atomfeed/trigger` once
 - DEF-129: after the merge of two patients in OpenMRS, the patient portal only showed the laboratory results of the record that was kept, without saying so. The imaging exams done under a previous number of the patient were missing too, and the laboratory reports beyond the 200 newest. The hub now also finds the merges that no hospital number tells
+- DEF-132: the dashboard only had four services, and said that all was well with OpenMRS, OpenELIS, Odoo or the imaging stopped. It has all of them, and checks them each minute
 - When the software that receives the laboratory results is off, the HL7 gateway says so once an hour in its log, and no longer every 15 seconds
 
 ---

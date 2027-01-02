@@ -3,12 +3,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
+import alerts
 from database import init_db, get_db, delete_audit_before
 from routers import services, audit as audit_router, announcements, registry, platform, events as events_router, identity
 import log_config
 from openhis_sdk.retention import audit_retention_days, prune_audit_log
 
 log_config.configure("admin")
+# One line for each check of each service, each minute, and the secret address of the webhook.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger('admin')
 
 ROOT_PATH = os.environ.get('ROOT_PATH', '')
@@ -26,9 +29,10 @@ def _check_env() -> None:
 async def lifespan(app: FastAPI):
     _check_env()
     init_db()
-    from routers.registry import seed_base_services
-    seed_base_services()
-    tasks = [asyncio.create_task(prune_audit_log(
+    from routers.registry import seed_services
+    seed_services()
+    alerts.webhook()
+    tasks = [asyncio.create_task(alerts.watch()), asyncio.create_task(prune_audit_log(
         audit_retention_days(), lambda date: asyncio.to_thread(delete_audit_before, date)))]
     # DEF-002: bridge bus events (patient.synced) into the admin audit log.
     # Guarded on REDIS_URL so unit tests / minimal stacks boot without Redis.

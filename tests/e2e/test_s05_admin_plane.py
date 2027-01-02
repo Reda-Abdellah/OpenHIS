@@ -15,6 +15,7 @@ Covers:
   ✅ S5.14 — /api/announcements POST validation (title/body/severity)
   ✅ S5.15 — /api/platform/profiles lists every known profile with shape
   ✅ S5.16 — /api/platform/ram returns active_profiles + total_mb ≥ base
+  ✅ S5.17 — the dashboard has the applications of every active profile, online
 """
 import uuid
 
@@ -30,10 +31,14 @@ E2E_ANNOUNCEMENT_PREFIX = "[E2E] "
 KNOWN_PROFILES = {"emr", "laboratory", "erp", "imaging", "analytics"}
 
 
-# Services expected to self-register in the admin registry.
-# Non-base profiles (ris, analytics, ai-controller) don't self-register in the
-# current admin v2 design, so we only assert on the base profile.
-CORE_REGISTERED = {"admin", "mpi", "hl7", "integration-hub"}
+CORE_REGISTERED = {"admin", "mpi", "hl7", "integration-hub", "keycloak", "nginx", "redis"}
+OF_PROFILE = {
+    "emr": {"openmrs", "openmrs-frontend"},
+    "laboratory": {"openelis", "oe-fhir-store"},
+    "imaging": {"orthanc", "ohif", "ris", "ai-controller"},
+    "erp": {"odoo"},
+    "analytics": {"analytics", "patient-portal"},
+}
 
 
 class TestS5_AdminRegistry:
@@ -56,6 +61,13 @@ class TestS5_AdminRegistry:
             assert svc.get("name")
             assert svc.get("status") in ("online", "offline", "degraded")
             assert isinstance(svc.get("http_status", 0), int)
+
+    def test_s5_17_every_application_is_on_the_dashboard(self, admin_api):
+        """DEF-132: it had four services, and said that all was well with OpenMRS stopped."""
+        active = {p["name"] for p in admin_api.get("/platform/profiles").json() if p["active"]}
+        expected = CORE_REGISTERED.union(*(OF_PROFILE[p] for p in active))
+        status = {s["name"]: s["status"] for s in admin_api.get("/services").json()["services"]}
+        assert {name: status.get(name) for name in expected} == dict.fromkeys(expected, "online")
 
     def test_s5_3_audit_log_reachable(self, admin_api):
         r = admin_api.get("/audit")

@@ -420,6 +420,7 @@ def test_an_empty_value_is_not_filed(hub, openmrs, world):
 
 def test_no_name_mrn_or_value_in_logs_and_audit(hub, openmrs, world, caplog):
     caplog.set_level("DEBUG", logger="hub")
+    caplog.set_level("INFO", logger="httpx")
     openmrs.patients["MRN-1"] = []
     file(hub, world, HB)
     openmrs.patients["MRN-1"] = ["pat-uuid-1"]

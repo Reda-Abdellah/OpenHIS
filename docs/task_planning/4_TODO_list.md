@@ -21,9 +21,3 @@ item, add it to the board.
 
 - **7.3 Make the checks of CI compulsory on `master`**, in the settings of the GitHub repository. Today a red pull request
   can be merged.
-
-## OBJ 8 — Supervision
-
-- **8.2 Tell somebody when a service is down.** The admin page shows it to whoever looks; nobody is told. A site with its own
-  Prometheus can use [`alerts-example.yml`](../../infra/prometheus/alerts-example.yml). For the others: call an address
-  (`OPENHIS_ALERT_WEBHOOK`) after two failed checks in a row.

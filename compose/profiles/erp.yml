@@ -15,6 +15,8 @@ x-openhis:
   display_name: "ERP / Pharmacy (Odoo 17)"
   requires: [base]
   integrates_with: [emr]
+  health:       # the dashboard and the alerts ask each service here
+    - { name: odoo, url: "http://odoo:8069/web/health?db_server_status=true", page: /odoo/ }
   nginx_routes:
     - { path: /odoo/,         upstream: "odoo:8069" }
     - { path: /web,           upstream: "odoo:8069" }

@@ -17,7 +17,7 @@ def admin_env(tmp_path):
         if m.startswith(("routers", "routers."))
         or m in (
             "main", "database", "security", "log_config", "jwt_auth",
-            "bus_consumer",
+            "bus_consumer", "alerts",
             "routers.auth", "routers.users", "routers.registry",
             "routers.profiles", "routers.audit", "routers.config",
             "routers.announcements", "routers.platform", "routers.events",
@@ -37,8 +37,8 @@ def admin_env(tmp_path):
     # Blank KEYCLOAK_URL so DEV_MODE bypasses Keycloak calls — but restore it
     # afterwards: other suites (e.g. integration-hub) require it non-empty for
     # their startup env guard, and the root conftest only setdefault()s it once.
-    prev_keycloak_url = os.environ.get("KEYCLOAK_URL")
-    os.environ["KEYCLOAK_URL"] = ""
+    previous = {name: os.environ.get(name) for name in ("KEYCLOAK_URL", "OPENHIS_PROFILES")}
+    os.environ.update(dict.fromkeys(previous, ""))
     os.environ["LOG_FORMAT"]   = "text"
     os.environ["REDIS_URL"]    = ""
     # NOTE: ADMIN_USER, ADMIN_PASS, REQUIRE_JWT are not read by admin v2.0
@@ -50,20 +50,21 @@ def admin_env(tmp_path):
 
     # Replicate the lifespan startup seed so registry tests see base services.
     # (TestClient without a `with` block does not run the lifespan.)
-    from routers.registry import seed_base_services
-    seed_base_services()
+    from routers.registry import seed_services
+    seed_services()
 
     yield
 
-    if prev_keycloak_url is None:
-        os.environ.pop("KEYCLOAK_URL", None)
-    else:
-        os.environ["KEYCLOAK_URL"] = prev_keycloak_url
+    for name, value in previous.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
     for mod in list(sys.modules):
         if mod.startswith(("routers", "routers.")) or mod in (
             "main", "database", "security", "log_config", "jwt_auth",
-            "bus_consumer",
+            "bus_consumer", "alerts",
         ):
             sys.modules.pop(mod, None)
 

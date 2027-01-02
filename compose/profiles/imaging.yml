@@ -12,6 +12,11 @@ x-openhis:
   display_name: "Imaging Suite (Orthanc + OHIF + RIS + AI)"
   requires: [base]
   integrates_with: [emr]
+  health:       # the dashboard and the alerts ask each service here
+    - { name: orthanc, url: "http://orthanc:8042/system", page: /orthanc/app/explorer.html }
+    - { name: ohif, url: "http://ohif/", page: /ohif/ }
+    - { name: ris, url: "http://ris:8002/api/health", page: /ris/ }
+    - { name: ai-controller, url: "http://ai-controller:8000/api/health", page: /ai-controller/ }
   nginx_routes:
     - { path: /orthanc/,       upstream: "orthanc:8042" }
     - { path: /ohif/,          upstream: "ohif:80" }

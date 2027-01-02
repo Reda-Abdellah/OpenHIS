@@ -123,6 +123,8 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-openhis-platform-secret}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
       ODOO_ADMIN_PASS: ${ODOO_ADMIN_PASS:-admin}  # closes the Odoo account of a deactivated user
+      OPENHIS_PUBLIC_URL: ${OPENHIS_PUBLIC_URL:-http://localhost}
+      OPENHIS_ALERT_WEBHOOK: ${OPENHIS_ALERT_WEBHOOK:-}
     volumes:
       - admin-data:/data
     networks: [openhis-net]

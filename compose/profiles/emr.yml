@@ -13,6 +13,9 @@ x-openhis:
   display_name: "Electronic Medical Record (OpenMRS O3)"
   requires: [base]
   integrates_with: [laboratory, erp, imaging]
+  health:       # the dashboard and the alerts ask each service here
+    - { name: openmrs, url: "http://openmrs:8080/openmrs/ws/rest/v1/session", page: /openmrs/spa/ }
+    - { name: openmrs-frontend, url: "http://openmrs-frontend/" }
   nginx_routes:
     - { path: /openmrs/spa/, upstream: "openmrs-frontend:80" }
     - { path: /openmrs/,     upstream: "openmrs:8080" }

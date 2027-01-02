@@ -23,7 +23,7 @@ router = APIRouter(
 _HERE = os.path.dirname(__file__)
 _COMPOSE_DIR = os.path.normpath(os.path.join(_HERE, "..", "..", "..", "compose"))
 
-_PROFILE_NAMES = ["emr", "laboratory", "erp", "imaging", "analytics"]
+PROFILE_NAMES = ["emr", "laboratory", "erp", "imaging", "analytics"]
 
 # RAM in MB, the same as in platform/profile_engine.py
 _RAM_MB = {
@@ -36,7 +36,7 @@ _RAM_MB = {
 }
 
 
-def _load_profile_meta(profile: str) -> dict:
+def load_profile_meta(profile: str) -> dict:
     path = os.path.join(_COMPOSE_DIR, "profiles", f"{profile}.yml")
     if not os.path.exists(path):
         return {}
@@ -45,7 +45,7 @@ def _load_profile_meta(profile: str) -> dict:
     return doc.get("x-openhis", {})
 
 
-def _active_profiles() -> list[str]:
+def active_profiles() -> list[str]:
     return [p.strip() for p in os.environ.get("OPENHIS_PROFILES", "").split(",") if p.strip()]
 
 
@@ -97,10 +97,10 @@ def topology():
 @router.get("/profiles")
 def profiles():
     """List all profiles with metadata, RAM estimate, and whether they are active."""
-    active = _active_profiles()
+    active = active_profiles()
     result = []
-    for p in _PROFILE_NAMES:
-        meta = _load_profile_meta(p)
+    for p in PROFILE_NAMES:
+        meta = load_profile_meta(p)
         result.append({
             "name":         p,
             "display_name": meta.get("display_name", p.title()),
@@ -117,7 +117,7 @@ def profiles():
 @router.get("/ram")
 def ram_estimate():
     """Total RAM estimate for the current active profile set."""
-    active = _active_profiles()
+    active = active_profiles()
     total = _RAM_MB["base"]
     for p in active:
         total += _RAM_MB.get(p, 0)

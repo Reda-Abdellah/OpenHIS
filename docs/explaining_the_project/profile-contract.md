@@ -26,9 +26,14 @@ x-openhis:
   requires:      []                      # other profiles that must be active
   integrates_with: [emr, mpi]           # profiles this one talks to
   ram_mb:        1024                    # estimated RAM in MB
+  health:                                # shown on the dashboard; an alert when one is down
+    - { name: my-app, url: "http://my-app:8080/health", page: /my-app/ }
   nginx_routes:
     - { path: /my-app/, upstream: "my-app:8080" }
 ```
+
+`health` has every service that answers over HTTP. The address must answer 200 without a password, and something else when the
+application does not work: choose one that reads its database if you can. `page` is optional.
 
 `nginx_routes` is read by `nginx_gen.py`. For services with complex nginx requirements (WebSocket, special headers, redirect rewriting), add a named block to `infra/nginx/nginx.conf.j2` instead and gate it with `{% if 'my-profile' in active_profiles %}`.
 
