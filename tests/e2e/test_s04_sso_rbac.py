@@ -34,11 +34,14 @@ Covers:
   ✅ S4.23 — a role taken away is lost at the next OpenMRS sign-in
   ✅ S4.24 — deactivating a user ends the OpenMRS and OpenELIS sessions
   ✅ S4.29 — only the AI controller can ask Docker for a container
+  ✅ S4.31 — no log says which patient was searched
 """
 import html
+import random
 import re
 import socket
 import ssl
+import string
 import subprocess
 import time
 import uuid
@@ -48,7 +51,7 @@ from pathlib import Path
 import pytest
 import httpx
 
-from .conftest import REALM, _master_admin_token, env_secret, needs_route
+from .conftest import REALM, _master_admin_token, env_secret, needs_route, new_openmrs_patient
 
 
 pytestmark = pytest.mark.e2e
@@ -594,6 +597,42 @@ def test_s4_29_no_other_service_can_ask_docker_for_a_container(docker_available)
     assert answers("openhis-ai-controller-1", "docker-socket-proxy")
     for address in ["docker-socket-proxy", *addresses.split()]:
         assert not answers("openhis-ris-1", address), address
+
+
+def test_s4_31_the_logs_do_not_say_who_was_searched(docker_available, admin_token, stack_secret):
+    """DEF-131: they are kept, copied, and sent to who helps with a problem."""
+    if not docker_available:
+        pytest.skip("docker CLI not reachable without sudo")
+    needs_route("/openmrs/ws/rest/v1/session")
+    name = "Zz" + "".join(random.choices(string.ascii_lowercase, k=10))
+    patient = new_openmrs_patient(family=name)
+    staff = {"Authorization": f"Bearer {admin_token}"}
+    deadline = time.monotonic() + 90
+    while not httpx.get(f"{PORTAL}/mpi/api/patients", params={"q": name}, headers=staff, timeout=30).json():
+        assert time.monotonic() < deadline, "the patient is not in the MPI"
+        time.sleep(3)
+    lab = (stack_secret("OPENELIS_USER", "admin"), stack_secret("OPENELIS_PASSWORD", "adminADMIN!"))
+    for path, query, who in (
+            ("/ris/api/patients", {"q": name}, {"headers": staff}),
+            ("/openmrs/ws/rest/v1/patient", {"q": name}, {"headers": patient["headers"]}),
+            ("/patient-portal/", {"mrn": patient["mrn"]}, {"headers": {"Referer": f"{PORTAL}/?q={name}"}}),
+            ("/OpenELIS-Global/rest/patient-search-results", {"lastName": name}, {"auth": lab})):
+        httpx.get(f"{PORTAL}{path}", params=query, timeout=60, **who)
+    time.sleep(6)       # the one of OpenMRS is emptied every 5 seconds
+
+    def docker(*args: str) -> str:
+        r = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60)
+        return r.stdout + r.stderr
+
+    told = []
+    for container in docker("ps", "--filter", "label=com.docker.compose.project=openhis",
+                            "--format", "{{.Names}}").split():
+        log = docker("logs", "--since", "4m", container)
+        if "tomcat" in docker("inspect", "-f", "{{.Config.Env}}", container):
+            log += docker("exec", container, "sh", "-c", "cat /usr/local/tomcat/logs/*")
+        told += [f"{container}: {line[:300]}" for line in log.splitlines()
+                 if name in line or patient["mrn"] in line]
+    assert not told, "\n".join(told)
 
 
 # ── Headers that nginx adds ──────────────────────────────────────────────────

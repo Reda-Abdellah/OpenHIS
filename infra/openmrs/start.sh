@@ -27,4 +27,11 @@ if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/oauth2login")" = 404 ]; the
   wait "$pid"
   start
 fi
+
+# Tomcat writes each request in a file, with the name of who is searched, and never deletes
+# them. nginx has this log.
+while kill -0 "$pid" 2>/dev/null; do
+  truncate -c -s 0 /usr/local/tomcat/logs/localhost_access_log.*
+  sleep 5
+done
 wait "$pid"

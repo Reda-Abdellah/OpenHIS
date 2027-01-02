@@ -11,6 +11,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) an
 - nginx 1.30 instead of 1.28, which gets no correction since April 2026: more than thirty vulnerabilities were corrected since, and nginx is what every browser of the hospital talks to
 - Keycloak keeps a log of the sign-ins, the refused ones too, and of the changes to the accounts, on new sites. **Existing sites** turn it on with [one command](docs/upgrading-to-0.8.md#the-log-of-the-sign-ins)
 - DEF-130: an AI image only has the files of its own analysis. It could read those of all the others, and change their results. **Docker 26 or later is needed** for this (`docker --version`); with an older one, the analyses still run as before, and the log of the AI controller says so
+- DEF-131: the logs no longer say which patient was searched, or sent to Odoo: name, birth date and hospital number were in those of nginx, of the services, of OpenMRS and of OpenELIS. Two of these files also grew for ever
 
 ### Changed
 - MySQL 8.4 instead of 8.0 for OpenMRS: no correction for 8.0 since April 2026. An existing database is converted at the first start, in a few seconds. **It cannot go back:** without the backup made before the upgrade, there is no way back to an older version of OpenHIS

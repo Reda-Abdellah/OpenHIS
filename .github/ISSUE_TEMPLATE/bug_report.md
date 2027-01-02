@@ -31,6 +31,8 @@ labels: bug
 
 ## Logs
 
+<!-- This page is public: remove the names, the birth dates and the numbers of the patients first. -->
+
 ```
 # docker compose logs <service> --tail 50
 ```

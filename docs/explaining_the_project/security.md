@@ -59,6 +59,9 @@ There is no common audit log. Each of these keeps its own, for ever unless you s
       installed before version 0.8.3, turn it on first ([how](../upgrading-to-0.8.md#the-log-of-the-sign-ins))
 - [ ] the clinical applications: OpenMRS, OpenELIS and Odoo have their own logs
 
+The technical logs (`make logs`) leave out what was searched, but an error can still name a patient: read a log before you
+send it to somebody.
+
 ### Imaging
 
 - [ ] Set `ENV=production` in `.env`: the DICOM simulator, with which administrators and
