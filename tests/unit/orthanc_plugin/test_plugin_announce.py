@@ -13,7 +13,7 @@ class Site:
     """The database of Orthanc, which outlives the plugin, and the two targets."""
 
     def __init__(self, monkeypatch):
-        self.monkeypatch, self.log, self.places = monkeypatch, [], {}
+        self.monkeypatch, self.log, self.places, self.deleted = monkeypatch, [], {}, set()
         self.told, self.answers = {"ai-controller": [], "integration-hub": []}, []
 
     def store(self, *images: str) -> None:
@@ -24,6 +24,10 @@ class Site:
     def _get(self, uri: str) -> str:
         if uri == "/changes?last":
             return json.dumps({"Changes": self.log[-1:], "Done": True, "Last": len(self.log)})
+        if uri.startswith("/instances/"):
+            if uri.removeprefix("/instances/") in self.deleted:
+                raise self.stub.OrthancException(17, "Unknown resource")
+            return "{}"
         since = int(uri.split("since=")[1].split("&")[0])
         page = self.log[since:since + 3]
         return json.dumps({"Changes": page, "Done": since + 3 >= len(self.log), "Last": 0})
@@ -34,7 +38,7 @@ class Site:
         stub.RestApiGet = self._get
         stub.GetKeyValue = lambda store, key: self.places.get((store, key))
         stub.StoreKeyValue = lambda store, key, value: self.places.__setitem__((store, key), value)
-        self.errors = stub.errors
+        self.stub, self.errors = stub, stub.errors
 
         def post(url: str, body: dict) -> None:
             answer = self.answers.pop(0) if self.answers else None
@@ -92,8 +96,19 @@ def test_an_image_of_before_a_power_cut_is_announced_after_it(site):
 
 
 def test_an_image_that_a_target_refuses_does_not_hold_the_next_ones(site):
-    site.answers = [urllib.error.HTTPError("", 503, "deleted since", None, None)] * 30
+    site.answers = [urllib.error.HTTPError("", 503, "refused", None, None)] * 30
     site.store("a", "b")
     site.start()
     assert site.told == {"ai-controller": ["b"], "integration-hub": ["a", "b"]}
     assert "not announced" in site.errors[0]
+
+
+def test_an_image_deleted_since_does_not_hold_the_next_ones(site):
+    """DEF-137: five minutes for each image of a study that was sent by mistake, then deleted."""
+    refusal = urllib.error.HTTPError("", 503, "Orthanc unreachable: 404", None, None)
+    site.answers = [refusal, refusal, None]
+    site.store("a", "b", "c")
+    site.deleted = {"a", "b"}
+    site.start()
+    assert site.told == {"ai-controller": ["c"], "integration-hub": ["a", "b", "c"]}
+    assert not site.errors

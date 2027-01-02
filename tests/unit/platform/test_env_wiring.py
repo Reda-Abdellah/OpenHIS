@@ -224,6 +224,40 @@ def test_machine_only_fhir_routes_refuse_the_docker_gateway(tmp_path):
         assert not allowed(location, "192.168.1.20")
 
 
+def _nginx_location(conf: str, address: str) -> str:
+    """What is in the location that nginx chooses for this address."""
+    blocks = re.findall(r"location (?:([~=]) )?(\S+)\s*\{(.*?)\}", conf, re.S)
+    exact = [body for kind, path, body in blocks if kind == "=" and path == address]
+    by_regex = [body for kind, path, body in blocks if kind == "~" and re.search(path, address)]
+    by_prefix = [(len(path), body) for kind, path, body in blocks if not kind and address.startswith(path)]
+    return (exact + by_regex + [max(by_prefix)[1]])[0]
+
+
+@pytest.mark.parametrize("address", [
+    "/web/login", "/auth_oauth/signin", "/websocket", "/mail/thread/messages", "/base_import/set_file",
+    "/report/pdf/stock.report_deliveryslip/1", "/bus/websocket_worker_bundle", "/my", "/logo.png"])
+def test_nginx_gives_odoo_all_that_its_pages_call(tmp_path, address):
+    """DEF-135: for the history of a contact or a delivery slip, Odoo got the page of the portal."""
+    import nginx_gen
+    for profile, expected in (("erp", True), ("emr", False)):
+        conf = nginx_gen.render([profile], tmp_path / "nginx.conf")
+        assert ("http://odoo_be;" in _nginx_location(conf, address)) is expected
+
+
+@pytest.mark.parametrize("address, limit", [
+    ("/orthanc/instances", "2g"), ("/orthanc/dicom-web/studies", "2g"), ("/openmrs/ws/rest/v1/attachment", "50m"),
+    ("/OpenELIS-Global/rest/importAnalyzer", "50m"), ("/web/binary/upload_attachment", "50m"),
+    ("/mail/attachment/upload", "50m"), ("/base_import/set_file", "50m")])
+def test_nginx_lets_the_files_of_the_applications_in(tmp_path, address, limit):
+    """DEF-136: above 1 MB, nginx refused every file, so almost every X-ray."""
+    import nginx_gen
+    conf = nginx_gen.render(["emr", "laboratory", "erp", "imaging"], tmp_path / "nginx.conf")
+    location = _nginx_location(conf, address)
+    assert f"client_max_body_size {limit};" in location
+    for check in re.findall(r"auth_request\s+(\S+);", location):    # nginx applies the limit there too
+        assert "client_max_body_size 0;" in _nginx_location(conf, check)
+
+
 def test_nginx_starts_without_its_upstreams(tmp_path):
     """A plain `server host:port;` makes nginx exit when the host is unknown."""
     import nginx_gen

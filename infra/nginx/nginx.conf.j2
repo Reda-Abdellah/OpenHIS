@@ -120,10 +120,11 @@ http {
         # ── Internal JWT guards (njs, RS256-verified against Keycloak JWKS) ────
         # Mapped to jwt-auth.js; used as auth_request gates by locations whose
         # upstream has no authentication of its own (e.g. Orthanc).
+        # No limit of size here: nginx applies it to this check as well (DEF-136).
         location = /_auth/admin       { internal; js_content jwt.require_admin; }
         location = /_auth/clinician   { internal; js_content jwt.require_clinician; }
         location = /_auth/lab_tech    { internal; js_content jwt.require_lab_tech; }
-        location = /_auth/radiologist { internal; js_content jwt.require_radiologist; }
+        location = /_auth/radiologist { internal; client_max_body_size 0; js_content jwt.require_radiologist; }
         location = /_auth/pharmacist  { internal; js_content jwt.require_pharmacist; }
         location = /_auth/patient     { internal; js_content jwt.require_patient; }
         location = /_auth/any         { internal; js_content jwt.require_any_auth; }
@@ -218,6 +219,7 @@ http {
         }
 
         location /openmrs/ {
+            client_max_body_size 50m;   # a photo, a scanned letter; 1 MB otherwise (DEF-136)
             proxy_pass         http://openmrs_be/openmrs/;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
@@ -234,6 +236,7 @@ http {
 {% if 'laboratory' in active_profiles %}
         # ── Laboratory: OpenELIS Global 2 ──────────────────────────────────────
         location /OpenELIS-Global/ {
+            client_max_body_size 50m;   # the file of an analyser, the logo of the reports
             proxy_pass         http://openelis_be/OpenELIS-Global/;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
@@ -295,18 +298,22 @@ http {
             proxy_read_timeout 300s;
         }
 
-        location /longpolling/ {
+        location /websocket {
             proxy_pass         http://odoo_be;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
             proxy_set_header   X-Forwarded-Proto  $public_scheme;
+            proxy_set_header   X-Forwarded-Host   $host;
             proxy_http_version 1.1;
             proxy_set_header   Upgrade            $http_upgrade;
             proxy_set_header   Connection         "upgrade";
         }
 
-        location /web {
+        # The pages of Odoo call these addresses, outside of /web (DEF-135): messages, printing,
+        # import of a file… An app that an administrator adds may need one more.
+        location ~ ^/(mail|discuss|bus|report|base_import|base_import_module|base_setup|product|stock|sms|digest|account|terms|my|portal|payment|sale|calendar|board|spreadsheet|dashboard|logo|logo\.png)(/|$) {
+            client_max_body_size 50m;
             proxy_pass         http://odoo_be;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
@@ -316,18 +323,16 @@ http {
             proxy_read_timeout 300s;
         }
 
-
-        location /odoo/longpolling/ {
-            proxy_pass         http://odoo_be/longpolling/;
+        location /web {
+            client_max_body_size 50m;   # a scanned invoice, the catalogue of the pharmacy
+            proxy_pass         http://odoo_be;
             proxy_set_header   Host               $host;
             proxy_set_header   X-Real-IP          $remote_addr;
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
             proxy_set_header   X-Forwarded-Proto  $public_scheme;
-            proxy_http_version 1.1;
-            proxy_set_header   Upgrade            $http_upgrade;
-            proxy_set_header   Connection         "upgrade";
+            proxy_set_header   X-Forwarded-Host   $host;
+            proxy_read_timeout 300s;
         }
-
 
         location /odoo/ {
             proxy_pass         http://odoo_be/;
@@ -363,6 +368,7 @@ http {
         }
 
         location /orthanc/ {
+            client_max_body_size 2g;    # one image can be more than 100 MB, a study sent as a ZIP file more
             # Orthanc itself has AuthenticationEnabled=false: this gate is the
             # ONLY auth layer in front of the DICOM store.
             auth_request       /_auth/radiologist;

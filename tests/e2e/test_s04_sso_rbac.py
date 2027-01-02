@@ -35,6 +35,7 @@ Covers:
   ✅ S4.24 — deactivating a user ends the OpenMRS and OpenELIS sessions
   ✅ S4.29 — only the AI controller can ask Docker for a container
   ✅ S4.31 — no log says which patient was searched
+  ✅ S4.32 — the pages of Odoo have all that they call: history, printing, files, live messages (DEF-135)
 """
 import html
 import random
@@ -374,6 +375,34 @@ class TestS4_OdooAccess:
         assert self._groups(browser)
         assert admin_api.delete(f"/identity/users/{staff.ids[name]}").status_code == 200
         assert self._groups(browser) == set()
+
+    def test_s4_32_the_pages_of_odoo_have_all_that_they_call(self, browser, staff):
+        """DEF-135: outside of /web, Odoo got the page of the portal."""
+        self._enter(browser, staff.add("pharmacist"))
+
+        def call(model: str, method: str, *args, **kwargs):
+            done = self._call(browser, "dataset/call_kw", model=model, method=method, args=args, kwargs=kwargs)
+            assert "result" in done, done
+            return done["result"]
+
+        contact = call("res.partner", "search", [], limit=1)[0]
+        history = browser.post(f"{PUBLIC_URL}/mail/thread/messages", json={
+            "jsonrpc": "2.0", "params": {"thread_model": "res.partner", "thread_id": contact}})
+        assert history.status_code == 200 and "messages" in history.json()["result"], history.text[:200]
+
+        kind = call("stock.picking.type", "search", [["code", "=", "outgoing"]], limit=1)[0]
+        slip = call("stock.picking", "create", {"picking_type_id": kind, "partner_id": contact})
+        printed = browser.get(f"{PUBLIC_URL}/report/pdf/stock.report_deliveryslip/{slip}", timeout=90)
+        assert printed.content.startswith(b"%PDF"), printed.headers["content-type"]
+        call("stock.picking", "unlink", [slip])
+
+        big = browser.post(f"{PUBLIC_URL}/web/binary/upload_attachment", files={"ufile": ("a.pdf", b"0" * 2**21)})
+        assert big.status_code != 413, "1 MB at most (DEF-136)"
+
+        live = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+                "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Origin": PUBLIC_URL}
+        with browser.stream("GET", f"{PUBLIC_URL}/websocket", headers=live) as answer:
+            assert answer.status_code == 101
 
 
 # ── Users made in the dashboard (DEF-073) ────────────────────────────────────

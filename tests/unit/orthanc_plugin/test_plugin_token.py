@@ -51,6 +51,8 @@ class _OrthancStub(types.ModuleType):
         self.warnings: list = []
         self.errors: list = []
         self.callback = None
+        self.OrthancException = type("OrthancException", (Exception,), {})
+        self.ErrorCode = types.SimpleNamespace(UNKNOWN_RESOURCE=17)
         self.ChangeType = types.SimpleNamespace(
             ORTHANC_STARTED="started", ORTHANC_STOPPED="stopped", NEW_INSTANCE="new")
 

@@ -130,16 +130,25 @@ if FHIR_BRIDGE_URL:
 PLACES = "openhis-announced"
 
 RETRY_DELAY_S = 10
-# A target that answers an error for one instance, deleted since for instance,
-# must not wait for ever: the next ones would never be announced.
+# A target that answers an error for one instance must not wait for ever: the next
+# ones would never be announced.
 MAX_REFUSALS  = 30
 
 _stopping = threading.Event()
 _news     = threading.Event()
 
 
+def _is_deleted(instance_id: str) -> bool:
+    try:
+        orthanc.RestApiGet(f"/instances/{instance_id}")
+    except orthanc.OrthancException as e:
+        return e.args[0] == orthanc.ErrorCode.UNKNOWN_RESOURCE
+    return False
+
+
 def _announce(name: str, url: str, key: str, instance_id: str) -> None:
-    """Returns once the target has the news, or has refused it MAX_REFUSALS times."""
+    """Returns once the target has the news, or has refused it MAX_REFUSALS times,
+    or the instance is no longer in Orthanc."""
     refusals = 0
     while not _stopping.is_set():
         try:
@@ -148,6 +157,9 @@ def _announce(name: str, url: str, key: str, instance_id: str) -> None:
             return
         except Exception as e:
             if isinstance(e, urllib.error.HTTPError) and e.code not in (401, 403):
+                if _is_deleted(instance_id):
+                    orthanc.LogWarning(f"[plugin] {instance_id} was deleted, {name} not notified")
+                    return
                 refusals += 1
             if refusals >= MAX_REFUSALS:
                 orthanc.LogError(f"[plugin] {name} refuses {instance_id}, not announced: {e}")
