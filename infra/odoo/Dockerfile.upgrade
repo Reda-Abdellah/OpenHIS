@@ -1,0 +1,11 @@
+# Converts a database of the version before: scripts/upgrade-odoo.sh. Odoo itself only does it for
+# its customers, on its own servers. The OCA (association of the users of Odoo) publishes OpenUpgrade.
+ARG ODOO
+FROM odoo:$ODOO
+ARG OPENUPGRADE
+USER root
+RUN SETUPTOOLS_SCM_PRETEND_VERSION=3.14 pip3 install --no-cache-dir --break-system-packages \
+        https://github.com/OCA/openupgradelib/archive/refs/tags/3.14.tar.gz \
+    && mkdir /openupgrade \
+    && curl -fsSL "https://github.com/OCA/OpenUpgrade/archive/$OPENUPGRADE.tar.gz" | tar xz --strip-components=1 -C /openupgrade
+USER odoo

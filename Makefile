@@ -17,7 +17,7 @@
         base-up imaging-up emr-up lab-up erp-up analytics-up \
         openmrs-up openmrs-logs openmrs-seed openmrs-verify openmrs-clean \
         openelis-up openelis-logs openelis-verify openelis-clean \
-        odoo-up odoo-logs odoo-verify odoo-clean \
+        odoo-up upgrade-odoo odoo-logs odoo-verify odoo-clean \
         hub-up hub-logs hub-verify hub-clean \
         admin-up admin-logs mpi-up mpi-logs \
         health backup restore
@@ -196,6 +196,10 @@ openelis-clean:
 # Start only Odoo (db + app). First boot shows the Create Database page.
 odoo-up:
 	docker compose -f compose/base.yml -f compose/profiles/erp.yml up -d odoo-db odoo
+
+# Once, after an upgrade that changes the version of Odoo: convert its database
+upgrade-odoo:
+	bash scripts/upgrade-odoo.sh
 
 # Follow Odoo logs
 odoo-logs:

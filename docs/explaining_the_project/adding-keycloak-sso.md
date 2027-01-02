@@ -2,7 +2,7 @@
 
 This guide documents the steps and non-obvious pitfalls for integrating Keycloak
 OIDC single sign-on into a third-party application running inside the OpenHIS stack.
-It is based on the working integrations for OpenELIS Global 2 and Odoo 17.
+It is based on the working integrations for OpenELIS Global 2 and Odoo 19.
 
 ---
 
@@ -81,7 +81,7 @@ be routable through nginx. If it shares a prefix with the app's main location
 block, no extra rule is needed. If it does not, add a dedicated location.
 
 **Example — Odoo's callback is `/auth_oauth/signin`**, which is outside the
-`/odoo/` prefix, so it needs its own block:
+`/odoo` prefix, so it needs its own block:
 
 ```nginx
 # infra/nginx/nginx.conf.j2 — inside the ERP profile block
@@ -169,7 +169,7 @@ See `infra/odoo/setup_oidc.py` for the pattern. The important fields are
 `client_id` / `client_secret`.
 
 Who enters, and with which rights, is decided at each sign-in from the `roles` claim:
-see `_openhis_groups` in `infra/odoo/auth_oauth_res_users.py`.
+see `infra/odoo/addons/openhis_auth/`.
 
 ### Check who enters
 

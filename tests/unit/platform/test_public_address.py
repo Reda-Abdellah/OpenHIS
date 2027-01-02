@@ -112,7 +112,7 @@ def test_realm_holds_no_address(tmp_path):
 
 
 def test_odoo_exchanges_the_code_for_the_address_it_was_asked_on():
-    source = (REPO_ROOT / "infra/odoo/auth_oauth_main.py").read_text()
+    source = (REPO_ROOT / "infra/odoo/addons/openhis_auth/controllers.py").read_text()
     assert "http://localhost" not in source
     assert "http://localhost" not in re.sub(
         r'"OPENHIS_PUBLIC_URL", "http://localhost"', "",

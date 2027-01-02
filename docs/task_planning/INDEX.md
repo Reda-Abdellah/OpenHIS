@@ -76,6 +76,7 @@
 | R-06 | `v0.8.1-beta` cut: DEF-116 to DEF-125, upgrade [from 0.8.0](../upgrading-to-0.8.md#from-080-beta) tried with data in every profile, opm 0.8.1-beta.1 | EP-03 | 2027-01-01 | `release/0.8.1-beta` |
 | R-07 | `v0.8.2-beta` cut: T-24, DEF-126, DEF-127, upgrade [from 0.8.1](../upgrading-to-0.8.md#from-081-beta) and from 0.7 tried with data in every profile, opm 0.8.2-beta.1 | EP-03 | 2027-01-02 | `release/0.8.2-beta` |
 | R-08 | `v0.8.3-beta` cut: DEF-128 to DEF-132, MySQL 8.4, nginx 1.30, upgrade [from 0.8.2](../upgrading-to-0.8.md#from-082-beta) and back tried with data in every profile, opm 0.8.3-beta.1 | EP-03 | 2027-01-02 | `release/0.8.3-beta` |
+| T-36 | Odoo 19 instead of 17: conversion of the database of the existing sites (`make upgrade-odoo`), sign-in in a module of ours ([upgrade guide](../upgrading-to-0.9.md)) | EP-06 | 2027-01-02 | `feat/odoo-19` |
 | T-24 | The services run without the rights of root; the volumes of the existing sites follow by themselves | EP-04 | 2027-01-01 | `security/containers-without-root` |
 
 ---

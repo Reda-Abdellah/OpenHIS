@@ -123,10 +123,8 @@ above covers what *you* still have to do per deployment:
 
 ## Parts that get no correction any more
 
-`scripts/check_support.py` runs each Monday. Two parts are behind, and it does not see them:
+`scripts/check_support.py` runs each Monday. One part is behind, and it does not see it:
 
-- **Odoo 17** (`erp` profile): its publisher stopped the standard support in September 2026, and the image was last built that
-  month. Only the staff needs it: keep `/odoo/` and `/web` away from the other networks.
 - **The database of OpenELIS** (`laboratory` profile): the image of its publisher has PostgreSQL 14.4. Only the containers of
   the platform can reach it.
 

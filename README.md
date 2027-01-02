@@ -72,7 +72,7 @@ All services communicate over the **`openhis-net`** Docker bridge network. nginx
 |---|---|---|
 | `emr` | OpenMRS O3, openmrs-frontend | Tomcat, MySQL, React |
 | `laboratory` | OpenELIS Global 2 | Tomcat, PostgreSQL |
-| `erp` | Odoo 17 Community | Python, PostgreSQL |
+| `erp` | Odoo 19 Community | Python, PostgreSQL |
 | `imaging` | Orthanc, OHIF, RIS, AI Controller, Simulator | DICOM, DICOMweb |
 | `analytics` | Analytics, Patient Portal | FastAPI, SQLite |
 
@@ -87,7 +87,7 @@ OpenHIS/
 │   └── profiles/
 │       ├── emr.yml            # OpenMRS O3
 │       ├── laboratory.yml     # OpenELIS Global 2
-│       ├── erp.yml            # Odoo 17
+│       ├── erp.yml            # Odoo 19
 │       ├── imaging.yml        # Orthanc + OHIF + RIS + AI
 │       └── analytics.yml      # Analytics + Patient Portal
 ├── services/                  # Native FastAPI microservices
@@ -188,7 +188,7 @@ Profiles are Docker Compose overlays. Each adds a cohesive set of services. Unse
 |---|---|---|
 | `emr` | OpenMRS O3 (EMR + FHIR R4 API) | +2.4 GB |
 | `laboratory` | OpenELIS Global 2 (LIS + FHIR R4 API) | +2.5 GB |
-| `erp` | Odoo 17 with its Inventory app (pharmacy stock) | +0.5 GB |
+| `erp` | Odoo 19 with its Inventory app (pharmacy stock) | +0.5 GB |
 | `imaging` | Orthanc PACS + OHIF viewer + RIS + AI | +0.5 GB, and 2 GB for each running AI analysis |
 | `analytics` | Analytics dashboard + Patient Portal | +256 MB |
 
@@ -294,7 +294,7 @@ on one computer. To use OpenHIS from other computers, give `opm init` (or later
 
 | Service | URL | Default credentials |
 |---|---|---|
-| **Odoo** | `http://localhost/odoo/` | admin / admin |
+| **Odoo** | `http://localhost/odoo` | admin / admin |
 
 ### Imaging profile
 

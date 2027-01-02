@@ -6,6 +6,7 @@ Table of contents for everything under `docs/`. Directory names use
 ## Start here
 
 - [quickstart.md](quickstart.md) — from a bare 8 GB VPS to a running hospital stack in ~30 minutes (in French).
+- [upgrading-to-0.9.md](upgrading-to-0.9.md) — the next version: Odoo 19.
 - [upgrading-to-0.8.md](upgrading-to-0.8.md) — from an older version to the latest one; [upgrading-to-0.7.md](upgrading-to-0.7.md) for the sites before 0.7.
 - [explaining_the_project/concepts.md](explaining_the_project/concepts.md) — what OpenHIS **is**, what it is **not**, and the three governing principles; read this before writing any code.
 - [explaining_the_project/architecture.md](explaining_the_project/architecture.md) — the platform deep-dive: services, event bus, FHIR spine, auth flow.

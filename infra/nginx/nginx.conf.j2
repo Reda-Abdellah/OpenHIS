@@ -284,9 +284,9 @@ http {
 {% endif %}
 
 {% if 'erp' in active_profiles %}
-        # ── ERP: Odoo 17 ───────────────────────────────────────────────────────
+        # ── ERP: Odoo ──────────────────────────────────────────────────────────
         # Copying and deleting databases is not for a browser (DEF-103).
-        location ~ ^(/odoo)?/(web/database|xmlrpc/(2/)?db) { return 404; }
+        location ~ ^/web/database { return 404; }
 
         location /auth_oauth/ {
             proxy_pass         http://odoo_be;
@@ -312,7 +312,7 @@ http {
 
         # The pages of Odoo call these addresses, outside of /web (DEF-135): messages, printing,
         # import of a file… An app that an administrator adds may need one more.
-        location ~ ^/(mail|discuss|bus|report|base_import|base_import_module|base_setup|product|stock|sms|digest|account|terms|my|portal|payment|sale|calendar|board|spreadsheet|dashboard|logo|logo\.png)(/|$) {
+        location ~ ^/(odoo|scoped_app|html_editor|mail|discuss|bus|report|base_import|base_import_module|base_setup|product|stock|sms|digest|account|terms|my|portal|payment|sale|calendar|board|spreadsheet|dashboard|logo|logo\.png)(/|$) {
             client_max_body_size 50m;
             proxy_pass         http://odoo_be;
             proxy_set_header   Host               $host;
@@ -331,17 +331,6 @@ http {
             proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
             proxy_set_header   X-Forwarded-Proto  $public_scheme;
             proxy_set_header   X-Forwarded-Host   $host;
-            proxy_read_timeout 300s;
-        }
-
-        location /odoo/ {
-            proxy_pass         http://odoo_be/;
-            proxy_set_header   Host               $host;
-            proxy_set_header   X-Real-IP          $remote_addr;
-            proxy_set_header   X-Forwarded-For    $proxy_add_x_forwarded_for;
-            proxy_set_header   X-Forwarded-Proto  $public_scheme;
-            proxy_set_header   X-Forwarded-Host   $host;
-            proxy_redirect     ~^(https?://[^/]+)/(?!odoo/)(.*)$ $1/odoo/$2;
             proxy_read_timeout 300s;
         }
 {% endif %}
